@@ -3,7 +3,9 @@
 가짜 manager.py 는 받은 argv 를 적어 두고 정해 둔 JSON 을 낸다"""
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime
@@ -20,7 +22,11 @@ with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as handle:
     handle.write(json.dumps(sys.argv[1:], ensure_ascii=False) + "\n")
 args = sys.argv[1:]
 if args[0] == "retro" and args[1] == "list":
-    print(json.dumps({"feedback": [{"id": 1, "text": "짧게", "status": "pending", "label": "대기"}],
+    print(json.dumps({"feedback": [{"id": 1, "text": "짧게", "status": "pending", "label": "대기"},
+                                   {"id": 2, "text": "결정", "status": "asked", "label": "대기"},
+                                   {"id": 4, "text": "반영 중", "status": "doing", "label": "반영 중"},
+                                   {"id": 5, "text": "끝", "status": "done", "label": "반영됨", "note": "완료 보고"},
+                                   {"id": 6, "text": "접음", "status": "skip", "label": "안 함"}],
                       "retros": [{"id": 3, "day": "2026-11-17", "summary": "요약"}]}, ensure_ascii=False))
 elif args[0] == "retro" and args[1] == "show":
     print(json.dumps({"id": int(args[2]), "detail": {"items": []}}))
@@ -48,6 +54,16 @@ class RetroPanelTest(unittest.TestCase):
         detail = server.route(self.con, "GET", "/api/manager-retro/3", {}, None)
         self.assertEqual(detail["id"], 3)
         self.assertEqual(self.calls(), [["retro", "list", "--json"], ["retro", "show", "3", "--json"]])
+
+    def test_queue_keeps_only_unfinished(self):
+        found = server.route(self.con, "GET", "/api/manager-retro", {}, None)
+        self.assertEqual([item["id"] for item in found["feedback"]], [1, 2, 4])
+
+    @unittest.skipUnless(shutil.which("node"), "node 없음")
+    def test_queue_screen_labels_only(self):
+        check = os.path.join(os.path.dirname(__file__), "retro_queue_check.mjs")
+        done = subprocess.run(["node", check], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_feedback_goes_as_one_text_argument(self):
         text = "--help; rm -rf ~ 처럼 보이는 글"

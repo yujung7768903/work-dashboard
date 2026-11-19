@@ -1,5 +1,7 @@
 // 매니저 탭 '회고' — 매니저 개선건을 메인 매니저 대화·알림과 따로 본다 (app/services/retro_panel.py).
-// 위: 대기 중인 피드백 — 입력창·터미널 /피드백·세션 회고의 개선 후보가 수집 시각·내용·상태(대기·반영 중·반영됨·안 함) 세 칸 표로 쌓인다.
+// 위: 대기 중인 피드백 — 입력창·터미널 /피드백·세션 회고의 개선 후보 중 끝나지 않은 것(대기·결정 대기·반영중)이
+// 수집 시각·내용·상태 세 칸 표로 쌓인다. 상태 칸은 라벨만 — 사유·커밋은 줄을 눌렀을 때만 펼친다(사용자 지시 11-19).
+// 반영됨·안 함은 대기 목록에서 빠지고 날짜별 회고 상세에서만 보인다.
 // 아래: 날짜별 하루 회고 — 전날 무엇을 회고했고 무엇을 개선했는지 요약, 누르면 그 자리에 상세(근거·바꾼 것·커밋·측정).
 // 판정·반영은 매니저 하루 회고(retro.py)가 한다 — 화면은 읽고 쌓기만 한다. 상태 문구도 매니저가 정한 키를 옮긴다
 import * as api from "./api.js";
@@ -7,11 +9,11 @@ import { t } from "./i18n.js";
 import { formatAge } from "./sessions.js";
 import { REFRESH_SVG } from "./icons.js";
 
-// 피드백 상태 → 칩 색. 결정 대기(asked)는 사용자가 정한 넷 중 '대기'로 보이고 칩 옆 메모로 사유를 단다.
+// 피드백 상태 → 칩 색·라벨. 매니저가 주는 label(결정 대기도 '대기')은 쓰지 않고 상태 키로 정한다.
 // 키를 문자열 그대로 둔다 — 사전 점검(tests/test_language.py)이 코드에서 키를 찾는다
 const STATUS = {
   pending: ["", () => t("retro.status.pending")],
-  asked: ["waiting", () => t("retro.status.pending")],
+  asked: ["waiting", () => t("retro.status.asked")],
   doing: ["working", () => t("retro.status.doing")],
   done: ["confirm", () => t("retro.status.done")],
   skip: ["prereq", () => t("retro.status.skip")],
@@ -33,8 +35,10 @@ const RETRO_STATUS = {
 };
 
 const FEEDBACK_COMMAND = "/피드백";
+const ACTIVE = ["pending", "asked", "doing"];
 let bound = false;
 const opened = new Set();
+const openedFeedback = new Set();
 const details = new Map();
 
 export async function renderRetro() {
@@ -96,29 +100,69 @@ function bind() {
 
 // ── 대기 중인 피드백 ───────────────────────────────────────────────────────
 
-// 표 세 칸 — 수집 시각 · 내용 · 상태. 출처(터미널·화면·세션 회고)는 줄 title 로만 둔다
+// 표 세 칸 — 수집 시각 · 내용 · 상태. 출처(터미널·화면·세션 회고)는 줄 title 로만 둔다.
+// 서버(retro_panel.listing)가 이미 거르지만 화면도 끝난 것을 한 번 더 뺀다 — 예전 서버가 떠 있어도 섞이지 않게
 function drawFeedback(items) {
-  const active = items.filter((item) => !["done", "skip"].includes(item.status));
+  const active = items.filter((item) => ACTIVE.includes(item.status));
   document.getElementById("mgr-retro-count").textContent = String(active.length);
   const body = document.getElementById("mgr-retro-feedback");
-  if (!items.length) return body.replaceChildren(wideRow("mgr-empty", t("retro.emptyQueue")));
-  body.replaceChildren(...items.map(feedbackRow));
+  if (!active.length) return body.replaceChildren(wideRow("mgr-empty", t("retro.emptyQueue")));
+  const rows = [];
+  active.forEach((item) => {
+    rows.push(feedbackRow(item));
+    if (openedFeedback.has(item.id) && hasDetail(item)) rows.push(feedbackDetail(item));
+  });
+  body.replaceChildren(...rows);
 }
 
+function hasDetail(item) {
+  return Boolean(item.note || item.commits?.length);
+}
+
+// 상태 칸에는 라벨 칩만 둔다. 사유(결정 대기 메모·진행 상황)와 커밋은 줄을 누르면 아래 줄로 펼친다
 function feedbackRow(item) {
   const line = el("tr", "retro-feedback");
   const time = el("td", "retro-col-time", stamp(item.created_at));
   time.title = formatAge(item.created_at);
   const text = el("td", "retro-text", item.text);
   const status = el("td", "retro-col-status");
-  const stack = el("div", "retro-status");
-  stack.append(chip(STATUS, item.status, item.label));
-  // 상태의 사유(결정 대기 메모)와 반영 커밋은 상태 칸 안에 붙인다
-  if (item.note) stack.append(el("span", "mgr-sub", item.note));
-  if (item.commits?.length) stack.append(el("span", "mgr-sub", item.commits.join(" ")));
-  status.append(stack);
+  status.append(chip(STATUS, item.status, item.label));
   line.title = SOURCE[item.source]?.() ?? item.source ?? "";
   line.append(time, text, status);
+  if (!hasDetail(item)) return line;
+  line.className += " mgr-click";
+  line.tabIndex = 0;
+  line.setAttribute?.("aria-expanded", String(openedFeedback.has(item.id)));
+  const toggle = () => {
+    if (openedFeedback.has(item.id)) openedFeedback.delete(item.id);
+    else openedFeedback.add(item.id);
+    const next = line.nextSibling;
+    if (next?.classList?.contains("retro-feedback-detail")) next.remove();
+    if (openedFeedback.has(item.id)) line.parentNode?.insertBefore(feedbackDetail(item), line.nextSibling);
+    line.setAttribute?.("aria-expanded", String(openedFeedback.has(item.id)));
+  };
+  line.addEventListener?.("click", toggle);
+  line.addEventListener?.("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggle();
+    }
+  });
+  return line;
+}
+
+function feedbackDetail(item) {
+  const line = el("tr", "retro-feedback-detail");
+  line.append(el("td"));
+  const cell = el("td");
+  cell.colSpan = 2;
+  if (item.note) cell.append(el("p", "retro-note", item.note));
+  if (item.commits?.length) {
+    const table = el("dl", "retro-fields");
+    table.append(el("dt", "", t("retro.commits")), el("dd", "", item.commits.join(" ")));
+    cell.append(table);
+  }
+  line.append(cell);
   return line;
 }
 

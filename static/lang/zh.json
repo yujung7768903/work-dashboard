@@ -366,6 +366,7 @@
   "retro.days": "每日复盘",
   "retro.daysHint": "每天复盘了什么、改进了什么。点击展开依据、改动、提交与度量。",
   "retro.status.pending": "待处理",
+  "retro.status.asked": "待决定",
   "retro.status.doing": "处理中",
   "retro.status.done": "已应用",
   "retro.status.skip": "不处理",

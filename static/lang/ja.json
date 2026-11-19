@@ -366,6 +366,7 @@
   "retro.days": "日別の振り返り",
   "retro.daysHint": "前日に何を振り返り何を改善したか。押すと根拠・変更・コミット・測定が開きます。",
   "retro.status.pending": "待機",
+  "retro.status.asked": "決定待ち",
   "retro.status.doing": "反映中",
   "retro.status.done": "反映済み",
   "retro.status.skip": "見送り",

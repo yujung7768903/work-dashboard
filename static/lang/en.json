@@ -366,6 +366,7 @@
   "retro.days": "Daily retros",
   "retro.daysHint": "What was reviewed and improved each day. Click for evidence, changes, commits and measures.",
   "retro.status.pending": "Pending",
+  "retro.status.asked": "Awaiting decision",
   "retro.status.doing": "In progress",
   "retro.status.done": "Applied",
   "retro.status.skip": "Skipped",
