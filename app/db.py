@@ -159,7 +159,7 @@ CREATE TABLE IF NOT EXISTS graph_nodes(
     updated_at TEXT NOT NULL,
     UNIQUE(kind, ref)
 );
--- 관계 하나 = 행 하나. basis 는 상위 연결의 기준(trigger·purpose·background), evidence 는 근거 문장.
+-- 관계 하나 = 행 하나. basis 는 상위 연결의 기준(constants.PARENT_BASES), evidence 는 근거 문장.
 -- state 가 rejected 인 행은 지우지 않는다 — 자동 제안이 같은 연결을 되살리지 않게 막는 기록이다
 CREATE TABLE IF NOT EXISTS edges(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -273,6 +273,7 @@ def connect(path=None):
     _drop_session_workspace_column(con)
     _drop_subtasks_table(con)
     _migrate_parent_edges(con)
+    _normalize_step_basis(con)
     _seed_categories(con)
     return con
 
@@ -512,6 +513,25 @@ def _migrate_parent_edges(con):
             (stamp, stamp),
         )
     meta_set(con, PARENT_EDGES_FLAG, stamp)
+
+
+# 매니저가 단계 연결에 검증 없이 넣던 기준값, 단계 여부는 todos.role 이 정본 → 다른 단계 연결처럼 배경으로
+LEGACY_STEP_BASIS = "manager"
+
+
+def _normalize_step_basis(con):
+    """옛 기준값 manager → background, 완료 표시 없이 매번 확인(재시작 전 매니저가 더 넣을 수 있음)"""
+    # 읽기 먼저 → 고칠 행이 없으면 쓰기 잠금 안 잡음
+    stale = con.execute(
+        "SELECT 1 FROM edges WHERE relation='parent' AND basis=? LIMIT 1", (LEGACY_STEP_BASIS,)
+    ).fetchone()
+    if not stale:
+        return
+    with transaction(con):
+        con.execute(
+            "UPDATE edges SET basis='background' WHERE relation='parent' AND basis=?",
+            (LEGACY_STEP_BASIS,),
+        )
 
 
 def _add_category_style_columns(con):
