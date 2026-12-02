@@ -8,6 +8,7 @@ import {
   doingTodos,
   holdersByTodo,
   latestFirst,
+  locateTodo,
   panelTrees,
   priorityMax,
   priorityOf,
@@ -219,6 +220,23 @@ const TREES = [SECURITY, AGENT, HOME];
   ]);
   assert.deepEqual(held.get(399), [{ label: "보조2", status: "결정 대기" }]);
   assert.equal(holdersByTodo(undefined).size, 0, "매니저가 없거나 칸이 깨지면 빈 표");
+}
+
+{
+  // 할일 상세 트리 탭 — 할일은 그 카드, 단계(노드 아님)는 그 단계를 품은 상위 카드에 단계 강조, 없으면 null
+  const owner = { ...node(70, "doing"), steps: [{ id: 71, title: "선택지 결정", status: "doing" }] };
+  const forest = [tree(node(60, "todo")), tree(node(69, "doing", { children: [owner] }))];
+  const own = locateTodo(forest, 70);
+  assert.equal(own.tree.key, "t69");
+  assert.equal(own.focusId, 70);
+  assert.equal(own.stepId, null);
+  const root = locateTodo(forest, 60);
+  assert.equal(root.tree.key, "t60", "혼자인 맨 위 할일도 자기 트리");
+  const step = locateTodo(forest, "71");
+  assert.equal(step.tree.key, "t69", "단계는 상위 카드의 트리");
+  assert.equal(step.focusId, 70, "강조 카드는 단계를 품은 할일");
+  assert.equal(step.stepId, 71);
+  assert.equal(locateTodo(forest, 999), null);
 }
 
 {

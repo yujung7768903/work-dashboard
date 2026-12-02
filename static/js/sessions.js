@@ -8,16 +8,21 @@ import { stepList } from "./steps.js";
 import { reportCard } from "./task-report.js";
 import { permissionCard } from "./permission-answer.js";
 import { todoActions, todoLabels, todoTags } from "./todo-actions.js";
+import { TREE_TAB, treePane } from "./detail-tree.js";
 
 const UNCLASSIFIED_LABEL = t("session.unclassified");
 const ROLE_LABELS = { user: t("session.roleUser"), assistant: t("session.roleAssistant") };
+// 상세 = 매니저 줄에서 열 때만(사용자 요청·결정·완료 보고 등 그 일의 기록), 트리 = 늘
+const DETAIL_TAB = "detail";
 const OVERVIEW_TAB = "overview";
 const SESSION_TAB = "session";
 const WORKTREE_TAB = "worktree";
 const TABS = [
+  [DETAIL_TAB, t("manager.popupTabDetail")],
   [OVERVIEW_TAB, t("session.tabOverview")],
   [SESSION_TAB, t("session.tabSession")],
   [WORKTREE_TAB, t("common.worktree")],
+  [TREE_TAB, t("manager.popupTabTree")],
 ];
 // 워크트리 상태 → (배지 글자, 설명). 병합·삭제된 워크트리도 이름과 상태로 남는다
 const WORKTREE_STATES = {
@@ -75,22 +80,82 @@ export function formatAge(iso) {
   return `${Math.floor(sec / 86400)}d`;
 }
 
-// 세션 줄·사용량 레일의 세션 카드·보드의 할일이 모두 이 팝업 하나를 쓴다.
-// 어디서 열었느냐는 처음 켜지는 탭만 바꾼다 — 세션은 세션 탭, 할일은 개요 탭
+// 할일 상세 팝업 하나 — 보드·트리·세션 줄·사용량 레일·자율 수행·워크트리·매니저 줄이 모두 이것을 연다
+// 여는 경로는 첫 탭과 상세 탭 유무만 바꿈: 매니저 줄 → 상세, 세션 → 세션, 할일 → 개요
+//   target.todo / target.session — 개요·세션·워크트리·트리의 대상. 둘 다 없으면 대시보드 할일 없는 일
+//   target.detail — { title, nodes }: 상세 탭 내용(manager.js 가 만듦)
+//   target.solo — 트리에 그릴 할일이 없을 때 카드 한 장의 줄 표기
+let openSeq = 0;
+// 분류 저장 뒤 같은 대상(상세 탭 포함)으로 다시 열기용
+let openedTarget = null;
+
 export function openDetail(target) {
-  // 폴링이 목록을 다시 그려도 팝업은 별도 요소라 안 건드린다. 대화는 열 때 한 번 읽고,
-  // 세션 탭에서 무언가를 보낸 뒤부터만 답을 기다리며 다시 읽는다 (startDetailPolling)
+  // 상세·트리 칸은 바로 그림, 개요·세션·워크트리는 받은 뒤 채움 → 상세 칸의 답 상자·입력은 다시 만들지 않음
   const dialog = document.getElementById("session-modal");
   const body = document.getElementById("session-modal-body");
-  body.textContent = t("common.loading");
   stopDetailPolling();
   dialog.addEventListener?.("close", stopDetailPolling, { once: true });
+  const seq = (openSeq += 1);
+  openedTarget = target;
+  const tab = target.tab ?? (target.detail ? DETAIL_TAB : target.session ? SESSION_TAB : OVERVIEW_TAB);
+  const panes = {};
+  if (target.detail) panes[DETAIL_TAB] = detailPane(target.detail.nodes);
+  [OVERVIEW_TAB, SESSION_TAB, WORKTREE_TAB].forEach((key) => {
+    panes[key] = element("div", "dlg-pane", t("common.loading"));
+    panes[key].dataset.tab = key;
+  });
+  const tree = treePane();
+  panes[TREE_TAB] = tree;
+  const head = target.detail ? [detailHead(target.detail.title)] : [];
+  const bar = tabBar(panes, tab);
+  const draw = () => body.replaceChildren(...head, bar, ...Object.values(panes));
+  showPane(panes, tab);
+  draw();
   if (!dialog.open) dialog.showModal();
-  loadContext(target)
-    .then((context) => body.replaceChildren(...tabbed(context)))
-    .catch((error) => {
-      body.textContent = error.message;
+  if (!target.todo && !target.session) {
+    fillPanes(panes, { session: null, messages: [], todos: [], worktrees: [], categories: [] }, target);
+    draw();
+    tree.setTarget({ todoId: null, solo: target.solo });
+    return;
+  }
+  const failed = (error) => {
+    [OVERVIEW_TAB, SESSION_TAB, WORKTREE_TAB].forEach((key) => {
+      panes[key].textContent = error.message;
     });
+  };
+  loadContext(target).then(
+    (context) => {
+      if (seq !== openSeq) return;
+      // 트리 대상 먼저 → 다른 칸 렌더 실패와 무관
+      const todo = context.todos?.[0] ?? null;
+      tree.setTarget({ todoId: target.todo?.id ?? todo?.id ?? null, todo, solo: target.solo });
+      try {
+        fillPanes(panes, context, target);
+        draw();
+      } catch (error) {
+        failed(error);
+      }
+    },
+    (error) => {
+      if (seq !== openSeq) return;
+      failed(error);
+      tree.setTarget({ todoId: target.todo?.id ?? null, solo: target.solo });
+    }
+  );
+}
+
+// 받은 뒤 칸 교체 — 지금 보이는 탭은 그대로
+function fillPanes(panes, context, target) {
+  const built = {
+    [OVERVIEW_TAB]: overviewPane(context.todos),
+    [SESSION_TAB]: sessionPane({ ...context, notice: target.notice }),
+    [WORKTREE_TAB]: worktreePane(context.worktrees),
+  };
+  Object.entries(built).forEach(([key, pane]) => {
+    pane.dataset.tab = key;
+    pane.hidden = panes[key].hidden;
+    panes[key] = pane;
+  });
 }
 
 // 두 갈래 입력을 같은 모양으로 맞춘다 — 이후 렌더는 어디서 열렸는지 모른다
@@ -99,8 +164,7 @@ async function loadContext(target) {
   const common = { categories };
   if (target.session) {
     const detail = await api.getSession(target.session.id);
-    // 분류 직후처럼 방금 만들어진 할일을 보여줘야 할 때만 개요로 열린다
-    return { ...detail, ...common, tab: target.tab ?? SESSION_TAB, notice: target.notice };
+    return { ...detail, ...common };
   }
   const { todo, sessions, worktrees } = await api.getTodo(target.todo.id);
   // 할일에서 열면 세션 탭은 그 할일을 마지막으로 잡은 세션을 보여준다
@@ -111,38 +175,43 @@ async function loadContext(target) {
     todos: [todo],
     worktrees,
     ...common,
-    // 분류 저장 뒤 다시 그릴 때만 세션 탭으로 돌아온다
-    tab: target.tab ?? OVERVIEW_TAB,
-    notice: target.notice,
     // 할일에서 열면 세션 탭 머리도 개요와 같은 할일 표기를 쓴다
     fromTodo: true,
   };
 }
 
-function tabbed(context) {
-  const panes = {
-    [OVERVIEW_TAB]: overviewPane(context.todos),
-    [SESSION_TAB]: sessionPane(context),
-    [WORKTREE_TAB]: worktreePane(context.worktrees),
-  };
-  Object.entries(panes).forEach(([key, pane]) => {
-    pane.hidden = key !== context.tab;
+// 매니저 줄에서 연 일의 제목 — 할일 제목과 다를 수 있음(보조 세션 이름·권한 요청)
+function detailHead(title) {
+  const head = element("div", "dlg-head");
+  head.append(element("p", "dlg-title", title));
+  return head;
+}
+
+function detailPane(nodes) {
+  const pane = element("div", "dlg-pane dlg-detail");
+  pane.dataset.tab = DETAIL_TAB;
+  pane.append(...nodes);
+  return pane;
+}
+
+function showPane(panes, key) {
+  Object.entries(panes).forEach(([paneKey, pane]) => {
+    pane.hidden = paneKey !== key;
+    pane.onShow?.(paneKey === key);
   });
-  return [tabBar(panes, context.tab), ...Object.values(panes)];
 }
 
 function tabBar(panes, active) {
   const bar = element("div", "dlg-tabs");
-  TABS.forEach(([key, label]) => {
+  TABS.filter(([key]) => panes[key]).forEach(([key, label]) => {
     const button = element("button", null, label);
     button.type = "button";
+    button.dataset.tab = key;
     button.classList.toggle("active", key === active);
     button.addEventListener("click", () => {
       Array.from(bar.children).forEach((node) => node.classList.remove("active"));
       button.classList.add("active");
-      Object.entries(panes).forEach(([paneKey, pane]) => {
-        pane.hidden = paneKey !== key;
-      });
+      showPane(panes, key);
     });
     bar.appendChild(button);
   });
@@ -704,7 +773,7 @@ function classifyRow(context) {
       save.disabled = false;
       // 닫지 않고 같은 곳에서 다시 그린다 — 머리의 소속과 선택이 새 분류를 따라가고, 끝났다는 안내가 남는다
       openDetail({
-        ...(context.fromTodo ? { todo: context.todos[0] } : { session }),
+        ...openedTarget,
         tab: SESSION_TAB,
         notice: t("session.classified"),
       });

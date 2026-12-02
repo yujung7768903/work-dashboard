@@ -13,6 +13,7 @@ function node(tag) {
     hidden: false,
     children: [],
     style: { setProperty() {} },
+    dataset: {},
     classList: { toggle() {}, add() {}, remove() {} },
     addEventListener() {},
     append(...kids) {
@@ -84,15 +85,15 @@ const { openDetail } = await import("../static/js/sessions.js");
 
 body.children = [];
 openDetail({ todo: { id: 42 } });
-for (let i = 0; body.children.length !== 4 && i < 50; i += 1) {
+for (let i = 0; (body.children.length !== 5 || body.children.slice(1, 4).some((pane) => pane.textContent === "불러오는 중")) && i < 50; i += 1) {
   await new Promise((done) => setTimeout(done, 0));
 }
-assert.equal(body.children.length, 4, `팝업이 안 그려졌다: ${body.textContent}`);
+assert.equal(body.children.length, 5, `팝업이 안 그려졌다: ${body.textContent}`);
 
 const [tabs, , , worktreePane] = body.children;
 assert.deepEqual(
   tabs.children.map((button) => button.textContent),
-  ["개요", "세션", "워크트리"]
+  ["개요", "세션", "워크트리", "트리"]
 );
 
 // 워크트리 하나가 한 덩어리. 병합된 것도 지운 것도 다 남아야 한다

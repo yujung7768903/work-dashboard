@@ -140,6 +140,9 @@
 .tm-step-dot[data-status="done"] { background: var(--line); }
 .tm-step-dot[data-waiting] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--st-doing); }
 .tm-step-now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 단계 할일 상세의 트리 탭 — 그 단계 점에 강조 고리(카드 강조색), 그 단계 제목 진하게 */
+.tm-step-dot[data-focus] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.tm-step-focus { color: var(--accent); font-weight: 700; }
 
 /* ── 할일별 ───────────────────────────────────────────────────────────────
    진행 중 할일 한 줄씩. 트리별의 블록과 같은 면(카드) 하나에 줄을 구분선으로 쌓는다 — 묶을 단위가 없는

@@ -55,6 +55,7 @@ const BUTTON_STEP = 1.2;
  * host 안에 Map 하나를 만든다.
  * options.onChange: 카드에서 무언가를 바꾼 뒤 부른다. 부르는 쪽이 다시 받아 render 한다
  * options.focusId: 강조할 할일. 그 카드와 루트까지의 길을 칠하고 처음에 그 카드로 간다
+ * options.focusStepId: 강조 카드 안 강조 단계 — 단계 할일 상세는 그 단계를 품은 카드가 focusId
  * options.center: "card" 면 강조 카드를 판 한가운데에 둔다(할일별 보기). 기본은 루트까지의 길이 가운데
  * options.keepIds: 완료 숨김이어도 남길 할일 id — 다른 트리에서 강조 카드로 선을 긋는 상위가 사라지지 않게
  */
@@ -461,7 +462,7 @@ export function createTreeMap(host, options = {}) {
     // 단계는 하위 카드가 아니라 이 할일 안의 순서 목록이다 — 카드 높이가 고정이라 한 줄로 줄여 싣는다
     if (todo.steps?.length) {
       card.dataset.steps = "";
-      card.appendChild(stepStrip(todo.steps));
+      card.appendChild(stepStrip(todo.steps, todo.id === options.focusId ? options.focusStepId : null));
     }
     card.appendChild(foot);
     return card;
@@ -614,20 +615,28 @@ export function createTreeMap(host, options = {}) {
 }
 
 // 할일 카드 안 단계 줄 — 순서대로 점 하나씩(상태 색, 사람 답을 기다리는 단계는 테두리), 그 뒤에 지금 단계
-// (첫 미완료) 제목. 단계 전체는 툴팁에 순서대로. 결정이 걸린 단계가 답을 기다리면 '단계 대기' 칩을 붙인다
-export function stepStrip(steps) {
+// (첫 미완료) 제목. 단계 전체는 툴팁에 순서대로. 결정이 걸린 단계가 답을 기다리면 '단계 대기' 칩을 붙인다.
+// focusStepId → 그 점에 강조 고리, 글자는 지금 단계 대신 그 단계 제목
+export function stepStrip(steps, focusStepId = null) {
   const strip = element("div", "tm-steps");
   const dots = element("span", "tm-step-dots");
   steps.forEach((step) => {
     const dot = element("span", "tm-step-dot");
     dot.dataset.status = step.status;
     if (step.waiting) dot.dataset.waiting = "";
+    if (focusStepId != null && step.id === focusStepId) dot.dataset.focus = "";
     dots.appendChild(dot);
   });
+  const focused = focusStepId != null ? steps.find((step) => step.id === focusStepId) : null;
   const current = steps.find((step) => step.status !== DONE);
   const waiting = steps.filter((step) => step.waiting);
   strip.appendChild(dots);
-  strip.appendChild(element("span", "tm-step-now", current ? current.title : t("tree.stepsAllDone")));
+  if (focused) {
+    strip.dataset.focus = "";
+    strip.appendChild(element("span", "tm-step-now tm-step-focus", focused.title));
+  } else {
+    strip.appendChild(element("span", "tm-step-now", current ? current.title : t("tree.stepsAllDone")));
+  }
   if (waiting.length) strip.appendChild(element("span", "tm-waiting", t("tree.stepWaiting", { count: waiting.length })));
   strip.title = stepLines(steps).join("\n");
   return strip;
