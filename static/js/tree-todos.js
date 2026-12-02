@@ -48,6 +48,24 @@ export function doingTodos(trees) {
     .sort(byRecency);
 }
 
+/** 줄에 붙일 우선순위 — todos.priority(보드·매니저 탭과 같은 칸) 그대로. 정하지 않았거나 숫자가 아니면 null(안 그린다) */
+export function priorityOf(node) {
+  const value = node?.priority;
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/** '우선순위/최고' 의 분모 — 열린 할일(todo·doing) 중 가장 높은 우선순위. 보드·매니저 탭 배지와 같은 정의. 없으면 null */
+export function priorityMax(trees) {
+  let top = null;
+  trees.forEach((tree) =>
+    walk(tree.children ?? [], (node) => {
+      const value = priorityOf(node);
+      if (value != null && (node.status === TODO || node.status === DOING) && (top == null || value > top)) top = value;
+    })
+  );
+  return top;
+}
+
 /**
  * 패널에 그릴 트리. 고른 트리가 카드의 자기 트리면 그 트리만, 다른 트리면 그 트리 + 자기 트리에서 카드까지의
  * 가지. 고른 트리가 없어졌으면(다시 받는 사이 지워짐) 빈 배열
