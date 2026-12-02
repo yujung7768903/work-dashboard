@@ -10,6 +10,8 @@ import {
   latestFirst,
   locateTodo,
   panelTrees,
+  priorityMax,
+  priorityOf,
   treeIdOf,
   treeOfTodo,
 } from "../static/js/tree-todos.js";
@@ -235,6 +237,20 @@ const TREES = [SECURITY, AGENT, HOME];
   assert.equal(step.focusId, 70, "강조 카드는 단계를 품은 할일");
   assert.equal(step.stepId, 71);
   assert.equal(locateTodo(forest, 999), null);
+}
+
+{
+  // 우선순위 — todos.priority 그대로, 없거나 숫자가 아니면 안 그린다
+  assert.equal(priorityOf({ priority: 3 }), 3);
+  assert.equal(priorityOf({ priority: 1 }), 1);
+  for (const none of [null, undefined, 0, "3", 2.5, -1]) assert.equal(priorityOf({ priority: none }), null, String(none));
+  assert.equal(priorityOf({}), null);
+  assert.equal(priorityOf(undefined), null);
+  // 분모 — 열린 할일 중 최고. 끝난 할일·값 없는 할일은 안 센다
+  const withPriority = (n, priority, status) => ({ ...node(n, status), priority });
+  const forest = [{ key: "t1", children: [withPriority(1, 2, "doing"), withPriority(2, 5, "todo"), withPriority(3, 9, "done"), node(4, "doing")] }];
+  assert.equal(priorityMax(forest), 5);
+  assert.equal(priorityMax([{ key: "t9", children: [node(9, "doing")] }]), null);
 }
 
 console.log("tree todos ok");

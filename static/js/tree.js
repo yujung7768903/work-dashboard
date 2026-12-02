@@ -24,7 +24,8 @@ import {
 } from "./tree-map.js";
 import { isVisible } from "./tree-layout.js";
 import { helperStatusText } from "./manager.js";
-import { doingTodos, holdersByTodo, latestFirst, panelTrees, treeIdOf } from "./tree-todos.js";
+import { priorityBadge } from "./priority.js";
+import { doingTodos, holdersByTodo, latestFirst, panelTrees, priorityMax, priorityOf, treeIdOf } from "./tree-todos.js";
 
 const VIEW_KEY = "tree-view";
 const HIDE_KEY = "tree-hide-done";
@@ -484,11 +485,12 @@ function drawTodoList() {
     return;
   }
   const box = element("ul", "tree-todo-list");
-  box.replaceChildren(...rows.map(todoRow));
+  const top = priorityMax(trees);
+  box.replaceChildren(...rows.map((row) => todoRow(row, top)));
   list.replaceChildren(box);
 }
 
-function todoRow({ node, home, trees: member }) {
+function todoRow({ node, home, trees: member }, top) {
   const item = element("li", "tree-todo");
   // 지금 패널이 이 할일을 어느 트리에서 보여 주는지 — 줄과 그 트리 이름을 같이 칠한다
   const shownIn = panel?.focusKey === node.key ? panel.treeId : null;
@@ -502,7 +504,16 @@ function todoRow({ node, home, trees: member }) {
   row.title = [node.title, who && t("tree.todoHeldBy", { who }), t("tree.todoOpenHint")].filter(Boolean).join("\n");
 
   const head = element("div", "tree-todo-head");
-  head.append(element("span", "tree-kid-id", `#${node.id}`), element("span", "tree-todo-title", node.title));
+  head.appendChild(element("span", "tree-kid-id", `#${node.id}`));
+  // 매니저 탭 후보 할일·결정 대기 줄과 같은 배지('2/5'). 값이 없으면 글자 없이 폭만 둬 제목 시작점을 맞춘다
+  const priority = priorityOf(node);
+  const rank = priorityBadge(priority, top);
+  if (priority == null) {
+    rank.textContent = "";
+    rank.removeAttribute("title");
+  }
+  head.appendChild(rank);
+  head.appendChild(element("span", "tree-todo-title", node.title));
   if (node.waiting) head.appendChild(element("span", "tm-waiting", waitingText(node.waiting)));
   if (node.progress.total) {
     const num = element("span", "tree-kid-num", `${node.progress.done}/${node.progress.total}`);
