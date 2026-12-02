@@ -319,10 +319,16 @@ RELATION_KINDS = {
     REL_RELATED: ((NODE_TODO, NODE_CONTEXT), (NODE_TODO, NODE_CONTEXT)),
     REL_RESULT: ((NODE_SESSION,), (NODE_DOC,)),
 }
-# 상위의 기준 셋. 계기 = A 가 없었다면 B 를 이 시점에 시작했을까, 목적 = B 가 끝나면 A 완료에 직접
-# 기여하나, 배경 = B 를 설명하려면 A 를 알아야 하나(가장 가까운 하나에만)
+# 상위의 기준. 계기 = A 가 없었다면 B 를 이 시점에 시작했을까, 목적 = B 가 끝나면 A 완료에 직접
+# 기여하나, 배경 = B 를 설명하려면 A 를 알아야 하나(가장 가까운 하나에만).
+# fix·enhance·verify·port = A 결과물의 에러 수정·고도화·반영 확인/감시·다른 쪽(HK↔KT)에 같은 변경
+# 종류를 relation 아닌 기준에 둠 → 트리·계보 코드는 parent 하나만 따라감
+# 중복은 연결 아닌 합치기 → 기준 없음
 BASIS_TRIGGER, BASIS_PURPOSE, BASIS_BACKGROUND = "trigger", "purpose", "background"
-PARENT_BASES = (BASIS_TRIGGER, BASIS_PURPOSE, BASIS_BACKGROUND)
+BASIS_FIX, BASIS_ENHANCE, BASIS_VERIFY, BASIS_PORT = "fix", "enhance", "verify", "port"
+PARENT_BASES = (
+    BASIS_TRIGGER, BASIS_PURPOSE, BASIS_BACKGROUND, BASIS_FIX, BASIS_ENHANCE, BASIS_VERIFY, BASIS_PORT,
+)
 # rejected 는 지우지 않고 남긴다 — 자동 제안이 같은 연결을 다시 만들지 않게 하려는 것이다
 EDGE_CONFIRMED, EDGE_PROPOSED, EDGE_REJECTED = "confirmed", "proposed", "rejected"
 EDGE_STATES = (EDGE_CONFIRMED, EDGE_PROPOSED, EDGE_REJECTED)
@@ -342,7 +348,7 @@ BY_TRANSCRIPT = "auto:transcript"  # 세션 transcript 의 쓰기 호출·완료
 EDGE_CYCLE_MSG = "이 연결을 저장하면 순환이 생깁니다"
 EDGE_KIND_MSG = "이 관계로 이을 수 없는 종류입니다"
 EDGE_SELF_MSG = "자기 자신과는 이을 수 없습니다"
-EDGE_BASIS_MSG = "상위 연결은 기준(계기·목적·배경)을 골라야 합니다"
+EDGE_BASIS_MSG = "상위 연결은 기준(계기·목적·배경·에러 수정·고도화·확인·짝)을 골라야 합니다"
 EDGE_RELATION_MSG = "관계는 상위·선행·근거·관련·결과 중 하나여야 합니다"
 EDGE_STATE_MSG = "연결 상태는 확정·제안·거절 중 하나여야 합니다"
 CONTEXT_TITLE_MSG = "맥락 제목을 입력해 주세요"

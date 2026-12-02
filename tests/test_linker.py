@@ -5,7 +5,7 @@
 """
 import unittest
 
-from app.constants import NODE_TODO, REL_EVIDENCE, NODE_DOC
+from app.constants import NODE_DOC, NODE_TODO, PARENT_BASES, REL_EVIDENCE
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
@@ -76,6 +76,22 @@ class LinkerParseTest(unittest.TestCase):
 
     def test_null_target_for_new_tree(self):
         self.assertIsNone(linker.parse('{"action": "task", "target": null, "confidence": 0.7}')["target"])
+
+
+class LinkerBasisTest(unittest.TestCase):
+    def test_every_kind_maps_to_a_parent_basis(self):
+        for kind in linker.KINDS:
+            basis = linker.parent_basis({"action": "task", "target": 1, "kind": kind})
+            self.assertIn(basis, PARENT_BASES, kind)
+        self.assertEqual(
+            {k: linker.KIND_BASIS[k] for k in ("derived", "counterpart", "part")},
+            {"derived": "trigger", "counterpart": "port", "part": "purpose"},
+        )
+
+    def test_same_makes_no_edge_and_step_is_background(self):
+        self.assertIsNone(linker.parent_basis({"action": "same", "target": 1, "kind": "none"}))
+        self.assertIsNone(linker.parent_basis({"action": "task", "target": None, "kind": "fix"}))
+        self.assertEqual(linker.parent_basis({"action": "step", "target": 1, "kind": "fix"}), "background")
 
 
 if __name__ == "__main__":

@@ -228,7 +228,8 @@ python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # backf
 
 `set-parent` keeps the single parent column and mirrors it into the graph
 (`none` makes the todo a tree top); `link` adds any relation across trees
-(Korean names 상위·선행·근거·관련 and 계기·목적·배경 work as well). A todo can never
+(Korean names 상위·선행·근거·관련 and 계기·목적·배경·에러수정·고도화·확인·짝 work as well;
+the last four — fix · enhance · verify · port — mark work born from the parent's result). A todo can never
 sit under itself or its own sub-todo; deleting a todo lifts its sub-todos one
 level. `review` means the work is done
 and only your check remains — it stays open, but autorun skips it.

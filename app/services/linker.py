@@ -22,10 +22,29 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from app import evidence as evidence_refs
-from app.constants import AUTORUN_CLAUDE_BIN, STALE_JUDGE_MODEL
+from app.constants import (
+    AUTORUN_CLAUDE_BIN,
+    BASIS_BACKGROUND,
+    BASIS_ENHANCE,
+    BASIS_FIX,
+    BASIS_PORT,
+    BASIS_PURPOSE,
+    BASIS_TRIGGER,
+    BASIS_VERIFY,
+    STALE_JUDGE_MODEL,
+)
 
 ACTIONS = ("same", "step", "task")
 KINDS = ("derived", "fix", "enhance", "verify", "counterpart", "part", "none")
+# 판정 kind → 상위 연결 기준(create_edge parent basis), none 은 기준 미정 → 배경
+KIND_BASIS = {
+    "derived": BASIS_TRIGGER,
+    "fix": BASIS_FIX,
+    "enhance": BASIS_ENHANCE,
+    "verify": BASIS_VERIFY,
+    "counterpart": BASIS_PORT,
+    "part": BASIS_PURPOSE,
+}
 DONE_LOOKBACK_DAYS = 14  # 끝난 지 이만큼 안 된 할일은 후보에 남긴다(배포 뒤 확인·버그 수정이 붙는다)
 RECENT_STEPS = 3
 BODY_CHARS = 1500
@@ -170,6 +189,17 @@ def parse(text):
         "confidence": confidence,
         "reason": str(data.get("reason", "")).strip(),
     }
+
+
+def parent_basis(verdict):
+    """판정 → 상위 연결 기준, 연결이 없으면 None
+    same = 기존 할일 이어서(중복 포함) → 연결 아닌 합치기, step = 단계 → 다른 단계 연결과 같은 배경"""
+    action, target = verdict.get("action"), verdict.get("target")
+    if action == "step" and target:
+        return BASIS_BACKGROUND
+    if action == "task" and target:
+        return KIND_BASIS.get(verdict.get("kind"), BASIS_BACKGROUND)
+    return None
 
 
 def _unknown(reason):
