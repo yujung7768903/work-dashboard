@@ -12,6 +12,8 @@ from app import db, evidence
 from app.constants import (
     BASIS_BACKGROUND,
     BASIS_TRIGGER,
+    BY_MANAGER,
+    PARENT_BASES,
     BY_NOTE,
     BY_SHARED_DOC,
     BY_SPAWN,
@@ -79,6 +81,29 @@ class EdgeRuleTest(GraphFixture):
             graph_repo.add_edge(self.con, T(a), (NODE_DOC, "jira:PFD-1"), REL_PARENT, basis=BASIS_TRIGGER)
         with self.assertRaisesRegex(Validation, EDGE_SELF_MSG):
             graph_repo.add_edge(self.con, T(a), T(a), REL_PRECEDES)
+
+    def test_parent_accepts_result_kinds_as_basis(self):
+        parent = self._todo("업로드 기능")
+        for basis in ("fix", "enhance", "verify", "port"):
+            child = self._todo(f"업로드 {basis}")
+            self.assertEqual(self._parent(T(parent), T(child), basis=basis)["basis"], basis)
+        with self.assertRaisesRegex(Validation, re.escape(EDGE_BASIS_MSG)):
+            self._parent(T(parent), T(self._todo("중복")), basis="duplicate")
+
+    def test_legacy_manager_basis_becomes_background_on_connect(self):
+        parent, step = self._todo("할일"), self._todo("단계")
+        stamp = db.now()
+        self.con.execute(
+            "INSERT INTO edges(src_kind, src_id, dst_kind, dst_id, relation, basis, evidence, state, created_by,"
+            " created_at, updated_at) VALUES('todo', ?, 'todo', ?, 'parent', 'manager', '단계', 'confirmed', ?, ?, ?)",
+            (str(parent["id"]), str(step["id"]), BY_MANAGER, stamp, stamp),
+        )
+        self.con.commit()
+        path = self.con.execute("PRAGMA database_list").fetchone()["file"]
+        reopened = temp_db(path)
+        bases = {row["basis"] for row in reopened.execute("SELECT basis FROM edges WHERE relation='parent'")}
+        self.assertEqual(bases, {BASIS_BACKGROUND})
+        self.assertTrue(bases <= set(PARENT_BASES))
 
     def test_parent_cycle_is_rejected_on_save(self):
         a, b, c = self._todo("가"), self._todo("나"), self._todo("다")
@@ -437,6 +462,16 @@ class CliTest(unittest.TestCase):
         self.assertIn("ctx:1", out)
         code, out, _ = self.run_cli("edges", "#2")
         self.assertIn("todo:1 -상위(계기)-> todo:2", out)
+
+    def test_link_result_kind_bases_in_korean(self):
+        con = connect()
+        dev = category_repo.get_by_name(con, "개발")["id"]
+        todo_repo.create(con, "HK 업로드", category_id=dev)
+        todo_repo.create(con, "KT 업로드", category_id=dev)
+        code, _, _ = self.run_cli("link", "상위", "1", "2", "--basis", "짝")
+        self.assertEqual(code, 0)
+        code, out, _ = self.run_cli("edges", "#2")
+        self.assertIn("todo:1 -상위(짝)-> todo:2", out)
 
 
 if __name__ == "__main__":

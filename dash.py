@@ -8,8 +8,12 @@ from datetime import datetime
 
 from app.constants import (
     BASIS_BACKGROUND,
+    BASIS_ENHANCE,
+    BASIS_FIX,
+    BASIS_PORT,
     BASIS_PURPOSE,
     BASIS_TRIGGER,
+    BASIS_VERIFY,
     EDGE_CONFIRMED,
     EDGE_PROPOSED,
     EDGE_REJECTED,
@@ -129,7 +133,7 @@ def _build_parser():
     link.add_argument("relation", choices=sorted(LINK_RELATIONS), help="상위·선행·근거·관련 (parent·precedes·evidence·related)")
     link.add_argument("source", help=NODE_HELP)
     link.add_argument("target", help=NODE_HELP)
-    link.add_argument("--basis", choices=sorted(LINK_BASES), help="상위일 때 기준: 계기·목적·배경")
+    link.add_argument("--basis", choices=sorted(LINK_BASES), help="상위일 때 기준: 계기·목적·배경·에러수정·고도화·확인·짝")
     link.add_argument("--evidence", default=None, help="근거 문장 — 왜 이 연결인지 원문 한 줄")
     link.add_argument("--proposed", action="store_true", help="확정이 아니라 제안으로 — 사람이 화면에서 확인·거절")
     link.set_defaults(handler=_cmd_link)
@@ -429,6 +433,10 @@ LINK_BASES = {
     "계기": BASIS_TRIGGER, "trigger": BASIS_TRIGGER,
     "목적": BASIS_PURPOSE, "purpose": BASIS_PURPOSE,
     "배경": BASIS_BACKGROUND, "background": BASIS_BACKGROUND,
+    "에러수정": BASIS_FIX, "fix": BASIS_FIX,
+    "고도화": BASIS_ENHANCE, "enhance": BASIS_ENHANCE,
+    "확인": BASIS_VERIFY, "verify": BASIS_VERIFY,
+    "짝": BASIS_PORT, "port": BASIS_PORT,
 }
 NODE_HELP = (
     "할일 12 · 맥락 ctx:3 · 세션 session:<id> · 문서 jira:PFD-1 / confluence:123 / pr:<조직>/<레포>#4"

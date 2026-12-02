@@ -759,6 +759,10 @@ const BASIS_LABEL = {
   trigger: () => t("tree.basis.trigger"),
   purpose: () => t("tree.basis.purpose"),
   background: () => t("tree.basis.background"),
+  fix: () => t("tree.basis.fix"),
+  enhance: () => t("tree.basis.enhance"),
+  verify: () => t("tree.basis.verify"),
+  port: () => t("tree.basis.port"),
 };
 const RELATION_LABEL = {
   parent: () => t("tree.relation.parent"),
