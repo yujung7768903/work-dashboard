@@ -19,6 +19,7 @@ function node(tag) {
     children: [],
     listeners: {},
     style: { setProperty() {} },
+    dataset: {},
     classList: {
       toggle(name, force) {
         const names = new Set(self.className.split(" ").filter(Boolean));
@@ -128,10 +129,10 @@ async function open(id) {
   // 실제 DOM 은 textContent 를 바꾸면 자식이 비지만 스텁은 안 빈다 — 옛 팝업을 잡지 않게 비운다
   body.children = [];
   openDetail({ session: { id } });
-  for (let i = 0; body.children.length !== 4 && i < 50; i += 1) {
+  for (let i = 0; (body.children.length !== 5 || body.children.slice(1, 4).some((pane) => pane.textContent === "불러오는 중")) && i < 50; i += 1) {
     await new Promise((done) => setTimeout(done, 0));
   }
-  assert.equal(body.children.length, 4, `팝업이 안 그려졌다: ${body.textContent}`);
+  assert.equal(body.children.length, 5, `팝업이 안 그려졌다: ${body.textContent}`);
   return body.children[2]; // 탭 바 / 개요 / 세션 / 워크트리
 }
 // POST 가 기록된 뒤에도 응답 반영(상태 줄·입력칸 비움)은 몇 틱 뒤다 — 상태 줄이 바뀔 때까지 기다린다

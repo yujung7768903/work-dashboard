@@ -8,8 +8,6 @@ import { formatAge, formatClock, notePart, openDetail } from "./sessions.js";
 import { linkify } from "./linkify.js";
 import { CHEVRON_SVG, REFRESH_SVG } from "./icons.js";
 import { priorityBadge } from "./priority.js";
-import { createTreeMap, soloCard } from "./tree-map.js";
-import { treeOfTodo } from "./tree-todos.js";
 import { decisionLoader } from "./decision-answer.js";
 import { reportLoader } from "./task-report.js";
 import { prereqList, prereqSummary } from "./prereq.js";
@@ -394,7 +392,7 @@ function doneWork(item) {
       { title: t("manager.popupOutput"), parts: [{ text: outputs.filter(Boolean).join("\n") }] },
       { title: t("manager.popupSession"), parts: [{ text: [item.name, formatClock(item.at)].filter(Boolean).join(" · ") }] },
     ],
-    card: item.card,
+    todoId: item.card?.todo_id ?? null,
     solo: { title: item.title || item.name, status: "done", label: t("manager.doneLabel"), waiting: null },
   };
 }
@@ -558,7 +556,7 @@ function openPermission(item) {
     title: `${item.tool_name || t("permission.title")} · ${item.session_name || item.session_id?.slice(0, 8) || ""}`,
     request: item.request,
     sections: [{ title: t("permission.title"), node: permissionCard(view, { onAnswered: () => refreshPart("permissions") }) }],
-    card: item.card,
+    todoId: item.card?.todo_id ?? null,
     solo: {
       title: item.session_name || item.session_id?.slice(0, 8) || "-",
       status: "doing",
@@ -747,7 +745,7 @@ const CONFIRM_AT = 1;
 // 선행 대기·닫힌 할일은 답하는 칸이 없다 — 선행 대기는 사전 조건 할일을 먼저 끝낸다.
 // 진행 단계에 멈춘 단계가 있으면 결정·직접 할 일의 답하는 상자는 그 단계 줄 바로 아래에 들어간다
 function openDecision(item) {
-  const alive = () => document.getElementById("mgr-decision-modal").open;
+  const alive = () => document.getElementById("session-modal").open;
   // 권한 대기는 종류대로 받는다 — 예전 ask 가 결정으로 남긴 막힘은 답 칸, 직접 할 일로 남긴 막힘은 완료 칸
   const answerAs = item.state === "permission" ? item.kind : item.state;
   if ((answerAs === "decision" || answerAs === "action") && currentStep(item.steps)) {
@@ -773,7 +771,7 @@ function decisionWork(item, sections) {
     request: item.popup?.request,
     source: item.popup,
     sections,
-    card: item.card,
+    todoId: item.id,
     solo: decisionSolo(item),
   };
 }
@@ -782,7 +780,7 @@ function decisionWork(item, sections) {
 // 피드백은 지금 하는 일을 읽고 바로 쓰게 그 아래에 둔다 — 그 세션에 글을 넘긴다(app/services/helper_feedback.py)
 function helperWork(item) {
   const percent = item.percent == null ? t("manager.noProgress") : `${item.percent}%`;
-  const alive = () => document.getElementById("mgr-decision-modal").open;
+  const alive = () => document.getElementById("session-modal").open;
   return {
     title: item.card ? `#${item.card.todo_id} ${item.card.title}` : item.name,
     request: item.request,
@@ -791,7 +789,7 @@ function helperWork(item) {
       { title: t("helper.feedbackTitle"), node: feedbackLoader(item.session_id, { alive }) },
       { title: t("manager.popupSession"), parts: [{ text: item.name }] },
     ],
-    card: item.card,
+    todoId: item.card?.todo_id ?? null,
     solo: helperSolo(item),
   };
 }
@@ -833,7 +831,7 @@ function decisionSolo(item) {
 // 사전 조건을 빼거나 닫은 뒤 — 선행이 모두 풀린 할일은 선행 대기에서 빠져 결정 대기·직접 할 일로 간다.
 // 두 칸을 다시 읽고, 열린 팝업은 갱신된 할일로 다시 그린다(풀렸으면 답하는 칸이 생긴다)
 async function afterPrereqChange(task) {
-  if (task && document.getElementById("mgr-decision-modal").open) openDecision(task);
+  if (task && document.getElementById("session-modal").open) openDecision(task);
   await Promise.all(["waits", "decisions", "permissions"].map(refreshPart));
 }
 
@@ -842,45 +840,16 @@ export async function openManagerTask(id) {
   openDecision(await api.getManagerTask(id));
 }
 
-// 붙은 할일이 있는데 워크스페이스가 없으면 트리가 없다 — 그 할일을 카드로 그리고 제목으로 상세를 연다.
-// 붙은 할일이 아예 없으면 줄에 보이는 제목(세션 이름·매니저 할일 제목)과 그 일의 상태로 그린다
-function drawSolo(host, work) {
-  const card = work.card;
-  const solo = card
-    ? {
-        id: card.todo_id,
-        title: card.title,
-        status: card.status,
-        waiting: work.solo?.waiting ?? null,
-        onOpen: () => openDetail({ todo: { id: card.todo_id } }),
-      }
-    : work.solo;
-  const board = el("div", "tm-viewport mgr-solo");
-  board.append(soloCard(solo), el("p", "mgr-solo-note", card ? t("manager.soloNoWorkspace") : t("manager.soloUnlinked")));
-  host.replaceChildren(board);
-}
-
-// ── 팝업: 상세 · 트리 ─────────────────────────────────────────────────────────
-// 상세는 그 일 자체(사용자 요청 + 기록된 글), 트리는 그 일이 붙은 카드의 트리를 트리 메뉴와 같은 맵으로
-// 그리고 그 카드를 강조한다. 맵은 트리 탭을 열 때 그린다 — 숨긴 칸에서 그리면 크기를 0 으로 잰다
-const POP_DETAIL = "detail";
-const POP_TREE = "tree";
-let openedWork = null;
-
+// ── 팝업: 할일 상세의 상세 탭 ───────────────────────────────────────────────
+// 줄을 누르면 할일 상세 팝업(sessions.openDetail) 하나로 연다 — 상세 탭 = 그 일 자체(사용자 요청 + 기록된 글),
+// 개요·세션·워크트리·트리 탭 = 그 일의 할일(todoId). 할일 없는 일은 트리 탭에 줄 표기(solo) 카드 한 장
 function openWork(work) {
-  openedWork = work;
-  const dialog = document.getElementById("mgr-decision-modal");
-  const head = el("div", "dlg-head");
-  head.append(el("p", "dlg-title", work.title));
-  document.getElementById("mgr-decision-head").replaceChildren(head);
   const sections = [requestSection(work), ...work.sections];
-  document.getElementById("mgr-decision-body").replaceChildren(...sections.map(sectionBox));
-  const tree = document.getElementById("mgr-decision-tree");
-  tree.replaceChildren();
-  delete tree.dataset?.drawn;
-  bindPopupTabs();
-  showPopupTab(POP_DETAIL);
-  if (!dialog.open) dialog.showModal();
+  openDetail({
+    todo: work.todoId != null ? { id: work.todoId } : null,
+    detail: { title: work.title, nodes: sections.map(sectionBox) },
+    solo: work.solo,
+  });
 }
 
 function sectionBox(section) {
@@ -939,66 +908,6 @@ function requestSection(work) {
     }
   }
   return { title: t("manager.popupRequest"), node: box };
-}
-
-let popupBound = false;
-function bindPopupTabs() {
-  if (popupBound) return;
-  popupBound = true;
-  document.getElementById("mgr-pop-tabs").addEventListener("click", (event) => {
-    const tab = event.target.closest?.("button")?.dataset.tab;
-    if (tab) showPopupTab(tab);
-  });
-}
-
-function showPopupTab(tab) {
-  const dialog = document.getElementById("mgr-decision-modal");
-  document.querySelectorAll?.("#mgr-pop-tabs button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === tab);
-  });
-  document.getElementById("mgr-decision-body").hidden = tab !== POP_DETAIL;
-  document.getElementById("mgr-decision-tree").hidden = tab !== POP_TREE;
-  // 맵은 넓어야 읽힌다 — 트리 탭에서만 팝업을 넓힌다. 트리 없이 카드 한 장이면 넓힐 까닭이 없다
-  dialog.classList.toggle("wide", tab === POP_TREE && hasTree(openedWork));
-  if (tab === POP_TREE) drawPopupTree(openedWork);
-}
-
-// 카드가 트리(맨 위 할일·맥락) 안에 있다. 상위·하위 없이 혼자인 할일도 자기가 맨 위라 열쇠가 있으니,
-// 판에 그릴 트리가 실제로 없으면 drawPopupTree 가 카드 한 장으로 되돌린다
-function hasTree(work) {
-  return Boolean(work?.card?.root_id ?? work?.card?.tree_key);
-}
-
-async function drawPopupTree(work) {
-  const host = document.getElementById("mgr-decision-tree");
-  const card = work?.card;
-  host.classList.toggle("solo", !hasTree(work));
-  if (!hasTree(work)) {
-    drawSolo(host, work);
-    return;
-  }
-  if (host.dataset.drawn === String(card.todo_id)) return;
-  host.dataset.drawn = String(card.todo_id);
-  const map = createTreeMap(host, {
-    focusId: card.todo_id,
-    onChange: async () => drawTreeOf(map, card.todo_id),
-  });
-  if (await drawTreeOf(map, card.todo_id)) return;
-  // 그릴 트리가 없다(혼자인 할일) — 카드 한 장으로
-  delete host.dataset.drawn;
-  host.classList.toggle("solo", true);
-  document.getElementById("mgr-decision-modal").classList.toggle("wide", false);
-  drawSolo(host, work);
-}
-
-// 그 카드가 있는 트리 하나(tree-todos.treeOfTodo). 다른 상위·선행 선(links)은 양 끝이 이 판에 있는 것만 그려진다.
-// 트리가 없으면 그리지 않고 false
-async function drawTreeOf(map, todoId) {
-  const { trees, links } = await api.getTodoTrees();
-  const tree = treeOfTodo(trees, todoId);
-  if (!tree) return false;
-  map.render([tree], { hideDone: true, links });
-  return true;
 }
 
 function refreshFailedNote(error) {

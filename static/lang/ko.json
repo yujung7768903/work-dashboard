@@ -558,7 +558,7 @@
   "manager.requestMore": "전체 보기",
   "manager.requestLess": "접기",
   "manager.soloUnlinked": "대시보드 할일과 연결되지 않은 일입니다",
-  "manager.soloNoWorkspace": "워크스페이스가 없는 할일이라 트리가 없습니다",
+  "manager.soloNotInTree": "트리에 그려지지 않는 기록이라 카드 한 장만 보입니다",
   "manager.cardTree": "트리: {tree}",
   "decision.waitingTitle": "결정 대기",
   "permission.waitingTitle": "권한 대기",

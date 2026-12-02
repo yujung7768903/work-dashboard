@@ -51,6 +51,7 @@ const node = () => {
     getBoundingClientRect: () => ({ top: 0 }),
     // 어떤 클래스가 붙었는지 봐야 한다 — 누를 수 있는 칸에만 linked 가 붙는다
     classes: new Set(),
+    dataset: {},
     classList: {
       toggle() {},
       add: (name) => made.classes.add(name),

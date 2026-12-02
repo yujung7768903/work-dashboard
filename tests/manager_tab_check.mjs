@@ -15,6 +15,8 @@ const node = (tag) => {
         else names.delete(name);
         self.className = [...names].join(" ");
       },
+      add(name) { self.classList.toggle(name, true); },
+      remove(name) { self.classList.toggle(name, false); },
     },
     addEventListener(type, fn) { self.listeners[type] = fn; },
     showModal() { self.open = true; },
@@ -198,6 +200,9 @@ const reportFetched = [];
 const helperFetched = [];
 const managerTaskFetched = [];
 const prereqPosted = [];
+const todoFetched = [];
+// 매니저 할일 = 할일 행 → 할일 상세가 같은 id 로 받는 제목
+const TODO_TITLES = { 87: "우선순위 출처", 61: "보조 한도", 88: "미분류 결정" };
 globalThis.fetch = async (url, options) => {
   if (url === "/api/prereq-action") {
     const body = JSON.parse(options.body);
@@ -241,7 +246,19 @@ globalThis.fetch = async (url, options) => {
         answer_via: null, answer_state: "unanswered", session: null, job: null }),
     };
   }
-  // 할일 상세(후보 할일을 누를 때)가 읽는 것 — 이 검사는 상세 모양을 보지 않는다
+  // 할일 상세 — 매니저 줄도 같은 팝업이라 개요·트리 탭이 할일 한 건과 트리를 받는다
+  if (url.startsWith("/api/todos/")) {
+    const id = Number(url.split("/").at(-1));
+    todoFetched.push(id);
+    return {
+      ok: true, status: 200,
+      json: async () => ({ todo: { id, title: TODO_TITLES[id] ?? `할일 ${id}`, status: "doing", labels: [], precondition_items: [] },
+        sessions: [], worktrees: [] }),
+    };
+  }
+  if (url === "/api/todo-trees") return { ok: true, status: 200, json: async () => ({ trees: [], links: [] }) };
+  if (url === "/api/categories") return { ok: true, status: 200, json: async () => [] };
+  // 그 밖의 할일 상세 칸(결정·권한) — 이 검사는 그 모양을 보지 않는다
   if (!url.startsWith("/api/manager?")) return { ok: true, status: 200, json: async () => ({}) };
   const part = new URL(url, "http://x").searchParams.get("part");
   fetched.push(part);
@@ -353,11 +370,16 @@ assert.equal(badge.title, "우선순위 2 / 열린 할일 중 최고 3");
 
 // 결정 대기 줄을 누르면 팝업 — 제목·상세|트리 탭, 상세는 사용자 요청 / 지금까지 한 일 / 결정할 것, 기록된 글만
 decisionRows[0].listeners.click();
-const modal = elements["mgr-decision-modal"];
-assert.equal(modal.open, true);
-const headTitle = () => elements["mgr-decision-head"].children[0].children[0].textContent;
+const modal = elements["session-modal"];
+assert.equal(modal.open, true, "매니저 줄도 할일 상세 팝업 하나로 연다");
+const popKids = () => elements["session-modal-body"].children;
+const popPane = (tab) => popKids().find((kid) => kid.dataset?.tab === tab);
+const headTitle = () => popKids()[0].children[0].textContent;
+const tabNames = () => popKids().find((kid) => kid.className === "dlg-tabs").children.map((button) => button.textContent);
+// 탭은 상세 · 개요 · 세션 · 워크트리 · 트리 — 트리 탭은 늘 있다
+assert.deepEqual(tabNames(), ["상세", "개요", "세션", "워크트리", "트리"]);
 assert.equal(headTitle(), "#87 우선순위 출처");
-const body = elements["mgr-decision-body"].children;
+const body = popPane("detail").children;
 const sectionText = (section) => section.children.map((kid) => kid.textContent || kid.children.map((c) => c.textContent || c.children?.map((g) => g.textContent).join("")).join("")).join("|");
 // 사용자 요청 — 그 일을 시작한 첫 지시 전문, 줄바꿈 그대로
 assert.equal(body[0].children[0].textContent, "사용자 요청");
@@ -389,18 +411,27 @@ assert.equal(body[4].children[0].textContent, "연결 세션");
 assert.equal(sectionText(body[4]), "연결 세션|s1");
 // 붙은 카드가 없는 일 — 트리 탭은 안내 글만 두지 않고 그 일 하나를 트리 카드 모양으로 그린다.
 // 카드 아래에 '연결되지 않은 일' 안내. 카드 한 장이라 팝업은 넓히지 않는다
-const openTab = (tab) => elements["mgr-pop-tabs"].listeners.click({ target: { closest: () => ({ dataset: { tab } }) } });
+const settle = async () => {
+  for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+const openTab = async (tab) => {
+  await settle();
+  popKids().find((kid) => kid.className === "dlg-tabs").children.find((button) => button.dataset.tab === tab).listeners.click();
+  await settle();
+};
 // 트리 탭 판 = [카드, 안내]. 카드 = [머리(상태 칩·번호·대기 배지), 제목, 꼬리]
 const solo = () => {
-  const board = elements["mgr-decision-tree"].children[0];
+  const board = popPane("tree").children[0];
   const [card, noteLine] = board.children;
   const [head, title, foot] = card.children;
   return { board, card, head: head.children.map((kid) => kid.textContent), title, foot, note: noteLine.textContent };
 };
-openTab("tree");
-assert.equal(elements["mgr-decision-body"].hidden, true);
-assert.equal(elements["mgr-decision-tree"].hidden, false);
-assert.match(elements["mgr-decision-tree"].className, /\bsolo\b/);
+await openTab("tree");
+assert.equal(popPane("detail").hidden, true);
+assert.equal(popPane("tree").hidden, false);
+assert.match(popPane("tree").className, /\bsolo\b/);
+// 결정 = 매니저 할일 = 할일 행 → 세션 카드가 없어도 그 id 로 할일·트리를 찾는다
+assert.ok(todoFetched.includes(87));
 let one = solo();
 assert.equal(one.board.className, "tm-viewport mgr-solo", "맵과 같은 점 격자 판");
 assert.equal(one.card.className, "tm-card tm-solo", "트리 카드와 같은 카드 클래스");
@@ -411,11 +442,11 @@ assert.equal(one.card.dataset.status, "doing");
 assert.equal(one.card.dataset.waiting, "input");
 assert.deepEqual(one.head, ["결정", "#87", "답 대기"]);
 assert.equal(one.title.tag, "div", "대시보드 할일이 아니라 열 상세가 없다");
-assert.equal(one.title.textContent, "우선순위 출처", "줄에 보이는 제목");
-assert.equal(one.note, "대시보드 할일과 연결되지 않은 일입니다");
+assert.equal(one.title.textContent, "우선순위 출처", "그 할일 제목");
+assert.equal(one.note, "트리에 그려지지 않는 기록이라 카드 한 장만 보입니다", "트리에 없는 이유 그대로");
 assert.doesNotMatch(modal.className, /\bwide\b/);
-openTab("detail");
-assert.equal(elements["mgr-decision-body"].hidden, false);
+await openTab("detail");
+assert.equal(popPane("detail").hidden, false);
 assert.doesNotMatch(modal.className, /\bwide\b/);
 
 // 선행 대기 — 칩은 '선행 대기'(결정 대기와 다른 색), 아랫줄은 남은 사전 조건. 팝업 맨 위에 사전 조건 목록,
@@ -426,7 +457,7 @@ assert.deepEqual(texts(waitRows[0]), ["#9 3/3 문의 자동화에 KT 로그 붙�
 assert.match(waitRows[0].children[1].children[0].className, /\bprereq\b/);
 waitRows[0].listeners.click();
 assert.equal(headTitle(), "#9 문의 자동화에 KT 로그 붙이기");
-const waitBody = elements["mgr-decision-body"].children;
+const waitBody = popPane("detail").children;
 assert.deepEqual(waitBody.map((section) => section.children[0].textContent),
   ["사용자 요청", "사전 조건", "지금까지 한 일", "결정할 것"]);
 const prereqItems = waitBody[1].children[1].children;
@@ -458,12 +489,12 @@ await kebab.children[1].children[0].listeners.click({ stopPropagation() {} });
 assert.deepEqual(prereqPosted, [{ task_id: 9, prereq_id: 168, action: "remove" }]);
 assert.match(asked[1], /#9/);
 assert.deepEqual([...fetched].sort(), ["decisions", "permissions", "waits"]);
-assert.deepEqual(elements["mgr-decision-body"].children.map((section) => section.children[0].textContent),
+assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
   ["사용자 요청", "사전 조건", "지금까지 한 일", "결정할 것", "답하기"]);
-const finishedItem = elements["mgr-decision-body"].children[1].children[1].children[0];
+const finishedItem = popPane("detail").children[1].children[1].children[0];
 assert.deepEqual(finishedItem.children[1].children[1].children.map((kid) => kid.textContent), ["사전 조건 제거하기"]);
 waitRows[0].listeners.click();
-const reopenedPrereq = elements["mgr-decision-body"].children[1].children[1].children[0].children[0];
+const reopenedPrereq = popPane("detail").children[1].children[1].children[0].children[0];
 reportFetched.length = 0;
 reopenedPrereq.listeners.click({ stopPropagation() {} });
 for (let i = 0; !managerTaskFetched.length || headTitle() !== "#168 KT 서버 로그 경로"; i += 1) {
@@ -471,7 +502,7 @@ for (let i = 0; !managerTaskFetched.length || headTitle() !== "#168 KT 서버 �
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 assert.deepEqual(managerTaskFetched, [168]);
-assert.deepEqual(elements["mgr-decision-body"].children.map((section) => section.children[0].textContent),
+assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
   ["사용자 요청", "지금까지 한 일", "결정할 것", "완료·진행 상황 알리기"]);
 assert.deepEqual(reportFetched, ["/api/task-reports/168"]);
 reportFetched.length = 0;
@@ -488,7 +519,7 @@ assert.equal(treeChip.title, "트리: 작업 대시보드");
 // 팝업: 사용자 요청 / 끝낸 내용 / 확인하기 / 작업 사항 / 다음 단계 / 산출물(있을 때만) / 연결 세션(이름·마지막 답)
 confirmRows[1].listeners.click();
 assert.equal(headTitle(), "#62 블로그 글 반영");
-const confirmBody = elements["mgr-decision-body"].children;
+const confirmBody = popPane("detail").children;
 assert.deepEqual(confirmBody.map((section) => section.children[0].textContent),
   ["사용자 요청", "끝낸 내용", "확인하기", "작업 사항", "다음 단계", "산출물", "연결 세션"]);
 // 끝낸 내용 바로 아래 '확인하기' — 열 때 한 건을 받아 확인(기본)·고칠 것 보내기(글이 있을 때)를 그린다
@@ -525,22 +556,22 @@ assert.match(sectionText(confirmBody[6]), /^연결 세션\|보조2 \| 블로그\
 // 비어 있는 칸은 지어내지 않고 '기록 없음', 산출물·연결 세션은 없으면 칸째 뺀다.
 // 세션 없이 들어온 일은 사용자 요청 자리에 '세션 없음' 과 출처
 confirmRows[0].listeners.click();
-const bareBody = elements["mgr-decision-body"].children.filter((section) => section.children[0].textContent !== "확인하기");
-assert.equal(elements["mgr-decision-body"].children[2].children[0].textContent, "확인하기");
+const bareBody = popPane("detail").children.filter((section) => section.children[0].textContent !== "확인하기");
+assert.equal(popPane("detail").children[2].children[0].textContent, "확인하기");
 assert.deepEqual(bareBody.map(sectionText), [
   "사용자 요청|세션 없음출처: jira · PFD-6350",
   "끝낸 내용|master 905f617 반영", "작업 사항|기록 없음", "다음 단계|기록 없음", "근거 자료|PFD-6350",
 ]);
 // 완료 확인 대기의 단독 카드 — 트리 카드의 확인 대기 색, 기다리는 세션이 없으면 대기 표시 없음
-openTab("tree");
+await openTab("tree");
 one = solo();
 assert.equal(one.card.dataset.status, "review");
 assert.equal(one.card.dataset.waiting, undefined);
 assert.deepEqual(one.head, ["확인 대기", "#61"]);
 assert.equal(one.title.textContent, "보조 한도");
-openTab("detail");
+await openTab("detail");
 
-// 붙은 할일은 있는데 워크스페이스가 없으면 트리가 없다 — 그 할일을 카드로, 제목을 누르면 할일 상세
+// 세션 카드가 붙은 결정도 트리는 결정 할일(88) 기준 — 세션이 잡은 카드(90)가 아니다
 const loose = {
   ...PAYLOAD.decisions.items[0], id: 88, title: "미분류 결정", waiting: "permission",
   card: { todo_id: 90, title: "미분류 할일", status: "review", root_id: null, tree_key: null, root_title: null },
@@ -548,16 +579,15 @@ const loose = {
 const savedDecisions = PAYLOAD.decisions.items;
 PAYLOAD.decisions.items = [loose];
 await manager.refreshPart("decisions");
+todoFetched.length = 0;
 elements["mgr-decisions"].children[0].listeners.click();
-openTab("tree");
+await openTab("tree");
 one = solo();
-assert.equal(one.card.dataset.status, "review", "할일 상태 그대로");
+assert.deepEqual(todoFetched, [88]);
 assert.equal(one.card.dataset.waiting, "permission", "세션이 권한을 기다리면 권한 대기가 이긴다");
-assert.deepEqual(one.head, ["확인 대기", "#90", "권한 대기"]);
-assert.equal(one.title.tag, "button");
-assert.equal(one.title.textContent, "미분류 할일");
-assert.equal(one.note, "워크스페이스가 없는 할일이라 트리가 없습니다");
-openTab("detail");
+assert.deepEqual(one.head, ["결정", "#88", "권한 대기"]);
+assert.equal(one.title.textContent, "미분류 결정");
+await openTab("detail");
 PAYLOAD.decisions.items = savedDecisions;
 await manager.refreshPart("decisions");
 
@@ -648,20 +678,20 @@ assert.equal(pager("helpers").hidden, true);
 
 // 카드 없는 보조 세션 — 트리 탭에 세션 이름 카드 한 장. 상태 색은 트리 카드 규칙으로 옮긴다
 // (작업 중 = 진행 중, 결정 대기 = 진행 중 + 답 대기, 쉼 = 할 일). 세션이 권한을 기다리면 권한 대기
-const helperSolo = (index) => {
+const helperSolo = async (index) => {
   elements["mgr-helpers"].children[index].listeners.click();
-  openTab("tree");
+  await openTab("tree");
   const parts = solo();
-  openTab("detail");
+  await openTab("detail");
   return parts;
 };
-one = helperSolo(0);
+one = await helperSolo(0);
 assert.equal(one.title.textContent, "보조1 | 일");
 // 보조 세션 상세: 사용자 요청 / 지금 하는 일 / 피드백 보내기 / 연결 세션. 피드백 상자는 열 때 그 세션 한 건을 받는다
-assert.deepEqual(elements["mgr-decision-body"].children.map((section) => section.children[0].textContent),
+assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
   ["사용자 요청", "지금 하는 일", "피드백 보내기", "연결 세션"]);
 assert.deepEqual(helperFetched, ["s-helper-1"]);
-const feedbackSection = elements["mgr-decision-body"].children[2];
+const feedbackSection = popPane("detail").children[2];
 for (let i = 0; !feedbackSection.children[1].children[0]?.className.startsWith("dec-card") && i < 50; i += 1) {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -669,11 +699,11 @@ assert.match(feedbackSection.children[1].children[0].className, /\bhelper-feedba
 assert.equal(one.card.dataset.status, "doing");
 assert.equal(one.card.dataset.waiting, "permission");
 assert.deepEqual(one.head, ["작업 중", "권한 대기"]);
-one = helperSolo(1);
+one = await helperSolo(1);
 assert.equal(one.card.dataset.status, "doing");
 assert.equal(one.card.dataset.waiting, "input");
 assert.deepEqual(one.head, ["결정 대기", "답 대기"]);
-one = helperSolo(2);
+one = await helperSolo(2);
 assert.equal(one.card.dataset.status, "todo");
 assert.equal(one.card.dataset.waiting, undefined);
 assert.deepEqual(one.head, ["쉼"]);
@@ -747,7 +777,7 @@ assert.notEqual(elements["mgr-decisions"].children[0].className, "mgr-error");
 // 따로 '답하기' 칸은 없다
 decisionFetched.length = 0;
 await manager.openManagerTask(181);
-const stepBody = elements["mgr-decision-body"].children;
+const stepBody = popPane("detail").children;
 assert.deepEqual(stepBody.map((section) => section.children[0].textContent),
   ["사용자 요청", "진행 단계", "지금까지 한 일", "결정할 것"]);
 const stepItems = stepBody[1].children[1].children;
@@ -763,7 +793,7 @@ assert.deepEqual(stepItems[2].children[0].children.map((kid) => kid.textContent)
 // 권한 대기 팝업 — 결정으로 남은 막힘(223)은 답 칸, 직접 할 일로 남은 막힘은 완료 칸. 트리 없는 카드의 대기 표시는 '권한 대기'
 elements["mgr-permissions"].children[0].listeners.click();
 assert.equal(headTitle(), "#223 에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기");
-assert.ok(elements["mgr-decision-body"].children.some((section) => section.children[0].textContent === "답하기"));
+assert.ok(popPane("detail").children.some((section) => section.children[0].textContent === "답하기"));
 
 // 단계 행(할일 통합 뒤)의 진행 단계 — 끝난 단계는 줄 안 완료 시각 + 결과 한 줄, 멈춘 단계는 넘어가는 조건
 const { stepList, stepMeta } = await import("../static/js/steps.js");
@@ -802,7 +832,7 @@ assert.equal(manager.targetLabel("https://example.com/a/b"), "example.com");
 // 줄을 누르면 완료 보고 전문 팝업
 doneRows[0].listeners.click();
 assert.equal(headTitle(), "9083 할일 상세 수정");
-assert.deepEqual(elements["mgr-decision-body"].children.map((section) => section.children[0].textContent),
+assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
   ["사용자 요청", "완료 보고", "산출물", "연결 세션"]);
 assert.equal(elements["mgr-pager"]?.hidden ?? true, true);
 assert.equal(elements["mgr-dones-pager"].hidden, true, "3건이라 넘김이 없다");

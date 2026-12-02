@@ -18,6 +18,7 @@ function node(tag) {
     children: [],
     listeners: {},
     style: { setProperty() {} },
+    dataset: {},
     classList: { toggle() {}, add() {}, remove() {} },
     focus() {},
     addEventListener(type, handler) {
@@ -85,10 +86,10 @@ await bootKorean();
 const { openDetail } = await import("../static/js/sessions.js");
 
 openDetail({ todo: { id: 42 } });
-for (let i = 0; body.children.length !== 4 && i < 50; i += 1) {
+for (let i = 0; (body.children.length !== 5 || body.children.slice(1, 4).some((pane) => pane.textContent === "불러오는 중")) && i < 50; i += 1) {
   await new Promise((done) => setTimeout(done, 0));
 }
-assert.equal(body.children.length, 4, `팝업이 안 그려졌다: ${body.textContent}`);
+assert.equal(body.children.length, 5, `팝업이 안 그려졌다: ${body.textContent}`);
 
 const block = body.children[1].children[0];
 const title = block.children[0];

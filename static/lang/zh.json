@@ -558,7 +558,7 @@
   "manager.requestMore": "显示全部",
   "manager.requestLess": "收起",
   "manager.soloUnlinked": "此工作未关联到看板待办",
-  "manager.soloNoWorkspace": "此待办没有工作区，因此没有树",
+  "manager.soloNotInTree": "此记录不在任何树中，仅显示其卡片",
   "manager.cardTree": "树：{tree}",
   "decision.waitingTitle": "待决定",
   "permission.waitingTitle": "等待权限",

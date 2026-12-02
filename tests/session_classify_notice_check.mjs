@@ -14,6 +14,7 @@ function node(tag) {
     children: [],
     listeners: {},
     style: { setProperty() {} },
+    dataset: {},
     classList: { toggle() {}, add() {}, remove() {} },
     addEventListener(type, handler) {
       self.listeners[type] = handler;
@@ -90,8 +91,8 @@ const { openDetail } = await import("../static/js/sessions.js");
 const tick = () => new Promise((done) => setTimeout(done, 0));
 // 팝업은 목록 fetch → 상세 fetch 를 거쳐 [탭바, 개요, 세션, 워크트리] 네 덩어리로 그린다
 async function rendered() {
-  for (let i = 0; body.children.length !== 4 && i < 50; i += 1) await tick();
-  assert.equal(body.children.length, 4, `팝업이 안 그려졌다: ${body.textContent}`);
+  for (let i = 0; (body.children.length !== 5 || body.children.slice(1, 4).some((pane) => pane.textContent === "불러오는 중")) && i < 50; i += 1) await tick();
+  assert.equal(body.children.length, 5, `팝업이 안 그려졌다: ${body.textContent}`);
   return body.children;
 }
 const find = (root, className) => {

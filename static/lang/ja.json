@@ -558,7 +558,7 @@
   "manager.requestMore": "すべて表示",
   "manager.requestLess": "折りたたむ",
   "manager.soloUnlinked": "ダッシュボードのタスクとリンクされていない作業です",
-  "manager.soloNoWorkspace": "ワークスペースのないタスクのため、ツリーはありません",
+  "manager.soloNotInTree": "ツリーに描かれない記録のため、カード1枚だけを表示します",
   "manager.cardTree": "ツリー: {tree}",
   "decision.waitingTitle": "判断待ち",
   "permission.waitingTitle": "権限待ち",

@@ -27,6 +27,25 @@ export function treeOfTodo(trees, todoId) {
 }
 
 /**
+ * 할일 상세 트리 탭이 그릴 자리 → { tree, focusId, stepId }, 없으면 null
+ * 할일 → 그 카드의 트리, 단계(role=step, 노드 아닌 상위 카드의 steps) → 그 단계를 품은 카드의 트리
+ * focusId = 강조 카드, stepId = 그 카드 안 강조 단계(할일이면 null)
+ */
+export function locateTodo(trees, todoId) {
+  const id = Number(todoId);
+  const tree = treeOfTodo(trees, id);
+  if (tree) return { tree, focusId: id, stepId: null };
+  for (const candidate of trees) {
+    let owner = null;
+    walk(candidate.children, (node) => {
+      if (!owner && (node.steps ?? []).some((step) => step.id === id)) owner = node;
+    });
+    if (owner) return { tree: candidate, focusId: owner.id, stepId: id };
+  }
+  return null;
+}
+
+/**
  * 진행 중 할일 줄. [{ node, home, trees }] — home 은 카드가 있는 트리 id,
  * trees 는 [{ id, name, color, home, proposed, via }] 로 자기 트리가 맨 앞, 나머지는 트리 순서.
  * name 은 맨 위 할일 제목. proposed 는 그 트리와의 연결이 전부 아직 제안일 때.

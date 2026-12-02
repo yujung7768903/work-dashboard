@@ -1105,20 +1105,16 @@ html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
 .mgr-click { cursor: pointer; }
 .mgr-click:hover .mgr-title { color: var(--accent); }
 .mgr-click:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#mgr-decision-body { padding: 0 var(--sp-20) var(--sp-20); overflow: auto; }
-/* 팝업 제목 · 상세|트리 탭 · 본문. 제목과 탭은 본문이 길어도 위에 남는다 */
-#mgr-decision-head { padding: var(--sp-20) var(--sp-20) 0; }
-#mgr-decision-head .dlg-head { margin-bottom: var(--sp-4); }
-#mgr-pop-tabs { margin: 0 var(--sp-20); flex: none; }
-#mgr-pop-tabs button { padding: var(--sp-8) var(--sp-12); }
-#mgr-decision-body[hidden], #mgr-decision-tree[hidden] { display: none; }
+/* 할일 상세 팝업 — 매니저 줄에서 연 일의 제목(상세 탭이 있을 때만) */
+#session-modal-body > .dlg-head { margin-bottom: var(--sp-8); padding-right: var(--sp-32); }
 /* 트리 탭은 맵을 그리므로 팝업을 넓히고 높이를 준다 */
-#mgr-decision-modal.wide[open] { width: min(1120px, calc(100vw - var(--sp-24))); max-height: 88vh; }
-/* 높이는 고정 — 팝업은 내용 높이라 flex 로 늘리면 바탕이 0 이 되어 맵이 접힌다 */
-#mgr-decision-tree { flex: none; height: 66vh; padding: var(--sp-12) var(--sp-20) var(--sp-20); }
+#session-modal.wide[open] { width: min(1120px, calc(100vw - var(--sp-24))); max-height: 88vh; }
+/* 높이 고정 — 팝업은 내용 높이라 flex 로 늘리면 바탕 0 → 맵 접힘 */
+#session-modal .dlg-tree { height: 66vh; }
+#session-modal .dlg-tree[hidden] { display: none; }
 /* 트리 없는 일 — 카드 한 장과 짧은 안내. 맵과 같은 점 격자 판이지만 끌·확대할 게 없어 높이는 내용만큼이고
    팝업도 넓히지 않는다. 격자 크기는 맵이면 tree-map.js 가 확대에 맞춰 박는 값이라 여기서 100% 크기로 준다 */
-#mgr-decision-tree.solo { height: auto; }
+#session-modal .dlg-tree.solo { height: auto; }
 .mgr-solo {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-12);
   min-height: 240px; padding: var(--sp-24) var(--sp-16);
@@ -1460,8 +1456,7 @@ html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
 #session-modal[open],
 #todo-add-modal[open],
 #ws-edit-modal[open],
-#dir-browse-modal[open],
-#mgr-decision-modal[open] {
+#dir-browse-modal[open] {
   position: fixed; inset: 0; margin: auto;
   display: flex; flex-direction: column;
   width: min(620px, calc(100vw - var(--sp-24))); max-height: 80vh; overflow: hidden;
@@ -1470,16 +1465,15 @@ html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
 }
 /* 팝업이 열린 동안 뒤 화면은 고정. 스크롤은 팝업 본문만 갖는다 */
 html:has(#session-modal[open]), html:has(#todo-add-modal[open]), html:has(#ws-edit-modal[open]),
-html:has(#dir-browse-modal[open]), html:has(#mgr-decision-modal[open]) {
+html:has(#dir-browse-modal[open]) {
   overflow: hidden;
 }
 #session-modal::backdrop, #todo-add-modal::backdrop, #ws-edit-modal::backdrop,
-#dir-browse-modal::backdrop, #mgr-decision-modal::backdrop {
+#dir-browse-modal::backdrop {
   background: rgba(0, 23, 51, 0.45);
 }
 /* 닫기 폼은 자리를 차지하지 않는다 (전역 form 마진이 팝업 위에 여백을 만들었음) */
-#session-modal form, #todo-add-modal form, #ws-edit-modal form, #dir-browse-modal form,
-#mgr-decision-modal form { margin: 0; }
+#session-modal form, #todo-add-modal form, #ws-edit-modal form, #dir-browse-modal form { margin: 0; }
 /* 워크스페이스 수정 팝업 본문. 편집 카드의 그림자·여백은 팝업이 대신 갖는다 */
 #ws-edit-body { padding: var(--sp-20); overflow: auto; }
 #ws-edit-body .ws-card { box-shadow: none; padding: 0; }
