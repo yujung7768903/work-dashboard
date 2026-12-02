@@ -9,6 +9,7 @@ import {
   holdersByTodo,
   latestFirst,
   panelTrees,
+  priorityMax,
   priorityOf,
   treeIdOf,
   treeOfTodo,
@@ -227,6 +228,11 @@ const TREES = [SECURITY, AGENT, HOME];
   for (const none of [null, undefined, 0, "3", 2.5, -1]) assert.equal(priorityOf({ priority: none }), null, String(none));
   assert.equal(priorityOf({}), null);
   assert.equal(priorityOf(undefined), null);
+  // 분모 — 열린 할일 중 최고. 끝난 할일·값 없는 할일은 안 센다
+  const withPriority = (n, priority, status) => ({ ...node(n, status), priority });
+  const forest = [{ key: "t1", children: [withPriority(1, 2, "doing"), withPriority(2, 5, "todo"), withPriority(3, 9, "done"), node(4, "doing")] }];
+  assert.equal(priorityMax(forest), 5);
+  assert.equal(priorityMax([{ key: "t9", children: [node(9, "doing")] }]), null);
 }
 
 console.log("tree todos ok");
