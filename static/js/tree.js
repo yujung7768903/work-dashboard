@@ -24,7 +24,7 @@ import {
 } from "./tree-map.js";
 import { isVisible } from "./tree-layout.js";
 import { helperStatusText } from "./manager.js";
-import { doingTodos, holdersByTodo, latestFirst, panelTrees, treeIdOf } from "./tree-todos.js";
+import { doingTodos, holdersByTodo, latestFirst, panelTrees, priorityOf, treeIdOf } from "./tree-todos.js";
 
 const VIEW_KEY = "tree-view";
 const HIDE_KEY = "tree-hide-done";
@@ -502,7 +502,14 @@ function todoRow({ node, home, trees: member }) {
   row.title = [node.title, who && t("tree.todoHeldBy", { who }), t("tree.todoOpenHint")].filter(Boolean).join("\n");
 
   const head = element("div", "tree-todo-head");
-  head.append(element("span", "tree-kid-id", `#${node.id}`), element("span", "tree-todo-title", node.title));
+  head.appendChild(element("span", "tree-kid-id", `#${node.id}`));
+  const priority = priorityOf(node);
+  // 값이 없으면 아무것도 보이지 않는 같은 폭의 빈 칸 — 줄마다 제목 시작점이 같다
+  const rank = element("span", "tree-todo-priority", priority != null ? String(priority) : "");
+  if (priority != null) rank.title = `${t("common.priority")} ${priority}`;
+  else rank.dataset.empty = "";
+  head.appendChild(rank);
+  head.appendChild(element("span", "tree-todo-title", node.title));
   if (node.waiting) head.appendChild(element("span", "tm-waiting", waitingText(node.waiting)));
   if (node.progress.total) {
     const num = element("span", "tree-kid-num", `${node.progress.done}/${node.progress.total}`);

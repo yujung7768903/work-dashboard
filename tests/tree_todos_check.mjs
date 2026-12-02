@@ -9,6 +9,7 @@ import {
   holdersByTodo,
   latestFirst,
   panelTrees,
+  priorityOf,
   treeIdOf,
   treeOfTodo,
 } from "../static/js/tree-todos.js";
@@ -217,6 +218,15 @@ const TREES = [SECURITY, AGENT, HOME];
   ]);
   assert.deepEqual(held.get(399), [{ label: "보조2", status: "결정 대기" }]);
   assert.equal(holdersByTodo(undefined).size, 0, "매니저가 없거나 칸이 깨지면 빈 표");
+}
+
+{
+  // 우선순위 — todos.priority 그대로, 없거나 숫자가 아니면 안 그린다
+  assert.equal(priorityOf({ priority: 3 }), 3);
+  assert.equal(priorityOf({ priority: 1 }), 1);
+  for (const none of [null, undefined, 0, "3", 2.5, -1]) assert.equal(priorityOf({ priority: none }), null, String(none));
+  assert.equal(priorityOf({}), null);
+  assert.equal(priorityOf(undefined), null);
 }
 
 console.log("tree todos ok");
