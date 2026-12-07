@@ -15,10 +15,10 @@ import os
 import socket
 import subprocess
 
-from app.constants import AUTORUN_CLAUDE_BIN
+from app.constants import CLAUDE_BIN
 from app.errors import Validation
 from app.repositories import sessions as session_repo
-from app.services import autorun, transcript
+from app.services import claude_jobs, transcript
 
 SOCKET_DIR = "cc-socks"
 SENDER = "work-dashboard"
@@ -50,28 +50,28 @@ def send(con, session_row_id, text, *, agents=None, deliver=None, resume=None):
     cwd = session.get("cwd") or ""
     if not os.path.isdir(cwd):
         raise Validation(f"세션 작업 위치가 없어 재개할 수 없습니다: {cwd}")
-    launched = (resume or autorun.resume_session)(claude_session_id, text, cwd)
+    launched = (resume or claude_jobs.resume_session)(claude_session_id, text, cwd)
     if not launched.get("job_id"):
         raise Validation(f"세션이 살아 있지 않고 재개도 실패했습니다: {launched.get('error')}")
     return {"delivered": DELIVERED_RESUMED, "priority": priority, "job_id": launched["job_id"]}
 
 
-def live_pid(claude_session_id, claude_bin=AUTORUN_CLAUDE_BIN):
+def live_pid(claude_session_id, claude_bin=CLAUDE_BIN):
     """`claude agents --json` 에서 이 세션의 pid. 돌고 있지 않으면 None (1~2초)"""
     row = live_sessions(claude_bin).get(claude_session_id) or {}
     return int(row["pid"]) if row.get("pid") else None
 
 
-def live_sessions(claude_bin=AUTORUN_CLAUDE_BIN):
+def live_sessions(claude_bin=CLAUDE_BIN):
     """`claude agents --json` 을 {session_id: 행} 으로. claude 가 없거나 출력이 이상하면 빈 dict.
 
     pid 는 대화형 세션 행에만 있다 — --bg 잡 행에는 없어서 잡은 소켓으로 못 닿는다
-    (잡 이름은 autorun.rename_job 이 state.json 으로 바꾼다)
+    (잡 이름은 claude_jobs.rename_job 이 state.json 으로 바꾼다)
     """
     try:
         result = subprocess.run(
             [claude_bin, "agents", "--json"], capture_output=True, text=True,
-            timeout=AGENTS_TIMEOUT_SEC, env=autorun.child_env(),
+            timeout=AGENTS_TIMEOUT_SEC, env=claude_jobs.child_env(),
         )
         rows = json.loads(result.stdout or "[]")
     except (OSError, ValueError, subprocess.TimeoutExpired):

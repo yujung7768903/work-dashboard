@@ -126,7 +126,6 @@ class ReviewStatusTest(TreeFixture):
         picked = planning.next_todo(self.con)
         self.assertEqual(picked["todo"]["id"], fresh["id"])
         self.assertEqual(picked["root"]["id"], self.space["id"])
-        self.assertNotIn(waiting["id"], [row["id"] for row in planning.ranked(self.con)])
 
     def test_linking_session_revives_review_to_doing(self):
         todo = todo_repo.update(self.con, self._todo("설계")["id"], status=STATUS_REVIEW)
@@ -285,7 +284,7 @@ class LineageTest(TreeFixture):
 
     def test_cwd_comes_from_the_nearest_ancestor(self):
         import tempfile
-        from app.services import autorun, lineage
+        from app.services import lineage, todo_start
 
         top_dir, mid_dir = tempfile.mkdtemp(), tempfile.mkdtemp()
         todo_repo.update(self.con, self.space["id"], cwd=top_dir)
@@ -294,9 +293,9 @@ class LineageTest(TreeFixture):
         self.assertEqual(lineage.nearest_cwd(self.con, self._reload(leaf)), top_dir)
         todo_repo.update(self.con, middle["id"], cwd=mid_dir)
         self.assertEqual(lineage.nearest_cwd(self.con, self._reload(leaf)), mid_dir)
-        # 자율 수행의 위치 판정도 같은 답 — 사람이 지정한 위치가 추론보다 먼저다
-        self.assertEqual(autorun.target_cwd(self.con, self._reload(leaf)), mid_dir)
-        self.assertEqual(autorun.cwd_resolver(self.con)(self._reload(leaf)), mid_dir)
+        # 할일 "시작"의 위치 판정도 같은 답 — 사람이 지정한 위치가 추론보다 먼저다
+        self.assertEqual(todo_start.target_cwd(self.con, self._reload(leaf)), mid_dir)
+        self.assertEqual(todo_start.cwd_resolver(self.con)(self._reload(leaf)), mid_dir)
         # 없어진 경로는 건너뛴다
         todo_repo.update(self.con, middle["id"], cwd="/없는/경로")
         self.assertEqual(lineage.nearest_cwd(self.con, self._reload(leaf)), top_dir)

@@ -37,7 +37,6 @@ note 里。由待办派生的请求、决定与确认作为该待办的步骤挂
   开发服务器。
 - **一条命令完成合并** —— 状态检查 → 拉入目标分支 → 跑测试 → 合并 → 释放待办、服务器与
   分支，严格按此顺序。
-- **自主执行** —— 把带标签的一条待办交给五分钟 cron 拉起的后台 `claude` 任务。默认关闭。
 - **用量视图** —— 从本地 Claude Code 日志读取的限额窗口，以及每日 token 与费用趋势。
 - **状态栏** —— 把当前待办、工作树和服务器端口渲染进 Claude Code 状态栏。
 - **四种界面语言** —— 英语(默认)、韩语、日语、中文，点击地球图标切换。服务器返回的
@@ -50,7 +49,7 @@ note 里。由待办派生的请求、决定与确认作为该待办的步骤挂
 | | |
 | --- | --- |
 | 必需 | Python 3.9+(仅标准库)、Git、现代浏览器 |
-| 可选 | Claude Code —— 会话追踪、状态栏与自主执行需要 |
+| 可选 | Claude Code —— 会话追踪与状态栏需要 |
 | 可选 | Node.js —— 测试中的部分界面检查在 `node` 下运行 |
 | 可选 | `PATH` 中的 `markdownlint-cli2` —— Markdown lint 钩子会用到 |
 | 可选 | 带 `ssl` 的 Python —— Google 任务同步需要。同为 3.9 也可能因构建方式而缺失，用 `python3 -c "import ssl"` 确认。`start.sh` 会自动选择可用的解释器，也可用 `WORK_DASHBOARD_PYTHON` 指定 |
@@ -112,7 +111,6 @@ cd work-dashboard
 | 标签页 | 内容 |
 | --- | --- |
 | 看板 | 完整树、下一件待办、正在运行的会话(每 2 秒轮询) |
-| 自动执行 | 开关、候选列表、按状态分组的执行列表 |
 | 工作区 | 创建工作区，编辑背景、目的、目标与注意事项 |
 | 设置 | 分类与标签 |
 | 用量 | 限额窗口与 token、费用趋势 |
@@ -178,18 +176,13 @@ python3 dash.py statusline <会话> [--cwd PATH]
 如果因冲突中断，解决文件后 `git add`，再执行同一条命令即可接着走。它不会 push，也不会
 删除工作树 —— 那是 `ExitWorktree` 的职责。
 
-### 初始设置、语言与自主执行
+### 初始设置与语言
 
 ```bash
 python3 dash.py onboard [--skip]             # 是否仍需初始设置
 python3 dash.py scan-history --days 7        # 过去每个会话一行摘要
 python3 dash.py language [en|ko|ja|zh]       # 不带参数则打印当前值
 python3 dash.py usage                        # 限额使用率与 token 趋势
-python3 dash.py autorun on|off|status
-python3 dash.py autorun-tick [--dry-run]     # 五分钟 cron 调用的入口
-python3 dash.py autorun-prompt <待办id>       # 自主会话实际收到的指令全文
-python3 dash.py autorun-request "<原因>"      # 暂缓判断，请人来决定
-python3 dash.py autorun-finish               # 完成 —— 转入待复核
 ```
 
 ## 与 Claude Code 的集成
@@ -252,27 +245,16 @@ Context ████░░░░░░ 42% │ Usage ███░░░░░░
 方括号内固定为 **状态 | 工作树 | 端口**；缺失的部分会连同分隔符一起消失，三者都没有时
 方括号本身也不出现。
 
-### 自主执行
+### 开始待办
 
-开启 `autorun on` 后，五分钟 cron 会挑一条待办，作为后台 `claude` 任务执行。只有带 `auto`
-标签的待办才是候选 —— 自主执行的许可由人给出，而不是由代码推测。默认关闭，且没有任何
-路径会自动把它重新打开。
+待办菜单里的 **开始** 会把该待办作为后台 `claude` 任务拉起。工作目录取该待办所在树里
+工作次数最多的仓库；无法确定时用文件夹选择弹窗问一次，在那里拉起的会话会被记录，之后不再询问。
 
-```cron
-*/5 * * * * /usr/bin/python3 /绝对路径/work-dashboard/dash.py autorun-tick >/dev/null 2>&1
-```
+### 前置条件检查
 
-没有候选的一次 tick 什么都不做 —— 这正是它是 cron 条目而非常驻守护进程的原因。
-
-**自动执行** 标签页里有开关和两个列表。候选把带 `auto` 标签的待办按顺序列出，每行用
-小标签说明它此刻为什么跑不了 —— 只显示可执行的，列表大多数时候是空的，也说不出原因。
-抓住手柄拖动即可调序，顺序写入 `todos.autorun_order`，tick 也按同一顺序挑选。执行列表
-按 待处理 · 进行中 · 阻塞/失败 · 完成 分组，需要人处理的分组保持展开。
-
-带前置条件的待办，只有在代码能判定每一项且每一项都满足时才成为候选。`#id` 行按那条
-待办的状态判定；`确认:` 命令和自然语句无法判定，在人处理之前该待办不进候选。确认命令
-只能由详情弹窗里的 `确认` 按钮触发 —— `POST /api/precondition-check` 只接收
-`{todo_id, index}`，要执行什么由服务端从已保存的条件文本里重新读取。
+`#id` 行按那条待办的状态判定；`确认:` 命令只能由详情弹窗里的 `确认` 按钮触发 ——
+`POST /api/precondition-check` 只接收 `{todo_id, index}`，要执行什么由服务端从已保存的
+条件文本里重新读取。
 
 ### 在弹窗里对会话说话
 
@@ -307,7 +289,7 @@ spare 进程可能最终服务的是与注册时不同的会话。若 AskUserQue
 
 ### 会话名称跟随待办标题
 
-关联到待办的会话会得到与自主运行任务启动时相同的名称 `#<id> | <标题>`。关联待办时(`link-todo`,
+关联到待办的会话会得到与待办 **开始** 任务启动时相同的名称 `#<id> | <标题>`。关联待办时(`link-todo`,
 或在网页上把会话归入工作区时)和修改标题时(弹窗、`edit-todo`、摘要替换自动生成标题时),会给持有该
 待办的所有会话重新命名:后台任务通过 `state.json`,存活的交互会话通过与消息相同的 unix socket 发送
 `{"type":"control","action":"rename"}` —— 等同于在会话内执行 `/rename`。没有轮询:名称只可能在这两个
@@ -428,7 +410,7 @@ python3 dash.py gtasks-sync
 - 时间截到秒再比较。`db.now()` 只写到秒而 Google 会给到毫秒，放着不管的话，同一秒内做的
   本地修改会被悄悄回滚。
 - 打平时本地胜出。
-- 从手机来的完成状态若被本地规则(比如自主执行待评审)挡下，就**跳过并报告**。本地规则优先。
+- 从手机来的完成状态若被本地规则挡下，就**跳过并报告**。本地规则优先。
 - 手机上没有 `todo`/`doing` 之分。在手机上取消完成，原本是 `doing` 的也会以 `todo` 回来；
   工作区同理，回来的是 `active` 而不是 `inactive`。
 - 关掉分类开关，该分类整个跳过。列表链接仍在，所以再打开也不会新建一个列表。
@@ -482,8 +464,7 @@ SQLite 由网页服务器、CLI 与钩子直接打开，中间没有进程代理
 | `session_todos` | 会话认领的待办。会话所属工作区由此推导 |
 | `worktrees` | 工作树历史，目录被合并或删除后仍保留 |
 | `usage_samples` | 用量视图所依赖的限额与 token 采样 |
-| `autorun_state`、`autorun_runs` | 自主执行的设置与运行记录 |
-| `gtasks_state` | Google 任务同步的设置 —— `enabled`、`last_sync_at`、`last_error`。与 `autorun_state` 同理，只有一行 |
+| `gtasks_state` | Google 任务同步的设置 —— `enabled`、`last_sync_at`、`last_error`。只有一行 |
 | `meta` | 单值设置与内部标志，`gtasks_seen_ids` 也在其中 |
 
 ## 项目结构

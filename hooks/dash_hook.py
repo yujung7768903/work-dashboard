@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.constants import RESULT_HOOK_MAX_BYTES, STATE_ENDED, STATE_IDLE, STATE_WORKING  # noqa: E402
 from app.db import connect  # noqa: E402
 from app.repositories import sessions as session_repo  # noqa: E402
-from app.services import auto_classify, autorun, session_link, session_results  # noqa: E402
+from app.services import auto_classify, session_link, session_results  # noqa: E402
 
 EXIT_OK = 0
 GIT_BRANCH_TIMEOUT_SEC = 1
@@ -45,13 +45,8 @@ def _on_session_start(con, session_id, payload):
 def _on_prompt_submit(con, session_id, payload):
     """할일을 끝낸(finish 한) 세션에만 다시 알린다 — 끝난 할일에 새 요청을 얹지 않게.
     분류 전 세션에 분류 지시를 매 턴 다시 넣던 것은 뺐다 — 분류·할일 연결은 세션 몫이 아니다(session_link NO_FILING_RULE).
-
-    자율 실행으로 뜬 잡에 사람이 말을 걸면 그 실행만 인계로 닫는다. autorun 은 계속 돈다.
-    판정은 서비스가 하고 훅은 순서만 지킨다 — set_last_prompt 앞에서 불러야 자율 세션
-    자신의 첫 프롬프트를 사람으로 오판하지 않는다
     """
     prompt = payload.get("prompt") or ""
-    autorun.handover_if_human(con, session_id, prompt)
     session_repo.set_state(con, session_id, STATE_WORKING)
     session_repo.set_last_prompt(con, session_id, prompt)
     return session_link.released_context(con, session_id)
@@ -60,7 +55,7 @@ def _on_prompt_submit(con, session_id, payload):
 def _on_stop(con, session_id, payload):
     """위치도 다시 적는다 — SessionStart 에서만 잡으면 세션이 뒤에 EnterWorktree 해도
     cwd 가 메인 체크아웃에 머문다. 그러면 워크트리 뷰가 할일을 워크트리 줄이 아니라
-    base 줄에 붙이므로, 그 줄을 눌러도 상세가 안 열린다. 자율 세션은 프롬프트가 한 번뿐
+    base 줄에 붙이므로, 그 줄을 눌러도 상세가 안 열린다. --bg 잡은 프롬프트가 한 번뿐
     이라 이 훅이 유일한 갱신 지점이다"""
     cwd = payload.get("cwd") or ""
     if cwd:

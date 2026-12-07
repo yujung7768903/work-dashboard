@@ -45,10 +45,8 @@ from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
-from app.repositories import autorun as autorun_repo
 from app.services import (
     auto_classify,
-    autorun,
     gtasks,
     gtasks_auth,
     history,
@@ -67,8 +65,6 @@ UNTITLED_TREE = "맥락"  # 맨 위가 할일이 아닌 트리(맥락 노드 아
 # 조건은 참·거짓이 갈리는 문장으로. 그래야 읽는 쪽이 탐색 없이 착수 여부를 판정한다.
 # 문구는 팝업과 공유한다 (app.constants.PRECONDITION_HINT)
 PRECONDITION_HELP = f"착수 가능 조건. {PRECONDITION_HINT}"
-AUTORUN_ACTIONS = ("on", "off", "status")
-AUTORUN_RECENT = 5  # 상태 출력에 붙이는 최근 실행 건수
 EXIT_OK = 0
 EXIT_ERROR = 1
 # 세션 인자를 생략했다는 표시. 값이 아니라 자리표라 파싱 뒤 환경변수로 바뀐다
@@ -287,18 +283,6 @@ def _build_parser():
     _add_json_flag(gsync)
     gsync.set_defaults(handler=_cmd_gtasks_sync)
 
-    autorun_cmd = sub.add_parser("autorun", help="자율 실행 켜기·끄기·상태")
-    autorun_cmd.add_argument("action", choices=AUTORUN_ACTIONS)
-    _add_json_flag(autorun_cmd)
-    autorun_cmd.set_defaults(handler=_cmd_autorun)
-
-    autorun_tick = sub.add_parser("autorun-tick", help="자율 실행 판정 (5분 크론)")
-    autorun_tick.add_argument(
-        "--dry-run", action="store_true", dest="dry_run", help="띄우지 않고 판정 사유만"
-    )
-    _add_json_flag(autorun_tick)
-    autorun_tick.set_defaults(handler=_cmd_autorun_tick)
-
     judge_stale = sub.add_parser(
         "judge-stale", help="방치된 doing 을 모델이 읽고 done·무효·대기로 정리 (일 1회 크론)"
     )
@@ -323,34 +307,6 @@ def _build_parser():
     )
     _add_json_flag(auto_cls)
     auto_cls.set_defaults(handler=_cmd_auto_classify)
-
-    autorun_prompt = sub.add_parser("autorun-prompt", help="자율 세션에 줄 지시 전문")
-    autorun_prompt.add_argument("todo_id", type=int)
-    autorun_prompt.add_argument(
-        "--cwd", default=None, help="기본값은 그 워크스페이스에서 작업하던 저장소"
-    )
-    autorun_prompt.set_defaults(handler=_cmd_autorun_prompt)
-
-    autorun_reopen = sub.add_parser(
-        "autorun-reopen", help="확인(완료)을 되돌려 다시 검토 대기로"
-    )
-    autorun_reopen.add_argument("run_id", type=int)
-    autorun_reopen.set_defaults(handler=_cmd_autorun_reopen)
-
-    autorun_request = sub.add_parser(
-        "autorun-request", help="판단 보류 — 자율 수행을 멈추고 사람 결정을 요청"
-    )
-    _add_session_arg(autorun_request)
-    autorun_request.add_argument(
-        "note", help="무엇이 필요한지 한 문장 (기획 공백·방향 미정·토큰/Jira/문서 위치 등)"
-    )
-    autorun_request.set_defaults(handler=_cmd_autorun_request)
-
-    autorun_finish = sub.add_parser(
-        "autorun-finish", help="자율 수행 완료 — 검토 대기로 전환 (할일 상태는 안 건드림)"
-    )
-    _add_session_arg(autorun_finish)
-    autorun_finish.set_defaults(handler=_cmd_autorun_finish)
 
     return parser
 
@@ -832,42 +788,6 @@ def _age_text(seconds):
     return f"{seconds // SECONDS_PER_HOUR}시간"
 
 
-def _cmd_autorun(con, args):
-    """켜고 끄기는 명시적. 기본 off 이고 자동으로 다시 켜지는 경로는 두지 않는다"""
-    if args.action != "status":
-        autorun_repo.set_enabled(con, args.action == "on")
-    state = autorun_repo.state(con)
-    runs = autorun_repo.recent(con, AUTORUN_RECENT)
-    if args.as_json:
-        _emit_json({"state": state, "recent": runs})
-        return
-    print(f"autorun: {'on' if state['enabled'] else 'off'}"
-          f" (연속 막힘 {state['blocked_streak']}, 마지막 tick {state['last_tick_at'] or '없음'})")
-    for run in runs:
-        print(f"  #{run['id']} 할일 {run['todo_id']} [{run['outcome'] or '진행 중'}]"
-              f" job={run['job_id'] or '?'} session={run['claude_session_id'] or '?'}")
-
-
-def _cmd_autorun_tick(con, args):
-    decision = autorun.tick(con, dry_run=args.dry_run)
-    if args.as_json:
-        _emit_json(decision)
-        return
-    print(decision["reason"])
-    for run in decision.get("closed") or []:
-        print(f"  실행 #{run['id']} 닫음 → {run['outcome']}")
-    picked = decision.get("todo")
-    if picked:
-        print(f"  대상: {picked['id']}. {picked['title']}")
-    if decision.get("cwd"):
-        print(f"  작업 위치: {decision['cwd']}")
-    if decision.get("run"):
-        print(f"  띄움: job={decision['run']['job_id']}"
-              f" session={decision['run']['claude_session_id'] or '(못 받음)'}")
-    if decision.get("error"):
-        print(f"  실패: {decision['error']}", file=sys.stderr)
-
-
 def _cmd_judge_stale(con, args):
     report = stale_judge.run(con, dry_run=args.dry_run, limit=args.limit)
     if args.as_json:
@@ -912,30 +832,6 @@ def _cmd_auto_classify(con, args):
     else:
         applied = report["applied"]
         print(f"적용: 세션 {applied['sessions']}건 · 할일 {applied['todos']}건")
-
-
-def _cmd_autorun_prompt(con, args):
-    """자율 세션에 실제로 들어가는 지시. 띄우기 전에 사람이 눈으로 볼 수 있어야 한다"""
-    todo = todo_repo.get(con, args.todo_id)
-    cwd = args.cwd or autorun.target_cwd(con, todo)
-    if not cwd:
-        raise Validation(autorun.REASON_NO_CWD + " — --cwd 로 지정할 것")
-    print(autorun.build_prompt(todo, lineage.ancestor_todos(con, todo["id"]), cwd))
-
-
-def _cmd_autorun_reopen(con, args):
-    run = autorun.reopen_run(con, args.run_id)
-    print(f"실행 {run['id']} (할일 {run['todo_id']}) → {run['outcome']}")
-
-
-def _cmd_autorun_request(con, args):
-    run = autorun_repo.mark_requested(con, args.session, args.note)
-    print(f"요청 등록: 할일 {run['todo_id']} (실행 #{run['id']}) — 자율 수행 후보에서 빠짐")
-
-
-def _cmd_autorun_finish(con, args):
-    run = autorun_repo.mark_finished(con, args.session)
-    print(f"완료 표시: 할일 {run['todo_id']} (실행 #{run['id']}) — 검토 대기로 넘어감")
 
 
 def _emit_json(payload):

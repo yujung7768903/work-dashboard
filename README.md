@@ -50,8 +50,6 @@ token and cost trends.
   restart or stop its dev server from the worktree tab.
 - **One-command merge** — status check → pull the target branch in → run tests →
   merge → release the todo, the server and the branch, in that order.
-- **Autonomous runs** — hand a labelled todo to a background `claude` job on a
-  five-minute cron. Off by default.
 - **Manager view** — read-only list of what runs without you (crontab, the
   manager's periodic check, SRE checks) with next run and last result, plus the
   manager's helper sessions and the decisions waiting for you. Set
@@ -70,7 +68,7 @@ token and cost trends.
 | | |
 | --- | --- |
 | Required | Python 3.9+ (standard library only), Git, a modern browser |
-| Optional | Claude Code — for session tracking, status line and autonomous runs |
+| Optional | Claude Code — for session tracking and the status line |
 | Optional | Node.js — some UI checks in the test suite run under `node` |
 | Optional | `markdownlint-cli2` on `PATH` — used by the markdown lint hook |
 | Optional | A Python with `ssl` — needed for the Google Tasks sync. Even a 3.9 can be built without it, so check with `python3 -c "import ssl"`. `start.sh` picks one that has it, and `WORK_DASHBOARD_PYTHON` overrides the choice |
@@ -149,7 +147,6 @@ started inside a worktree.
 | --- | --- |
 | Tree | Every tree of todos nested to any depth — List, Todos and Map views |
 | Worktrees | Each git worktree's state and commits, grouped by tree or by project |
-| Autorun | The on/off switch, the candidate queue and the runs, grouped by state |
 | Manager | Automations, helper sessions, next-up candidates and the decisions and confirmations waiting on you |
 | Settings | Categories and labels |
 | Usage | Rate-limit windows and the token and cost trend |
@@ -232,7 +229,7 @@ python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # backf
 the last four — fix · enhance · verify · port — mark work born from the parent's result). A todo can never
 sit under itself or its own sub-todo; deleting a todo lifts its sub-todos one
 level. `review` means the work is done
-and only your check remains — it stays open, but autorun skips it.
+and only your check remains — it stays open, but `next` skips it.
 
 ### Sessions
 
@@ -273,18 +270,13 @@ merge there still conflicts, `merge` runs `git merge --abort` and stops, and
 running the same command again picks up the new target. It does not push, and
 it does not remove the worktree — `ExitWorktree` does that.
 
-### Setup, language and autonomous runs
+### Setup and language
 
 ```bash
 python3 dash.py onboard [--skip]             # is first-time setup still needed?
 python3 dash.py scan-history --days 7        # one line per past session
 python3 dash.py language [en|ko|ja|zh]       # no argument prints the current value
 python3 dash.py usage                        # rate-limit usage and token trend
-python3 dash.py autorun on|off|status
-python3 dash.py autorun-tick [--dry-run]     # the five-minute cron entry point
-python3 dash.py autorun-prompt <todo-id>     # the exact prompt an autonomous session gets
-python3 dash.py autorun-request "<reason>"   # pause and ask a human to decide
-python3 dash.py autorun-finish               # done, move to review
 ```
 
 ## Claude Code integration
@@ -354,20 +346,6 @@ Context ████░░░░░░ 42% │ Usage ███░░░░░░
 The bracket is always **status | worktree | port**; missing parts drop out along
 with their separator, and if all three are missing the bracket goes too.
 
-### Autonomous runs
-
-With `autorun on`, a five-minute cron picks one todo and runs it as a background
-`claude` job. Only todos carrying the `auto` label are eligible — permission is
-something a human grants, not something the code infers. It is off by default and
-nothing turns it back on.
-
-```cron
-*/5 * * * * /usr/bin/python3 /absolute/path/work-dashboard/dash.py autorun-tick >/dev/null 2>&1
-```
-
-A tick that finds no eligible todo does nothing at all, which is why this is a
-cron entry and not a daemon.
-
 ### Stale `doing` judgment
 
 A todo left in `doing` for 14 days is usually either finished, no longer worth
@@ -383,8 +361,8 @@ the last session, a sibling todo that did the work instead). So once a day a
 | `todo` | status → todo (it was never in progress) |
 | `keep` | nothing; asked again after 14 days |
 
-A verdict under 0.7 confidence changes nothing. Todos held by a live session, an
-open autonomous run, or a review lock are never judged. Everything is reversible
+A verdict under 0.7 confidence changes nothing. Todos held by a live session
+are never judged. Everything is reversible
 from the board — the note line says why it moved.
 
 ```cron
@@ -395,32 +373,16 @@ from the board — the note line says why it moved.
 python3 dash.py judge-stale --dry-run [--limit N]   # see verdicts without writing anything
 ```
 
-The **Autorun** tab holds the switch and two lists. Candidates are the
-`auto`-labelled todos that have not run yet, in priority order, each with a chip
-naming what holds it back right now — an eligible-only list is empty most of the
-time and never explains itself. Ones that already ran (awaiting review, awaiting
-your call, blocked) and ones another session holds are left out: there is nothing
-to resolve from this list, they already have their own group in the run and
-session lists, and keeping them here fills the rows so the todo that actually
-runs next falls off screen. Drag a candidate by its handle to reorder; the order
-lands in `todos.autorun_order` and is the one a tick picks from, so the top of the list
-is never a lie. Runs are grouped by state — needs you, running, blocked or
-failed, done — and the groups that need a human stay open.
+### Starting a todo
 
-The one chip you can act on is **work path unset**. A run needs a directory, and
-that is normally inferred from where sessions of that workspace have worked; a
-workspace that has never been worked in a repository yields nothing, so the tick
-skips it silently. The chip says so and opens the same folder picker the board's
-todo **Start** uses. What you pick is stored on the workspace (`workspaces.cwd`)
-— or on the todo itself (`todos.cwd`) when it belongs to no workspace, since
-there is nothing else to store it on — and beats inference from then on, so the
-next tick starts the todo on its own. Picking a path is a decision, not a launch
-button.
+A todo's **Start** (its menu) runs it as a background `claude` job in the
+directory that todo's tree has worked in most. When nothing can be inferred, a
+folder picker asks once; the session started there is recorded, so later starts
+find the directory on their own.
 
-A todo with preconditions is eligible only when the code can judge every item
-and every item is met. `#id` lines are resolved against that todo's status; a
-`Check:` command or a free-text sentence is not, and keeps the todo out of the
-queue until a human clears it. The `Check` button in the todo dialog runs the
+### Precondition checks
+
+The `Check` button in the todo dialog runs the
 stored command — `POST /api/precondition-check` takes `{todo_id, index}` and
 reads the command back from the saved text, never from the request.
 
@@ -472,8 +434,8 @@ and nothing is allowed automatically.
 
 ### Session names follow todo titles
 
-A session linked to a todo is named `#<id> | <title>`, the same name autonomous
-runs get at launch. Linking a todo (`link-todo`, or classifying a session into a
+A session linked to a todo is named `#<id> | <title>`, the same name a todo's
+**Start** gives its job at launch. Linking a todo (`link-todo`, or classifying a session into a
 workspace from the web) and editing a title (the dialog, `edit-todo`, the summary
 that replaces an auto-created title) rename every session holding that todo: a
 background job through its `state.json`, a live interactive session through the
@@ -619,8 +581,8 @@ that it runs "every 10 minutes" would be a lie.
   Google returns milliseconds; left alone, a local edit made within the same
   second is silently reverted.
 - A tie goes to the local side.
-- A completion arriving from the phone that a local rule rejects (an autonomous
-  run awaiting review, say) is **skipped and reported**. Local rules win.
+- A completion arriving from the phone that a local rule rejects is **skipped
+  and reported**. Local rules win.
 - The phone has no `todo`/`doing` distinction. Un-completing there comes back as
   `todo` even if it was `doing`; a workspace likewise comes back `active` rather
   than `inactive`.
@@ -686,8 +648,7 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 | `worktrees` | Worktree history, kept after the directory is merged away or deleted |
 | `transcript_scans` | How far result collection has read each transcript (subagent transcripts included), so a hook reads only the new tail |
 | `usage_samples` | Rate-limit and token samples behind the usage view |
-| `autorun_state`, `autorun_runs` | Autonomous-run settings and the log of runs |
-| `gtasks_state` | Google Tasks settings — `enabled`, `last_sync_at`, `last_error`. A single row, for the same reason as `autorun_state` |
+| `gtasks_state` | Google Tasks settings — `enabled`, `last_sync_at`, `last_error`. A single row |
 | `meta` | Single-value settings and internal flags, `gtasks_seen_ids` among them |
 
 ## Project structure

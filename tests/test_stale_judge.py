@@ -18,7 +18,6 @@ from app.constants import (
     VERDICT_KEEP,
     VERDICT_TODO,
 )
-from app.repositories import autorun as autorun_repo
 from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import stale_judgments as judgment_repo
@@ -81,10 +80,6 @@ class Candidates(StaleCase):
         self.assertEqual(stale_judge.candidates(self.con), [])
         session_repo.set_state(self.con, SID, STATE_ENDED)
         self.assertEqual(len(stale_judge.candidates(self.con)), 1)
-
-    def test_open_autorun_run_is_skipped(self):
-        autorun_repo.start_run(self.con, self.todo["id"])
-        self.assertEqual(stale_judge.candidates(self.con), [])
 
     def test_recent_keep_judgment_is_not_asked_again(self):
         judgment_repo.record(self.con, self.todo["id"], VERDICT_KEEP, 0.4, "모름", False)

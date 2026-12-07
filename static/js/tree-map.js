@@ -443,7 +443,6 @@ export function createTreeMap(host, options = {}) {
     if (todo.waiting) card.dataset.waiting = todo.waiting;
     const head = element("div", "tm-head");
     head.append(statusSelect(todo), element("span", "tm-id", `#${todo.id}`));
-    if (todo.autorun_locked) head.appendChild(element("span", "tm-flag", t("common.review")));
     if (todo.waiting) {
       const badge = waitingBadge(WAITING_LABEL[todo.waiting] ?? todo.waiting);
       badge.title = t("tree.waitingHint");
@@ -456,7 +455,7 @@ export function createTreeMap(host, options = {}) {
     const foot = element("div", "tm-foot");
     if (todo.progress.total) foot.appendChild(progress(todo.progress));
     else foot.appendChild(element("span", "tm-spacer"));
-    if (todo.status === REVIEW && !todo.autorun_locked) foot.appendChild(completeButton(todo));
+    if (todo.status === REVIEW) foot.appendChild(completeButton(todo));
     foot.appendChild(addButton(card, foot, { parent_id: todo.id }));
     card.append(head, title, metaLine(todo, true));
     // 단계는 하위 카드가 아니라 이 할일 안의 순서 목록이다 — 카드 높이가 고정이라 한 줄로 줄여 싣는다
@@ -518,9 +517,8 @@ export function createTreeMap(host, options = {}) {
 
   function statusSelect(todo) {
     const select = element("select", "tm-status");
-    select.title = todo.autorun_locked ? t("board.reviewLockedHint") : t("tree.changeStatus");
+    select.title = t("tree.changeStatus");
     select.setAttribute("aria-label", t("tree.changeStatus"));
-    select.disabled = Boolean(todo.autorun_locked);
     STATUS_ORDER.forEach((status) => {
       const option = element("option", null, STATUS_LABEL[status]);
       option.value = status;

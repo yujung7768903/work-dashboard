@@ -9,7 +9,7 @@ from unittest import mock
 
 from app.errors import NotFound, Validation
 from app.repositories import sessions as session_repo
-from app.services import autorun, session_message, transcript
+from app.services import claude_jobs, session_message, transcript
 from tests.support import temp_db
 from tests.test_transcript import QUESTIONS, ask, write_transcript
 
@@ -188,7 +188,7 @@ class ProcessTest(unittest.TestCase):
 
     def test_resume_session_passes_resume_and_text_without_forcing_a_model(self):
         stub, args = stub_claude('echo "backgrounded (20 words) … 793abbd8"\n')
-        result = autorun.resume_session(SID, "이어서", tempfile.mkdtemp(), claude_bin=stub)
+        result = claude_jobs.resume_session(SID, "이어서", tempfile.mkdtemp(), claude_bin=stub)
         self.assertEqual(result, {"job_id": "793abbd8", "error": ""})
         with open(args, encoding="utf-8") as handle:
             argv = handle.read().split("\n")
@@ -197,7 +197,7 @@ class ProcessTest(unittest.TestCase):
 
     def test_resume_session_reports_launch_failure(self):
         stub, _ = stub_claude('echo "no daemon" >&2; exit 1\n')
-        result = autorun.resume_session(SID, "x", tempfile.mkdtemp(), claude_bin=stub)
+        result = claude_jobs.resume_session(SID, "x", tempfile.mkdtemp(), claude_bin=stub)
         self.assertEqual(result["job_id"], "")
         self.assertIn("no daemon", result["error"])
 

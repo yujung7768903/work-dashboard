@@ -91,7 +91,7 @@ assert.equal(soloNote(), "트리에 그려지지 않는 기록이라 카드 한 
 assert.equal(pane("tree").hidden, false);
 assert.equal(pane("overview").hidden, true);
 
-// 할일에서 열기(보드·트리·자율 수행·워크트리) — 개요가 먼저, 트리 탭은 그 할일 id
+// 할일에서 열기(보드·트리·워크트리) — 개요가 먼저, 트리 탭은 그 할일 id
 openDetail({ todo: { id: 77 } });
 await settle();
 assert.deepEqual(tabs(), ["개요", "세션", "워크트리", "트리"]);

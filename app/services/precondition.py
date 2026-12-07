@@ -51,30 +51,6 @@ def items(con, text):
     return [dict(item, met=_met(con, item)) for item in parse(text)]
 
 
-def all_met(con, text):
-    """자율 실행 게이트. 항목이 전부 자동 판정 가능하고 전부 충족일 때만 참.
-
-    자유 문장이나 확인 명령이 하나라도 섞이면 거짓이다 — 코드가 모르는 조건을
-    '아마 됐겠지' 로 넘기면 사람이 판단하라고 조건을 적은 뜻이 없어진다
-    """
-    parsed = items(con, text)
-    if not parsed:
-        return False
-    return all(item["kind"] == KIND_TODO and item["met"] for item in parsed)
-
-
-def summary(con, text):
-    """칩에 쓸 요약. 조건이 없으면 None"""
-    parsed = items(con, text)
-    if not parsed:
-        return None
-    return {
-        "total": len(parsed),
-        "met": sum(1 for item in parsed if item["met"]),
-        "manual": sum(1 for item in parsed if item["kind"] != KIND_TODO),
-    }
-
-
 def command_of(text, index):
     """index 번째 항목의 확인 명령. 명령을 화면에서 받지 않는 이유 —
 

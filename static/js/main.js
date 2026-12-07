@@ -1,6 +1,5 @@
 // 탭 전환과 에러 표시. 각 탭 내용은 해당 모듈이 그림
 // (이 모듈은 boot.js 가 언어를 확정한 뒤에 들어온다 — 아래 TITLES 가 그때 번역된다)
-import { startAutorunPolling, stopAutorunPolling } from "./autorun.js";
 import { t } from "./i18n.js";
 import { startManagerPolling, stopManagerPolling } from "./manager.js";
 import { renderSettings } from "./settings.js";
@@ -14,7 +13,6 @@ const RENDERERS = {
   worktrees: renderWorktrees,
   settings: renderSettings,
   usage: renderUsage,
-  autorun: startAutorunPolling,
   manager: startManagerPolling,
 };
 
@@ -27,7 +25,6 @@ const TITLES = {
   worktrees: t("common.worktree"),
   settings: t("nav.settings"),
   usage: t("nav.usage"),
-  autorun: t("nav.autorun"),
   manager: t("nav.manager"),
 };
 
@@ -61,8 +58,6 @@ function showTab(name, push = true) {
   Object.keys(RENDERERS).forEach((key) => {
     document.getElementById(`tab-${key}`).hidden = key !== name;
   });
-  // 자율 수행 폴링은 그 탭에서만 돈다 — 떠난 뒤에도 돌면 5초마다 헛 요청이 나간다
-  stopAutorunPolling();
   stopManagerPolling();
   document.getElementById("page-title").textContent = TITLES[name];
   run(RENDERERS[name]);

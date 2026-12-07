@@ -40,9 +40,9 @@ const PAYLOAD = {
     error: null,
     items: [
       {
-        source: "crontab", name: "자율 실행", desc: "자율 실행 판정 (5분 크론)", desc_from: "script", expr: "*/5 * * * *",
+        source: "crontab", name: "방치 판정", desc: "방치된 doing 판정 (5분 크론)", desc_from: "script", expr: "*/5 * * * *",
         cycle: { days: { kind: "every" }, time: { kind: "interval", minutes: 5, hours: null } },
-        next_at: inMinutes(3), last: { at: agoMinutes(2), status: "ok", detail: null }, command: "dash.py autorun-tick",
+        next_at: inMinutes(3), last: { at: agoMinutes(2), status: "ok", detail: null }, command: "dash.py judge-stale",
       },
       {
         source: "manager", name: "manager-check", expr: null,
@@ -333,7 +333,7 @@ const cells = (row) => {
     side.children[0].textContent, side.children[1].textContent];
 };
 // 주기는 맨 왼쪽 칸 — 이름 아래 줄로 내려가지 않는다
-assert.deepEqual(cells(rows[0]), ["5분마다", "자율 실행", "자율 실행 판정 (5분 크론)", "3분 후", "성공 2m 전"]);
+assert.deepEqual(cells(rows[0]), ["5분마다", "방치 판정", "방치된 doing 판정 (5분 크론)", "3분 후", "성공 2m 전"]);
 assert.deepEqual(cells(rows[1]), ["10분마다 (평일 08~20시)", "매니저 주기 점검", "설명 없음", "10분 안", "마지막 알림 14m 전"]);
 assert.match(rows[1].children[1].children[1].className, /mgr-nodesc/);
 assert.equal(cells(rows[2])[1], "SRE 체크 · 훅 차단 실패 1% 미만");

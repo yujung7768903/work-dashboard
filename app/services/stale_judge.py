@@ -18,7 +18,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 
 from app.constants import (
-    AUTORUN_CLAUDE_BIN,
+    CLAUDE_BIN,
     STALE_JUDGE_BATCH,
     STALE_JUDGE_IDLE_DAYS,
     STALE_JUDGE_LABELS,
@@ -40,7 +40,6 @@ from app.constants import (
     VERDICT_KEEP,
     VERDICT_TODO,
 )
-from app.repositories import autorun as autorun_repo
 from app.repositories import sessions as session_repo
 from app.repositories import stale_judgments as judgment_repo
 from app.repositories import todos as todo_repo
@@ -98,7 +97,7 @@ def run(con, dry_run=False, limit=STALE_JUDGE_BATCH, judge=None, root=None, now=
 
 
 def candidates(con, now=None):
-    """idle 기준보다 오래된 doing 중, 살아 있는 세션·자율 실행·검토 대기가 안 잡은 것.
+    """idle 기준보다 오래된 doing 중, 살아 있는 세션이 안 잡은 것.
 
     최근에 keep 으로 본 할일은 빼서 같은 질문을 매일 반복하지 않는다
     """
@@ -106,8 +105,6 @@ def candidates(con, now=None):
     cutoff = (moment - timedelta(days=STALE_JUDGE_IDLE_DAYS)).isoformat(timespec="seconds")
     repeat_cutoff = (moment - timedelta(days=STALE_JUDGE_REPEAT_DAYS)).isoformat(timespec="seconds")
     busy = set(todo_repo.ids_claimed_by_others(con))
-    busy |= {run["todo_id"] for run in autorun_repo.open_runs(con)}
-    busy |= autorun_repo.locked_todo_ids(con)
     judged = judgment_repo.last_judged_at(con)
     return [
         todo
@@ -185,7 +182,7 @@ def evidence(con, todo, root=None):
     }
 
 
-def ask(facts, claude_bin=AUTORUN_CLAUDE_BIN, model=STALE_JUDGE_MODEL):
+def ask(facts, claude_bin=CLAUDE_BIN, model=STALE_JUDGE_MODEL):
     """`claude -p` 한 번. 실패·파싱 불가는 keep 으로 — 모델이 안 보이면 아무것도 안 바꾼다"""
     try:
         # 판정 근거(note·대화 발췌)는 프롬프트에 다 넣으므로 MCP 가 필요 없다. 세션마다 MCP 서버가 뜨면 WSL 연동 부하만 쌓인다

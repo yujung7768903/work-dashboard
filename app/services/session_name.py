@@ -1,27 +1,27 @@
 """할일 제목이 세션 이름이 되게 한다 — `#id | 제목`.
 
-자율 실행 잡은 뜰 때 이 이름을 받지만, 사람이 연 세션은 처음 문장으로 이름이 붙고 그대로다.
+할일 케밥 "시작" 잡은 뜰 때 이 이름을 받지만, 사람이 연 세션은 처음 문장으로 이름이 붙고 그대로다.
 그러면 `claude agents` 목록에서 어느 세션이 어느 할일인지 보드와 맞춰 볼 수 없다.
 그래서 이름이 어긋날 수 있는 순간 — 할일을 세션에 연결할 때, 제목을 고칠 때 — 에 그
 할일을 잡은 세션 전부를 다시 이름 붙인다. 주기 동기화는 없다: 어긋나는 지점이 이 둘뿐이다.
 
 세션 종류별 길:
-  --bg 잡          state.json 의 name (autorun.rename_job). 리밋 재개 플래그까지 같이 고친다
+  --bg 잡          state.json 의 name (claude_jobs.rename_job). 리밋 재개 플래그까지 같이 고친다
   살아 있는 대화형  cc-socks 소켓에 control/rename (session_message). /rename 과 같다
   끝난 세션         건드리지 않는다. 다시 열리면 그때 link-todo 가 다시 이름을 붙인다
 """
 import threading
 
-from app.constants import AUTORUN_JOBS_ROOT
+from app.constants import CLAUDE_JOBS_ROOT
 from app.errors import Validation
 from app.repositories import sessions as session_repo
-from app.services import autorun, session_message
+from app.services import claude_jobs, session_message
 
 
-def sync_todo(con, todo, *, agents=None, deliver=None, jobs_root=AUTORUN_JOBS_ROOT):
+def sync_todo(con, todo, *, agents=None, deliver=None, jobs_root=CLAUDE_JOBS_ROOT):
     """그 할일을 잡은 세션의 이름을 지금 맞춘다. 바꾼 세션 id 목록. CLI 처럼 끝나기 전에 마쳐야 하는 곳용"""
     return _apply(
-        session_repo.list_by_todo(con, todo["id"]), autorun.job_name(todo),
+        session_repo.list_by_todo(con, todo["id"]), claude_jobs.job_name(todo),
         agents=agents, deliver=deliver, jobs_root=jobs_root,
     )
 
@@ -31,7 +31,7 @@ def sync_todo_later(con, todo):
     sessions = session_repo.list_by_todo(con, todo["id"])
     if not sessions:
         return
-    name = autorun.job_name(todo)
+    name = claude_jobs.job_name(todo)
     schedule(lambda: _apply(sessions, name))
 
 
@@ -40,14 +40,14 @@ def schedule(work):
     threading.Thread(target=work, daemon=True).start()
 
 
-def _apply(sessions, name, agents=None, deliver=None, jobs_root=AUTORUN_JOBS_ROOT):
+def _apply(sessions, name, agents=None, deliver=None, jobs_root=CLAUDE_JOBS_ROOT):
     renamed = []
     live = None  # `claude agents` 는 필요할 때 한 번만
     for session in sessions:
         session_id = session["claude_session_id"] or ""
         if not session_id:
             continue
-        if autorun.rename_job(session_id, name, jobs_root=jobs_root):
+        if claude_jobs.rename_job(session_id, name, jobs_root=jobs_root):
             renamed.append(session_id)
             continue
         if live is None:

@@ -643,7 +643,7 @@ def _log(root, revs, *extra):
 
 
 def processes_by_path(paths):
-    """경로 → 거기서 포트를 듣고 있는 프로세스. 자율 수행 패널도 같은 조회를 쓴다.
+    """경로 → 거기서 포트를 듣고 있는 프로세스.
 
     lsof 두 번이라 비면 아예 부르지 않는다
     """

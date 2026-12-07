@@ -109,27 +109,6 @@ CREATE TABLE IF NOT EXISTS worktrees(
     merge_from TEXT,
     deleted_at TEXT
 );
--- ④ 자율 실행. 설정은 필드 셋뿐이라 키-값 테이블 대신 단일 행을 쓴다
-CREATE TABLE IF NOT EXISTS autorun_state(
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    enabled INTEGER NOT NULL DEFAULT 0,
-    blocked_streak INTEGER NOT NULL DEFAULT 0,
-    last_tick_at TEXT,
-    last_tick_reason TEXT,
-    updated_at TEXT NOT NULL
-);
--- 실행 1건 = 할일 1건. ended_at 이 NULL 이면 아직 도는 잡이라 다음 tick 이 시작하지 않는다
-CREATE TABLE IF NOT EXISTS autorun_runs(
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    todo_id INTEGER NOT NULL REFERENCES todos(id),
-    claude_session_id TEXT,
-    job_id TEXT,
-    started_at TEXT NOT NULL,
-    ended_at TEXT,
-    outcome TEXT,
-    requested_note TEXT,
-    finished_at TEXT
-);
 -- 방치된 doing 판정 기록. 상태 변경은 todos 에, 판정 자체는 여기 남긴다 — keep 으로 본
 -- 할일을 매일 다시 묻지 않으려면 마지막 판정 시각이 필요하고, 틀린 판정을 되짚으려면
 -- 사유가 필요하다
@@ -205,7 +184,7 @@ CREATE TABLE IF NOT EXISTS transcript_scans(
     offset INTEGER NOT NULL DEFAULT 0,
     scanned_at TEXT NOT NULL
 );
--- ⑤ 구글 태스크 연동. autorun_state 와 같은 이유로 단일 행. 문제가 생겨도 enabled 를
+-- ⑤ 구글 태스크 연동. 설정 필드가 몇 개뿐이라 단일 행. 문제가 생겨도 enabled 를
 -- 건드리지 않고 last_error 만 채운다 — 끄고 켜는 것은 사람의 판단이다
 CREATE TABLE IF NOT EXISTS gtasks_state(
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -258,11 +237,8 @@ def connect(path=None):
     _add_category_style_columns(con)
     _add_manager_columns(con)
     _add_precondition_columns(con)
-    _add_autorun_order_column(con)
+    _drop_autorun(con)
     _add_usage_account_column(con)
-    _add_requested_note_column(con)
-    _add_finished_at_column(con)
-    _add_tick_reason_column(con)
     _add_workspace_cwd_column(con)
     _add_todo_cwd_column(con)
     _add_todo_priority_column(con)
@@ -357,18 +333,6 @@ def _add_precondition_columns(con):
     con.commit()
 
 
-def _add_autorun_order_column(con):
-    """자율 수행 후보 목록에서 사람이 끌어 정한 순서.
-
-    todos.sort_order 로는 담을 수 없다 — 후보는 여러 워크스페이스에 걸쳐 있고
-    보드 순서는 워크스페이스가 먼저이므로, 다른 워크스페이스 할일을 위로 끌어올린
-    결과를 그 열로는 표현할 수 없다. NULL 은 '사람이 안 정함' 이고 기존 순위를 따른다
-    """
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
-    if "autorun_order" not in columns:
-        con.execute("ALTER TABLE todos ADD COLUMN autorun_order INTEGER")
-    con.commit()
-
 
 def _add_usage_account_column(con):
     """한도 샘플에 계정 uuid·플랜을 뒤늦게 붙임
@@ -411,38 +375,21 @@ def _add_gtasks_columns(con):
     con.commit()
 
 
-def _add_requested_note_column(con):
-    """요청(판단 보류) 사유 컬럼을 뒤늦게 붙임. 이미 쓰던 DB 도 그냥 열리게"""
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(autorun_runs)")}
-    if "requested_note" not in columns:
-        con.execute("ALTER TABLE autorun_runs ADD COLUMN requested_note TEXT")
-    con.commit()
 
-
-def _add_finished_at_column(con):
-    """자율 세션이 스스로 '다 끝냄'을 남기는 컬럼을 뒤늦게 붙임.
-
-    todo.status 로 성공 여부를 재구성하지 않으려고 만든 별도 신호다 — 이 세션이 직접
-    보고한 것만 review 로 본다(mark_finished/outcome_for_close 참고)
-    """
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(autorun_runs)")}
-    if "finished_at" not in columns:
-        con.execute("ALTER TABLE autorun_runs ADD COLUMN finished_at TEXT")
-    con.commit()
-
-
-def _add_tick_reason_column(con):
-    """마지막 tick 의 판정 사유를 뒤늦게 붙임. 이 열을 받기 전 상태는 NULL 로 남는다"""
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(autorun_state)")}
-    if "last_tick_reason" not in columns:
-        con.execute("ALTER TABLE autorun_state ADD COLUMN last_tick_reason TEXT")
+def _drop_autorun(con):
+    """없어진 자율 수행 기능의 테이블·컬럼 제거, 이미 지운 DB 는 그대로"""
+    con.execute("DROP TABLE IF EXISTS autorun_runs")
+    con.execute("DROP TABLE IF EXISTS autorun_state")
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
+    if "autorun_order" in columns:
+        con.execute("ALTER TABLE todos DROP COLUMN autorun_order")
     con.commit()
 
 
 def _add_workspace_cwd_column(con):
     """사람이 지정한 작업 위치 컬럼을 뒤늦게 붙임.
 
-    세션 이력으로 추론하는 것(autorun.target_cwd)만으로는 그 워크스페이스에서 아직
+    세션 이력으로 추론하는 것(todo_start.target_cwd)만으로는 그 워크스페이스에서 아직
     저장소에서 일해 본 적이 없으면 위치가 영영 안 잡힌다 — 사람이 한 번 지정하면
     그 뒤로는 물어볼 필요가 없게 여기 남긴다
     """
@@ -456,7 +403,7 @@ def _add_todo_cwd_column(con):
     """워크스페이스가 없는 할일의 작업 위치.
 
     위치는 워크스페이스 단위 속성(workspaces.cwd)이지만, 소속 없는 할일은 적어 둘
-    워크스페이스가 없어 자율 수행 후보의 "작업 위치 미정" 을 영영 풀 수 없었다 —
+    워크스페이스가 없어 할일 "시작" 의 작업 위치를 영영 정할 수 없었다 —
     그 할일에만 직접 남긴다
     """
     columns = {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
