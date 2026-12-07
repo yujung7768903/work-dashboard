@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 
 import server
 from app.errors import Validation
-from app.repositories import autorun as autorun_repo
 from app.services import cron, manager_panel
 from tests.support import temp_db
 
@@ -134,8 +133,8 @@ class AutomationRowsTest(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
 
-    def _rows(self, text, con=None, now=NOW):
-        return manager_panel.automations(now, crontab_text=text, manager_home=self.home, con=con)
+    def _rows(self, text, now=NOW):
+        return manager_panel.automations(now, crontab_text=text, manager_home=self.home)
 
     def _write(self, rel, text):
         path = os.path.join(self.home, rel)
@@ -160,20 +159,6 @@ class AutomationRowsTest(unittest.TestCase):
         rows = self._rows(f"0 4 * * * /x/work/job/run.py >> {log} 2>&1\n")
         self.assertIsNotNone(rows[0]["last"]["at"])
         self.assertIsNone(rows[0]["last"]["status"])
-
-    def test_autorun_tick_reads_dashboard_state(self):
-        con = temp_db()
-        autorun_repo.state(con)
-        con.execute(
-            "UPDATE autorun_state SET last_tick_at=?, last_tick_reason=?",
-            ("2026-11-11T10:55:00+00:00", "할일 없음"),
-        )
-        con.commit()
-        rows = self._rows(
-            "*/5 * * * * /usr/bin/python3 /x/dash.py autorun-tick >/dev/null 2>&1\n", con
-        )
-        self.assertEqual(rows[0]["last"]["status"], manager_panel.STATUS_OK)
-        self.assertEqual(rows[0]["last"]["detail"], "할일 없음")
 
     def test_sre_watch_runner_expands_to_checks(self):
         root = os.path.join(self.home, "sre-watch")
@@ -267,10 +252,10 @@ class DescriptionTest(unittest.TestCase):
     def test_subcommand_argparse_help(self):
         script = self._write(
             "work/dash/dash.py",
-            '"""대시보드 CLI"""\nsub.add_parser("autorun-tick", help="자율 실행 판정 (5분 크론)")\n',
+            '"""대시보드 CLI"""\nsub.add_parser("judge-stale", help="오래된 doing 판정")\n',
         )
-        row = self._row(f"*/5 * * * * /usr/bin/python3 {script} autorun-tick >/dev/null 2>&1")
-        self.assertEqual(row["desc"], "자율 실행 판정 (5분 크론)")
+        row = self._row(f"*/5 * * * * /usr/bin/python3 {script} judge-stale >/dev/null 2>&1")
+        self.assertEqual(row["desc"], "오래된 doing 판정")
 
     def test_subcommand_docstring_table(self):
         script = self._write(

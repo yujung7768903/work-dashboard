@@ -11,9 +11,10 @@ const korean = await dictionary("ko");
 const i18n = await import("../static/js/i18n.js");
 i18n.useDictionary(english, {}, "en", korean);
 
-// 자율 수행 tick 사유. 값이 안 박힌 문장이라 통째로 맞아떨어진다
-assert.strictEqual(i18n.fromKorean("autorun 이 꺼져 있음"), english["reason.off"]);
-assert.strictEqual(i18n.fromKorean("시작 가능"), english["reason.ready"]);
+// 할일 "시작" 사유. 값이 안 박힌 문장이라 통째로 맞아떨어진다
+assert.strictEqual(
+  i18n.fromKorean("그 워크스페이스에서 작업하던 위치를 알 수 없음"), english["reason.noCwd"]
+);
 
 // 워크트리 서버 조작 알림. 주소가 박혀 있어 틀로 되짚는다
 assert.strictEqual(
@@ -57,4 +58,7 @@ assert.strictEqual(i18n.fromKorean("3개"), "3개");
 
 // 한국어 화면에서는 되짚을 일이 없다
 i18n.useDictionary(english, korean, "ko");
-assert.strictEqual(i18n.fromKorean("autorun 이 꺼져 있음"), "autorun 이 꺼져 있음");
+assert.strictEqual(
+  i18n.fromKorean("그 워크스페이스에서 작업하던 위치를 알 수 없음"),
+  "그 워크스페이스에서 작업하던 위치를 알 수 없음"
+);

@@ -1,4 +1,4 @@
-// 세션·할일 상세 팝업. 사용량 레일·트리·매니저·자율 수행이 모두 이 팝업 하나를 쓴다
+// 세션·할일 상세 팝업. 사용량 레일·트리·매니저가 모두 이 팝업 하나를 쓴다
 import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { linkify } from "./linkify.js";
@@ -55,7 +55,7 @@ const PERMISSION_RELOAD_MS = 1500;
 // 매니저 할일의 권한 막힘 표시(tasks.blocked) — 할일 상세가 결정 대기·직접 할 일과 따로 '권한 대기'로 모은다
 const PERMISSION_BLOCK = "permission";
 const SENT_PREVIEW_CHARS = 60;
-// 절대 시각 — 자율 수행 시작·종료(둘 다 "몇 분 전"이면 그 사이를 못 읽는다)와 매니저 탭 최근 완료가 쓴다.
+// 절대 시각 — 매니저 탭 최근 완료가 쓴다.
 // 오늘 것은 시:분만, 날이 넘어간 것에만 날짜를 붙인다 (경과 칸이 어제인지 알려 준다)
 export function formatClock(iso) {
   if (!iso) return "";
@@ -68,7 +68,7 @@ export function formatClock(iso) {
   return `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${clock}`;
 }
 
-// 경과 시간 표기. usage.js 에도 같은 규칙의 구현이 따로 있다. autorun.js 는 이걸 그대로 쓴다
+// 경과 시간 표기. usage.js 에도 같은 규칙의 구현이 따로 있다
 export function formatAge(iso) {
   if (!iso) return "";
   const ms = Date.parse(iso);
@@ -80,7 +80,7 @@ export function formatAge(iso) {
   return `${Math.floor(sec / 86400)}d`;
 }
 
-// 할일 상세 팝업 하나 — 보드·트리·세션 줄·사용량 레일·자율 수행·워크트리·매니저 줄이 모두 이것을 연다
+// 할일 상세 팝업 하나 — 보드·트리·세션 줄·사용량 레일·워크트리·매니저 줄이 모두 이것을 연다
 // 여는 경로는 첫 탭과 상세 탭 유무만 바꿈: 매니저 줄 → 상세, 세션 → 세션, 할일 → 개요
 //   target.todo / target.session — 개요·세션·워크트리·트리의 대상. 둘 다 없으면 대시보드 할일 없는 일
 //   target.detail — { title, nodes }: 상세 탭 내용(manager.js 가 만듦)
@@ -489,8 +489,7 @@ function editField(label, control, hint) {
   return field;
 }
 
-// 착수 조건은 원문 한 덩어리가 아니라 항목별 충족 여부로 본다 — 무엇이 안 풀려서
-// 자율 수행이 이 할일을 안 잡는지는 항목 단위로만 알 수 있다.
+// 착수 조건은 원문 한 덩어리가 아니라 항목별 충족 여부로 본다 — 무엇이 안 풀렸는지는 항목 단위로만 알 수 있다.
 // #id 는 서버가 할일 상태로 판정하고, '확인: <명령>' 은 버튼을 눌러야 돈다
 function conditionSection(todo) {
   const block = element("div", "dlg-log");
@@ -526,12 +525,12 @@ function metClass(item) {
 // 명령은 눌렀을 때만 돈다. 결과는 그 줄에 남겨 둔다 — 다시 누르면 덮어쓴다
 function checkButton(todo, item, index) {
   const wrap = element("span", "cond-check");
-  const button = element("button", "cond-run", t("autorun.conditionCheck"));
+  const button = element("button", "cond-run", t("common.conditionCheck"));
   button.type = "button";
   button.title = item.command;
   const output = element("span", "cond-out");
   button.addEventListener("click", () => {
-    output.textContent = t("autorun.conditionChecking");
+    output.textContent = t("common.conditionChecking");
     api
       .checkPrecondition(todo.id, index)
       .then((result) => {

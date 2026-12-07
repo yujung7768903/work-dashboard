@@ -6,7 +6,7 @@ DEFAULT_PORT = 9080
 BUSY_TIMEOUT_MS = 5000
 
 # start.sh·stop.sh·restart.sh 를 실제로 실행해 검사하는 테스트가 쓰는 대역.
-# 이 대역을 듣는 서버는 화면(워크트리 탭·상태줄·자율 수행 패널)에 그리지 않는다
+# 이 대역을 듣는 서버는 화면(워크트리 탭·상태줄)에 그리지 않는다
 TEST_SERVER_PORTS = range(9900, 10000)
 
 DEFAULT_DB_PATH = os.path.expanduser("~/.claude/work-dashboard/dash.db")
@@ -34,7 +34,7 @@ CATEGORY_PALETTE = (
 COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
 
 # review(확인 대기) = 작업은 끝났고 사람의 확인만 남은 것. done 이 아니므로 보드 진행률·
-# 구글 태스크에서는 열린 할일로 남고, 할 일이 아니므로 다음 할일·자율 수행 후보에서는 빠진다
+# 구글 태스크에서는 열린 할일로 남고, 할 일이 아니므로 다음 할일에서는 빠진다
 TODO_STATUSES = ("todo", "doing", "review", "done")
 WORKSPACE_STATUSES = ("active", "inactive", "done")
 STATUS_TODO, STATUS_DOING, STATUS_REVIEW, STATUS_DONE = TODO_STATUSES
@@ -91,7 +91,6 @@ PRECONDITION_HINT = (
     "참/거짓이 갈리는 한 문장을 한 줄에 하나씩 쓴다."
     " 다른 할일이 조건이면 #id 로 적고, 명령으로 확인되면 다음 줄에 '확인: <명령>'."
     " #id 조건은 그 할일이 done 이 되면 저절로 풀린다."
-    " 코드가 판정할 수 없는 문장이 하나라도 있으면 자율 수행 후보에서 빠진다"
 )
 PRECONDITION_EXAMPLE = "#57 이 done 일 것\n확인: git -C ~/work/work-dashboard status --short"
 
@@ -202,44 +201,11 @@ COST_FIELD = "estimated_cost_usd"
 MODEL_FAMILIES = (("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"), ("fable", "Fable"))
 MODEL_FAMILY_OTHER = "Other"  # 화면이 이 이름만 사전에서 꺼내 옮긴다 (usage.modelOther)
 
-# ④ 자율 실행. 사람이 자리를 비운 사이 할일 1건씩 `claude --bg` 잡으로 돌린다.
-# 대상은 두 겹으로 좁힌다 — 사람이 붙인 라벨과, 코드가 판정할 수 없는 조건의 부재.
-AUTORUN_LABEL = "auto"  # 이 라벨이 붙은 할일만 후보. 자율 실행 허가는 사람이 라벨로 준다
-AUTORUN_MODEL = "claude-sonnet-5"  # 모델은 상수. 성공률 학습·자동 선택은 하지 않는다
-AUTORUN_MAX_CONCURRENT = 1  # 사용량 창을 나눠 쓰면 둘 다 리밋에 걸리고 diff 가 섞인다
-AUTORUN_CANDIDATE_LIMIT = 5  # 자율 수행 화면 후보 줄 수. 더 보여줘도 다음에 돌 것은 맨 위 하나다
-AUTORUN_FAIL_LIMIT = 2  # 같은 할일이 이만큼 연속 실패하면 막고 다음 할일로
-AUTORUN_BLOCKED_STREAK_LIMIT = 3  # blocked 가 이만큼 연속이면 autorun 자체를 끈다
-# review(검토 대기)가 성공한 잡의 첫 결과다. 다 끝냈고 확인할 것도 불분명한 것도 없을
-# 때만 자율 세션이 커밋하므로, 잡이 끝난 시점의 그 작업은 '끝난 것'이 아니라 '사람이 보고
-# 병합을 판정할 것'이다.
-# done 은 사람이 검토 대기 배지를 눌러 내렸을 때만 붙는다 — 진행 중과 검토 대기를 같은
-# 배지로 뭉개면 사람이 무엇을 봐야 하는지 목록에서 알 수 없다
-# requested(요청)는 blocked 와 달리 실패가 아니라 세션이 스스로 멈춘 것이다 — 기획이
-# 비었거나, 방향이 여럿인데 note 에 안 정해져 있거나, 토큰·Jira·문서 위치가 없어서
-# 추측 대신 사람 판단을 기다린다. blocked 처럼 다음 tick 후보에서 빠지지만 실패 횟수에는
-# 안 세고 blocked_streak 도 안 건드린다 — 오류가 아니라 의도적인 정지라서다
-# handover(인계)는 도는 잡에 사람이 프롬프트를 넣어 그 세션을 이어받은 것이다. 실행 기록만
-# 닫고 autorun 은 계속 돈다 — 세션 하나를 사람이 맡았다고 다른 할일까지 멈출 이유가 없다.
-# 실패도 성공도 아니라 실패 횟수에 안 세고, 사람이 이미 그 세션에 있으니 주의 목록에도 안 든다
-AUTORUN_OUTCOMES = ("done", "review", "failed", "blocked", "requested", "handover")
-(
-    OUTCOME_DONE,
-    OUTCOME_REVIEW,
-    OUTCOME_FAILED,
-    OUTCOME_BLOCKED,
-    OUTCOME_REQUESTED,
-    OUTCOME_HANDOVER,
-) = AUTORUN_OUTCOMES
-# --bg 잡의 상태 파일. 이 값들이면 잡이 끝난 것으로 보고 실행 기록을 닫는다.
-# blocked(리밋)는 열어 둔다 — resume-limited-jobs.py 가 다시 밀어 준다
-AUTORUN_JOBS_ROOT = os.path.expanduser("~/.claude/jobs")
-AUTORUN_JOB_TERMINAL = ("done", "failed", "stopped")
-AUTORUN_CLAUDE_BIN = os.path.expanduser("~/.local/bin/claude")
-AUTORUN_LAUNCH_TIMEOUT_SEC = 180  # --bg 는 띄우자마자 돌아오므로 기동 시간만 덮는다
-# 검토 대기(review) 중인 할일에 새 잡을 또 띄우면 확인 전에 diff 가 두 벌 생긴다.
-# 할일 상태 수정과 할일 케밥의 "시작" 둘 다 이 문구로 막는다
-REVIEW_LOCKED_MSG = "자율 수행 검토 대기 중입니다. 자율 수행 패널에서 확인해 주세요"
+# 할일 케밥의 "시작" 이 띄우는 `claude --bg` 잡과, 세션 메시지·이름·판정이 부르는 claude 실행 파일
+START_MODEL = "claude-sonnet-5"  # 모델은 상수. 성공률 학습·자동 선택은 하지 않는다
+CLAUDE_JOBS_ROOT = os.path.expanduser("~/.claude/jobs")
+CLAUDE_BIN = os.path.expanduser("~/.local/bin/claude")
+CLAUDE_LAUNCH_TIMEOUT_SEC = 180  # --bg 는 띄우자마자 돌아오므로 기동 시간만 덮는다
 # 병합 전 테스트. 이 저장소는 40초대지만 다른 저장소의 통합 테스트까지 덮는 넉넉한 상한
 MERGE_TEST_TIMEOUT_SEC = 600
 

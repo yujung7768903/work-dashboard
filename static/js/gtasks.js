@@ -87,7 +87,7 @@ function span(className) {
 function footer(panel) {
   const foot = document.createElement("div");
   foot.className = "gt-foot";
-  // 자율 수행 줄과 같은 모양 — 주기와 마지막 수행을 한 줄에 둔다.
+  // 주기와 마지막 수행을 한 줄에 둔다.
   // 주기는 상수로 적지 않는다. 아무것도 등록 안 한 사람에게는 거짓말이 된다
   const when = document.createElement("span");
   when.textContent = [

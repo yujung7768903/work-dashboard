@@ -28,7 +28,6 @@ from app.errors import (
     UnknownEndpoint,
     Validation,
 )
-from app.repositories import autorun as autorun_repo
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import gtasks_state
@@ -37,7 +36,6 @@ from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
 from app.services import (
-    autorun,
     browse,
     decision_answer,
     gtasks,
@@ -56,6 +54,7 @@ from app.services import (
     session_results,
     spawn_link,
     task_report,
+    todo_start,
     todo_tree,
     usage,
     worktrees,
@@ -164,8 +163,6 @@ def _route_get(con, head, item_id, query):
         return usage.snapshot(con)
     if head == "worktrees":
         return worktrees.overview(con, _single(query, "group_by", worktrees.GROUP_BY_TREE))
-    if head == "autorun":
-        return _autorun_payload(con)
     if head == "gtasks":
         return gtasks_setup.panel(con)
     if head == "settings":
@@ -258,7 +255,7 @@ def _route_post(con, head, body):
     if head == "todo-start":
         if not body.get("id"):
             raise Validation("id 가 필요함")
-        return autorun.start_todo(con, body["id"], cwd=body.get("cwd"))
+        return todo_start.start_todo(con, body["id"], cwd=body.get("cwd"))
     if head == "reorder":
         return _reorder(con, body)
     if head == "open-path":
@@ -332,16 +329,12 @@ def _route_post(con, head, body):
 
 
 def _route_patch(con, head, item_id, body):
-    if head == "autorun":
-        # 단일 행이라 id 가 없다. GET 과 같은 모양으로 돌려줘 화면이 바로 다시 그린다
-        autorun_repo.set_enabled(con, bool(body.get("enabled")))
-        return _autorun_payload(con)
     if head == "gtasks":
         # 끄는 길. 켜는 것은 카테고리 확인을 거쳐야 하므로 gtasks-setup 이 맡는다
         gtasks_state.set_enabled(con, bool(body.get("enabled")))
         return gtasks_setup.panel(con)
     if head == "settings":
-        # autorun 과 같은 단일 행이라 id 가 없다. GET 과 같은 모양으로 돌려준다
+        # 단일 행이라 id 가 없다. GET 과 같은 모양으로 돌려준다
         settings_repo.set_language(con, body.get("language"))
         return settings_repo.payload(con)
     if not item_id:
@@ -363,9 +356,6 @@ def _route_patch(con, head, item_id, body):
         return graph_repo.update_edge(con, item_id, body.get("basis"), body.get("evidence"))
     if head == "contexts":
         return graph_repo.update_context(con, item_id, **body)
-    if head == "autorun-runs":
-        # 검토 대기 → 완료. 사람의 확인은 클릭 한 번이라 넘길 필드가 없다
-        return autorun.confirm_run(con, item_id)
     if head == "gtasks-categories":
         category_repo.set_gtasks_enabled(con, item_id, bool(body.get("enabled")))
         return gtasks_setup.panel(con)
@@ -397,15 +387,6 @@ def _route_delete(con, head, item_id, query):
     return {"deleted": item_id}
 
 
-def _autorun_payload(con):
-    """자율 수행 화면이 한 번에 받는 것 — 설정·후보·실행. GET 과 스위치 응답이 같은 모양"""
-    return {
-        "state": autorun_repo.state(con),
-        "candidates": autorun.candidates(con),
-        "runs": autorun.panel_runs(con),
-    }
-
-
 def _reorder(con, body):
     kind, ids = body.get("kind"), body.get("ids") or []
     scope = body.get("scope_id")
@@ -415,9 +396,6 @@ def _reorder(con, body):
         label_repo.reorder(con, ids)
     elif kind == "todos":
         todo_repo.reorder(con, ids, None if scope in (None, NONE_LITERAL) else scope)
-    elif kind == "autorun":
-        # 자율 수행 후보 순서. 보드 순서(todos)와 다른 열이라 종류를 나눈다
-        todo_repo.set_autorun_order(con, ids)
     else:
         raise Validation(f"알 수 없는 reorder 종류: {kind}")
     return {"reordered": len(ids)}

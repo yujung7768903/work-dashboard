@@ -107,5 +107,5 @@ cat <<'EOF'
   2. Claude Code 세션을 새로 연다. 워크스페이스가 하나도 없으면 초기 설정 안내가
      주입되고, Claude 가 ~/.claude/projects 의 과거 세션을 훑어 워크스페이스와
      할일을 제안한다. 안 쓸 거면 python3 dash.py onboard --skip
-  3. 상태줄과 자율 실행은 선택이다 — README 의 Status line · Autonomous runs 참고
+  3. 상태줄은 선택이다 — README 의 Status line 참고
 EOF

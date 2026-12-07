@@ -183,22 +183,6 @@ class PreconditionParseTest(unittest.TestCase):
         self.assertEqual(
             precondition.items(self.con, text)[0]["kind"], precondition.KIND_TODO
         )
-        self.assertTrue(precondition.all_met(self.con, text))
-
-    def test_all_met_needs_every_item_auto_and_met(self):
-        done = self._todo("먼저", status="done")
-        self.assertTrue(precondition.all_met(self.con, f"#{done['id']} 끝났을 것"))
-        self.assertFalse(
-            precondition.all_met(self.con, f"#{done['id']} 끝났을 것\n기획 확정")
-        )
-        self.assertFalse(precondition.all_met(self.con, ""))
-
-    def test_summary_counts_met_and_manual(self):
-        done = self._todo("먼저", status="done")
-        summary = precondition.summary(
-            self.con, f"#{done['id']} 끝났을 것\n기획 확정\n확인: true"
-        )
-        self.assertEqual(summary, {"total": 2, "met": 1, "manual": 1})
 
     def test_command_of_reads_from_the_stored_text(self):
         """화면이 명령 문자열을 보내지 않는다 — 보내면 임의 실행 창구가 된다"""

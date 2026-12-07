@@ -82,7 +82,7 @@ async function startFlow(todo) {
   }
 }
 
-// 라벨은 여러 개가 붙는다 — 누를 때마다 하나씩 켜고 끈다(자율 수행 후보는 'auto' 라벨로 고른다)
+// 라벨은 여러 개가 붙는다 — 누를 때마다 하나씩 켜고 끈다
 async function fillLabels(box, todo, onChange) {
   let all;
   try {

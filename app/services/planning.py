@@ -20,7 +20,7 @@ def today_text():
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def next_todo(con, workspace_id=None, claude_session_id=None, keep=None):
+def next_todo(con, workspace_id=None, claude_session_id=None):
     """트리 순서대로 훑는다(lineage.grouped_todos — 안 끝난 트리, 맨 위 우선순위, sort_order).
     한 트리 안에서는 doing 이 todo 보다 먼저, 그다음 sort_order. 할일(role NULL)만 후보다 — 단계(role='step')는
     후보가 아니다: 할일 하나를 맡으면 그 단계는 그 세션이 이어서 한다.
@@ -30,42 +30,15 @@ def next_todo(con, workspace_id=None, claude_session_id=None, keep=None):
 
     다른 활성 세션이 잡은 할일은 후보에서 뺀다. 내 세션이 잡은 것은 link-todo 로
     doing 이 되어 있으므로 기존 doing 우선 규칙만으로 1순위가 된다.
-
-    keep 은 후보를 더 좁히는 술어다 — 자율 실행이 라벨·조건으로 거를 때 쓴다.
-    순위 로직을 복제하지 않으려고 여기에 구멍 하나만 낸다 (사람용 next 는 안 넘긴다).
     """
     del workspace_id
     claimed = todo_repo.ids_claimed_by_others(con, claude_session_id)
     for _, head, members in _trees(con):
-        picked = _first_open(members, claimed, keep)
+        picked = _first_open(members, claimed)
         if picked:
             return {"todo": picked, "root": head, "workspace": None}
     return None
 
-
-def ranked(con, keep=None, limit=None):
-    """next_todo 와 같은 순위로 미완료 할일을 여러 건 모은다. 트리 맨 위 할일 제목(root_title)을 붙인다.
-
-    '남이 잡은 것 제외' 는 여기서 하지 않는다 — 자율 수행 후보 목록은 잡혀 있는
-    할일도 왜 못 도는지와 함께 보여줘야 한다. 거르는 쪽은 next_todo 의 규칙이다
-    """
-    rows = []
-    for _, head, members in _trees(con):
-        todos = [
-            todo
-            for todo in members
-            if todo["status"] in WORKABLE_STATUSES and (keep is None or keep(todo))
-        ]
-        rows += [
-            {
-                **todo,
-                "root_id": head["id"] if head else None,
-                # 자기 자신이 맨 위면 붙일 트리 이름이 없다
-                "root_title": head["title"] if head and head["id"] != todo["id"] else None,
-            }
-            for todo in sorted(todos, key=_priority_key)
-        ]
-    return rows[:limit] if limit else rows
 
 
 def _trees(con):
@@ -98,15 +71,14 @@ def done_on(con, date_text=None):
     return rows
 
 
-def _first_open(todos, claimed=(), keep=None):
-    """미완료 중 doing 우선, 그 다음 sort_order. 남이 잡은 것과 keep 이 뺀 것은 제외.
+def _first_open(todos, claimed=()):
+    """미완료 중 doing 우선, 그 다음 sort_order. 남이 잡은 것은 제외.
     확인 대기(review)는 손댈 일이 아니라 사람이 볼 일이라 후보가 아니다"""
     open_todos = [
         todo
         for todo in todos
         if todo["status"] in WORKABLE_STATUSES
         and todo["id"] not in claimed
-        and (keep is None or keep(todo))
     ]
     if not open_todos:
         return None

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from app import evidence as evidence_refs
 from app.constants import (
-    AUTORUN_CLAUDE_BIN,
+    CLAUDE_BIN,
     BASIS_BACKGROUND,
     BASIS_ENHANCE,
     BASIS_FIX,
@@ -149,7 +149,7 @@ def prompt(data):
     )
 
 
-def ask(data, claude_bin=AUTORUN_CLAUDE_BIN, model=STALE_JUDGE_MODEL):
+def ask(data, claude_bin=CLAUDE_BIN, model=STALE_JUDGE_MODEL):
     """`claude -p` 한 번. 실패·파싱 불가는 확신 0 — 반영 쪽에서 아무것도 하지 않게"""
     text = prompt(data)  # 프롬프트 조립 오류는 모델 실패로 덮지 않고 그대로 드러낸다
     try:

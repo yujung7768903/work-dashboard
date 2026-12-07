@@ -29,7 +29,6 @@ from app.repositories import sessions as session_repo
 from app.services import candidates, cron, manager_links, manager_tools, permission_answer, task_steps
 
 PARTS = ("automations", "helpers", "dones", "candidates", "tools", "decisions", "permissions", "confirms", "waits")
-STATUS_OK = "ok"
 STATUS_FAIL = "fail"
 STATUS_NODATA = "nodata"
 # 로그 끝에서 실패를 읽을 때 보는 양. 마지막 실행의 출력만 보면 되므로 작게
@@ -67,7 +66,7 @@ REQUEST_SUMMARY_CHARS = 120
 
 
 def snapshot(part=None, now=None, con=None, **sources):
-    """part 하나만, 없으면 전부. con 은 대시보드 DB(자율 실행 tick 기록을 읽는다).
+    """part 하나만, 없으면 전부. con 은 대시보드 DB.
     sources 는 테스트 주입점(crontab_text, manager_home, helpers_fn, waits_fn, tools_external_fn)"""
     names = (part,) if part else PARTS
     unknown = [name for name in names if name not in PARTS]
@@ -75,9 +74,7 @@ def snapshot(part=None, now=None, con=None, **sources):
         raise ValueError(f"알 수 없는 칸: {unknown[0]}")
     now = now or datetime.now().astimezone()
     builders = {
-        "automations": lambda: automations(
-            now, con=con, **_pick(sources, "crontab_text", "manager_home")
-        ),
+        "automations": lambda: automations(now, **_pick(sources, "crontab_text", "manager_home")),
         "helpers": lambda: helpers(con=con, **_pick(sources, "manager_home", "helpers_fn", "waits_fn")),
         "dones": lambda: dones(con=con, **_pick(sources, "manager_home")),
         # 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). 대기 건수(waiting)를 칸에 함께 싣는다
@@ -115,12 +112,12 @@ def manager_home():
 # ── 자동화 ──────────────────────────────────────────────────────────────────
 
 
-def automations(now, crontab_text=None, manager_home=None, con=None):
+def automations(now, crontab_text=None, manager_home=None):
     home = manager_home or globals()["manager_home"]()
     text = read_crontab() if crontab_text is None else crontab_text
     items = []
     for entry in crontab_entries(text):
-        items.extend(_expand(entry, now, con))
+        items.extend(_expand(entry, now))
     check = manager_check(home, now)
     if check:
         items.append(check)
@@ -339,7 +336,7 @@ def head_doc(path, text):
 
 
 def _sub_help(text, arg):
-    # argparse 하위 명령의 help= — dash.py autorun-tick 처럼 한 파일이 여러 크론 줄을 맡을 때
+    # argparse 하위 명령의 help= — dash.py judge-stale 처럼 한 파일이 여러 크론 줄을 맡을 때
     pattern = r"add_parser\(\s*[\"']" + re.escape(arg) + r"[\"'][^)]*?\bhelp\s*=\s*([\"'])(.+?)\1"
     match = re.search(pattern, text, re.S)
     return match.group(2).strip() if match else None
@@ -524,7 +521,7 @@ def last_from_log(path):
     return {"at": mtime.isoformat(timespec="seconds"), "status": status, "detail": None}
 
 
-def _expand(entry, now, con=None):
+def _expand(entry, now):
     """크론 줄 하나 → 화면 줄(들). sre-watch 러너면 그 아래 체크마다 한 줄씩 덧붙인다"""
     desc, desc_from = describe_entry(entry)
     base = {
@@ -538,8 +535,6 @@ def _expand(entry, now, con=None):
         "last": None if entry["log_shared"] else last_from_log(entry["log"]),
         "command": entry["command"],
     }
-    if con is not None and AUTORUN_TICK.search(entry["command"]):
-        base["last"] = _autorun_last(con)
     rows = [base]
     checks_dir = _sre_watch_dir(entry["command"])
     if checks_dir:
@@ -550,21 +545,6 @@ def _expand(entry, now, con=None):
             base["last"] = {"at": max(stamps), "status": None, "detail": None}
         rows.extend(checks)
     return rows
-
-
-# 이 대시보드의 자율 실행 tick. 로그를 /dev/null 로 버리지만 tick 마다 DB 에 시각·판정을 남긴다
-AUTORUN_TICK = re.compile(r"dash\.py\s+autorun-tick\b")
-
-
-def _autorun_last(con):
-    from app.repositories import autorun as autorun_repo
-
-    state = autorun_repo.state(con)
-    at = state.get("last_tick_at")
-    if not at:
-        return None
-    moment = datetime.fromisoformat(at).astimezone().isoformat(timespec="seconds")
-    return {"at": moment, "status": STATUS_OK, "detail": state.get("last_tick_reason")}
 
 
 def _sre_watch_dir(command):

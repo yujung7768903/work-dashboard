@@ -78,20 +78,11 @@ class PlanningTest(unittest.TestCase):
         self.con.execute("UPDATE todos SET role='feedback' WHERE id=?", (note["id"],))
         self.con.commit()
         self.assertIsNone(planning.next_todo(self.con))
-        self.assertEqual(planning.ranked(self.con), [])
 
     def test_workspace_argument_is_ignored(self):
         """옛 CLI 가 넘기는 워크스페이스 id 는 무시한다 — 워크스페이스는 없어졌다"""
         self._under("락 재설계", self.first)
         self.assertEqual(planning.next_todo(self.con, 999)["todo"]["title"], "락 재설계")
-
-    def test_ranked_carries_root_title(self):
-        under = self._under("락 재설계", self.first)
-        lone = todo_repo.create(self.con, "혼자", category_id=self.ops)
-        rows = {row["id"]: row for row in planning.ranked(self.con)}
-        self.assertEqual(rows[under["id"]]["root_title"], "KT 동시성")
-        self.assertEqual(rows[under["id"]]["root_id"], self.first["id"])
-        self.assertIsNone(rows[lone["id"]]["root_title"], "자기 자신이 맨 위면 트리 이름이 없다")
 
     def test_skips_todo_claimed_by_another_active_session(self):
         theirs = todo_repo.create(self.con, "남이 잡은 것", parent_id=self.first["id"])

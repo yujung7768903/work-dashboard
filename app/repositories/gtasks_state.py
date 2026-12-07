@@ -1,4 +1,4 @@
-"""구글 태스크 연동 설정. 단일 행이라 autorun_state 와 같은 모양으로 다룬다"""
+"""구글 태스크 연동 설정. 단일 행"""
 from app.db import now, transaction
 
 STATE_ROW_ID = 1
@@ -20,7 +20,7 @@ def state(con):
 
 
 def set_enabled(con, enabled):
-    """켤 때 last_error 를 지운다 — 다시 켰다는 것은 원인을 봤다는 뜻 (autorun 과 같은 규칙)"""
+    """켤 때 last_error 를 지운다 — 다시 켰다는 것은 원인을 봤다는 뜻"""
     state(con)
     stamp = now()
     with transaction(con):

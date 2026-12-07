@@ -18,7 +18,6 @@ from app.constants import (
     GTASKS_SEEN_KEY,
     GTASKS_STATUS_DONE,
     GTASKS_STATUS_TODO,
-    OUTCOME_REVIEW,
     PYTHON_MIN,
     STATUS_DONE,
     STATUS_REVIEW,
@@ -27,7 +26,6 @@ from app.constants import (
 from app.db import meta_set
 from app.errors import Validation
 from app.services import gtasks_api, gtasks_auth
-from app.repositories import autorun as autorun_repo
 from app.repositories import categories as category_repo
 from app.repositories import gtasks_state
 from app.repositories import todos as todo_repo
@@ -404,14 +402,13 @@ class GtasksSyncTest(unittest.TestCase):
     def test_로컬_규칙에_막히면_폰의_완료를_받지_않고_건너뛴다(self):
         todo = self._todo()
         self._sync()
-        # 자율 수행 검토 대기는 사람이 확인하기 전까지 상태 변경을 막는다 — 폰도 예외가 아니다
-        run = autorun_repo.start_run(self.con, todo["id"])
-        autorun_repo.close_run(self.con, run["id"], OUTCOME_REVIEW)
         task = self.client.only_task()
         task["status"] = GTASKS_STATUS_DONE
         task["updated"] = _stamp(60)
 
-        report = self._sync()
+        # 로컬 상태 변경 검증이 막는 경우 — 폰도 예외 없음
+        with mock.patch.object(todo_repo, "update", side_effect=Validation("로컬 규칙")):
+            report = self._sync()
 
         self.assertEqual(self._reload(todo)["status"], STATUS_TODO)
         self.assertEqual(len(report["skipped"]), 1)
