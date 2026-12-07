@@ -42,16 +42,30 @@ def parent_map(con):
 
 
 def chain(con, todo_id, parents=None):
-    """주 상위를 따라 올라간 노드들, 가까운 것부터"""
-    parents = parents if parents is not None else parent_map(con)
+    """주 상위를 따라 올라간 노드들, 가까운 것부터.
+    parents 없으면 한 칸씩 단건 조회 — 할일 하나 때문에 상위 연결 전체(천 행 단위)를 읽지 않음"""
+    parent_of = parents.get if parents is not None else (lambda node: _parent_of(con, node))
     node, seen, found = (NODE_TODO, str(todo_id)), set(), []
-    while node in parents and node not in seen:
+    while node not in seen:
+        above = parent_of(node)
+        if above is None:
+            break
         seen.add(node)
-        node = parents[node]
+        node = above
         if node in seen:
             break
         found.append(node)
     return found
+
+
+def _parent_of(con, node):
+    """parent_map 의 한 칸 — 같은 우선순위(제안 아닌 것 먼저, 그다음 id 순)"""
+    row = con.execute(
+        "SELECT src_kind, src_id FROM edges WHERE dst_kind=? AND dst_id=? AND relation=? AND state<>?"
+        " ORDER BY state=?, id LIMIT 1",
+        (node[0], node[1], REL_PARENT, EDGE_REJECTED, EDGE_PROPOSED),
+    ).fetchone()
+    return (row["src_kind"], row["src_id"]) if row else None
 
 
 def top_of(con, todo_id, parents=None):
