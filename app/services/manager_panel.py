@@ -25,6 +25,7 @@ from app.constants import (
     MANAGER_HOME_ENV,
     MANAGER_HELPERS_TIMEOUT_SEC,
 )
+from app.db import read_only
 from app.repositories import sessions as session_repo
 from app.services import candidates, cron, manager_links, manager_tools, permission_answer, task_steps
 
@@ -788,8 +789,7 @@ def dones(manager_home=None, con=None, limit=RECENT_DONE_LIMIT):
     path = os.path.join(home, "state", "manager.db")
     if not os.path.isfile(path):
         raise FileNotFoundError(f"매니저 DB 가 없음: {path}")
-    manager_con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    manager_con.row_factory = sqlite3.Row
+    manager_con = read_only(path)
     try:
         if not manager_con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='done_reports'").fetchone():
             return []
@@ -1095,8 +1095,7 @@ def _task_source(home, con):
     path = os.path.join(home, "state", "manager.db")
     if not os.path.isfile(path):
         raise FileNotFoundError(f"매니저 DB 가 없음: {path}")
-    manager_con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    manager_con.row_factory = sqlite3.Row
+    manager_con = read_only(path)
     return manager_con, "tasks", True
 
 
