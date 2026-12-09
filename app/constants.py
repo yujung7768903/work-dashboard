@@ -206,8 +206,9 @@ START_MODEL = "claude-sonnet-5"  # 모델은 상수. 성공률 학습·자동 �
 CLAUDE_JOBS_ROOT = os.path.expanduser("~/.claude/jobs")
 CLAUDE_BIN = os.path.expanduser("~/.local/bin/claude")
 CLAUDE_LAUNCH_TIMEOUT_SEC = 180  # --bg 는 띄우자마자 돌아오므로 기동 시간만 덮는다
-# 병합 전 테스트. 이 저장소는 40초대지만 다른 저장소의 통합 테스트까지 덮는 넉넉한 상한
-MERGE_TEST_TIMEOUT_SEC = 600
+# 병합 전 테스트 상한. 실측 486초(916건, load 2.2)·499초(1015건), load 4.5 에서 600초 초과 2회 → 최악 실측의 약 2배
+# 걸린 테스트를 끊는 용도라 느린 테스트로 병합이 막히면 안 됨. Bash 도구 상한(600초)보다 길어 merge 는 백그라운드 실행
+MERGE_TEST_TIMEOUT_SEC = 1200
 
 # ⑥ 방치된 doing 판정. 오래 손대지 않은 doing 을 모델이 근거(note·세션·트랜스크립트·
 # 워크트리 병합 여부)로 읽고 끝났는지·무효인지·대기로 돌릴지 정한다. 규칙으로 판정하지
