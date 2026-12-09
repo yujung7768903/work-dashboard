@@ -443,6 +443,7 @@
   "tree.todoLinkedTree": "{name} — 이 트리의 할일 밑에 다른 상위로 걸려 있습니다. 누르면 이 트리와 함께 보여 줍니다",
   "tree.todoProposedTree": "{name} — 이 트리의 할일과 제안으로 이어져 있습니다(확인 전). 누르면 이 트리와 함께 보여 줍니다",
   "tree.hideDone": "완료 숨기기",
+  "tree.hideDoneTodos": "할일별 보기는 진행 중인 할일만 보여 주어 완료 숨기기가 적용되지 않습니다",
   "tree.refresh": "다시 불러오기",
   "tree.resizePanel": "패널 폭 조절 — 끌거나 좌우 화살표 키, 두 번 누르면 기본 폭",
   "tree.summary": "진행 중 트리 {trees}개 · 확인 대기 {review}건 · 사람 대기 {waiting}건",

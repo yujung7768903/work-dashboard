@@ -25,7 +25,16 @@ import {
 import { isVisible } from "./tree-layout.js";
 import { helperStatusText } from "./manager.js";
 import { priorityBadge } from "./priority.js";
-import { doingTodos, holdersByTodo, latestFirst, panelTrees, priorityMax, priorityOf, treeIdOf } from "./tree-todos.js";
+import {
+  doingTodos,
+  hideDoneControl,
+  holdersByTodo,
+  latestFirst,
+  panelTrees,
+  priorityMax,
+  priorityOf,
+  treeIdOf,
+} from "./tree-todos.js";
 
 const VIEW_KEY = "tree-view";
 const HIDE_KEY = "tree-hide-done";
@@ -227,7 +236,12 @@ function syncControls() {
   byId("tree-view")
     .querySelectorAll("button")
     .forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-  byId("tree-hide-done").setAttribute("aria-pressed", String(hideDone));
+  const hide = byId("tree-hide-done");
+  const state = hideDoneControl(view === VIEW_TODOS, hideDone);
+  hide.disabled = state.disabled;
+  hide.setAttribute("aria-pressed", String(state.pressed));
+  hide.title = t(state.titleKey);
+  hide.setAttribute("aria-label", t(state.titleKey));
   const toggle = byId("tree-proposals-toggle");
   toggle.textContent = t("tree.proposals", { count: proposalCount });
   toggle.setAttribute("aria-pressed", String(showProposals));

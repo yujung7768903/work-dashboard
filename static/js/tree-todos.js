@@ -15,6 +15,15 @@ const PROPOSED = "proposed";
 // 매니저 spawn 이 붙이는 세션 이름 머리 '보조N | 제목' (매니저 spawn.helper_name)
 const HELPER_LABEL = /^보조\d+/;
 
+/**
+ * 완료 숨기기 버튼 상태 { disabled, pressed, titleKey }
+ * 할일별 보기는 doing 만 그림 → 숨길 완료가 없어 끔, 눌러도 안 바뀌는 버튼으로 두지 않음
+ */
+export function hideDoneControl(byTodo, hideDone) {
+  if (byTodo) return { disabled: true, pressed: false, titleKey: "tree.hideDoneTodos" };
+  return { disabled: false, pressed: hideDone, titleKey: "tree.hideDone" };
+}
+
 // 트리 id = 맨 위 노드 key (t12·c3)
 export function treeIdOf(tree) {
   return tree.key;
