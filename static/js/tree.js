@@ -240,8 +240,9 @@ function syncControls() {
   const state = hideDoneControl(view === VIEW_TODOS, hideDone);
   hide.disabled = state.disabled;
   hide.setAttribute("aria-pressed", String(state.pressed));
-  hide.title = t(state.titleKey);
-  hide.setAttribute("aria-label", t(state.titleKey));
+  const label = state.disabled ? t("tree.hideDoneTodos") : t("tree.hideDone");
+  hide.title = label;
+  hide.setAttribute("aria-label", label);
   const toggle = byId("tree-proposals-toggle");
   toggle.textContent = t("tree.proposals", { count: proposalCount });
   toggle.setAttribute("aria-pressed", String(showProposals));

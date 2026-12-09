@@ -406,6 +406,7 @@ class MigrationTest(unittest.TestCase):
         before = dict(con.execute("SELECT * FROM todos").fetchone())
         tables = sorted(row[0] for row in con.execute("SELECT name FROM sqlite_master"))
         con.close()
+        db._MIGRATED.clear()  # 새 코드로 다시 뜬 서버 프로세스
 
         reopened = connect(path)
         columns = {row["name"]: row for row in reopened.execute("PRAGMA table_info(todos)")}

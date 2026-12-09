@@ -1,7 +1,8 @@
-"""스키마 이전은 프로세스당 DB 파일당 한 번 — 매니저 탭 칸 동시 요청이 같은 ALTER 를 겹쳐 실행하던 회귀 방지"""
+"""스키마 이전은 스키마가 바뀐 경우에만 잠금 안에서 — 매니저 탭 칸 동시 요청이 같은 ALTER 를 겹쳐 실행하던 회귀 방지"""
 import sqlite3
 import threading
 import unittest
+from unittest import mock
 
 from app import db
 from tests.support import temp_db_path
@@ -56,10 +57,16 @@ class MigrateOnceTest(unittest.TestCase):
         self.assertEqual(connect_together(self.path), [])
         self.assertIn("cwd", columns(self.path, "todos"))
 
-    def test_running_process_does_not_rerun_migration_per_request(self):
+    def test_schema_changed_by_other_process_is_migrated_once_under_concurrent_requests(self):
         drop_column(self.path, "todos", "cwd")
         self.assertEqual(connect_together(self.path), [])
-        self.assertNotIn("cwd", columns(self.path, "todos"))
+        self.assertIn("cwd", columns(self.path, "todos"))
+
+    def test_unchanged_schema_skips_migration(self):
+        with mock.patch.object(db, "_migrate", wraps=db._migrate) as migrate:
+            for _ in range(3):
+                db.connect(self.path).close()
+        migrate.assert_not_called()
 
 
 if __name__ == "__main__":

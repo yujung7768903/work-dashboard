@@ -291,14 +291,15 @@ def read_only(path):
     return con
 
 
-# 스키마 이전을 끝낸 DB 파일 (장치, inode)
+# DB 파일 (장치, inode) → 이전을 끝낸 시점의 schema_version
 # 요청마다 이전을 돌리면 동시 요청이 같은 ALTER 를 겹쳐 실행 → duplicate column 예외 → 응답 없이 연결 끊김
-_MIGRATED = set()
+# schema_version 도 비교 → 파일 교체(inode 재사용)·다른 프로세스의 스키마 변경 시에만 다시 이전
+_MIGRATED = {}
 _MIGRATE_LOCK = threading.Lock()
 
 
 def connect(path=None):
-    """스키마 초기화와 시드까지 끝낸 연결 반환, 이전은 프로세스당 DB 파일당 한 번"""
+    """스키마 초기화와 시드까지 끝낸 연결 반환, 스키마 이전은 스키마가 바뀐 경우에만 잠금 안에서"""
     resolved = resolve_path(path)
     parent = os.path.dirname(resolved)
     if parent:
@@ -310,13 +311,18 @@ def connect(path=None):
     con.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     stat = os.stat(resolved)
     key = (stat.st_dev, stat.st_ino)
-    if key in _MIGRATED:
-        return con
-    with _MIGRATE_LOCK:
-        if key not in _MIGRATED:
-            _migrate(con)
-            _MIGRATED.add(key)
+    if _MIGRATED.get(key) != _schema_version(con):
+        with _MIGRATE_LOCK:
+            if _MIGRATED.get(key) != _schema_version(con):
+                _migrate(con)
+                _MIGRATED[key] = _schema_version(con)
+    # 매니저(다른 프로세스)가 옛 값을 계속 넣을 수 있음 → 매 연결 확인
+    _normalize_step_basis(con)
     return con
+
+
+def _schema_version(con):
+    return con.execute("PRAGMA schema_version").fetchone()[0]
 
 
 def _migrate(con):
@@ -337,7 +343,6 @@ def _migrate(con):
     _drop_session_workspace_column(con)
     _drop_subtasks_table(con)
     _migrate_parent_edges(con)
-    _normalize_step_basis(con)
     _seed_categories(con)
 
 
