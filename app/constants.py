@@ -238,6 +238,7 @@ STALE_JUDGE_SESSION_LIMIT = 3  # 근거에 넣는 세션 수. 최근 것부터
 STALE_JUDGE_TRANSCRIPT_MESSAGES = 8
 STALE_JUDGE_TEXT_CHARS = 400  # 발화·note 한 조각의 길이 상한. 프롬프트를 수천 자로 막는다
 STALE_JUDGE_NOTE_CHARS = 1500
+STALE_JUDGE_FAIL_CHARS = 200  # 호출 실패 시 로그에 남길 모델 출력 길이
 STALE_JUDGE_SIBLING_LIMIT = 15  # 같은 워크스페이스의 다른 할일. 대체·중복 판단 근거
 
 # 매니저 탭. 매니저 레포 위치 — 보조 세션 목록(manager.py 보조 --json)·결정 대기(state/manager.db,

@@ -125,6 +125,13 @@ class Applying(StaleCase):
         self.assertEqual(todo_repo.get(self.con, self.todo["id"])["status"], STATUS_DOING)
         self.assertEqual(len(judgment_repo.recent(self.con)), 1)
 
+    def test_failed_call_is_not_recorded_and_asked_again(self):
+        # 실패를 keep 으로 기록 → 2주간 후보 제외되던 회귀 방지
+        stale_judge.run(self.con, judge=lambda facts: stale_judge.parse(""))
+        self.assertEqual(judgment_repo.recent(self.con), [])
+        self.assertEqual(todo_repo.get(self.con, self.todo["id"])["status"], STATUS_DOING)
+        self.assertIn(self.todo["id"], [todo["id"] for todo in stale_judge.candidates(self.con)])
+
     def test_dry_run_writes_nothing(self):
         report = stale_judge.run(self.con, dry_run=True, judge=fixed(VERDICT_DONE))
         self.assertEqual(report["results"][0]["status"], STATUS_DONE)
@@ -192,6 +199,18 @@ class Parsing(unittest.TestCase):
                                "tail": [], "worktrees": []}, claude_bin="/nonexistent/claude")
         self.assertEqual(out["verdict"], VERDICT_KEEP)
         self.assertIn("모델 호출 실패", out["reason"])
+
+    def test_unreadable_output_reason_keeps_exit_code_and_stderr(self):
+        # 한도·인증 오류는 stderr 에만 남음 → 사유에 종료 코드·출력 포함
+        script = os.path.join(tempfile.mkdtemp(), "claude")
+        with open(script, "w") as handle:
+            handle.write("#!/bin/sh\necho 'usage limit reached' >&2\nexit 1\n")
+        os.chmod(script, 0o755)
+        out = stale_judge.ask({"todo": {}, "root": None, "siblings": [], "sessions": [],
+                               "tail": [], "worktrees": []}, claude_bin=script)
+        self.assertTrue(out["failed"])
+        self.assertIn("종료 코드 1", out["reason"])
+        self.assertIn("usage limit reached", out["reason"])
 
 
 if __name__ == "__main__":
