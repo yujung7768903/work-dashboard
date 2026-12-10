@@ -47,6 +47,7 @@ from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
 from app.services import (
     auto_classify,
+    cleanup,
     gtasks,
     gtasks_auth,
     history,
@@ -294,6 +295,12 @@ def _build_parser():
     )
     _add_json_flag(judge_stale)
     judge_stale.set_defaults(handler=_cmd_judge_stale)
+
+    cleanup_build = sub.add_parser(
+        "cleanup-build", help="매니저 탭 '청소' — 규칙·메모리 항목 취합과 이슈 판정 (하루 1회 크론)"
+    )
+    _add_json_flag(cleanup_build)
+    cleanup_build.set_defaults(handler=_cmd_cleanup_build)
 
     auto_cls = sub.add_parser(
         "auto-classify",
@@ -786,6 +793,19 @@ def _age_text(seconds):
     if seconds < SECONDS_PER_HOUR:
         return f"{seconds // SECONDS_PER_MINUTE}분"
     return f"{seconds // SECONDS_PER_HOUR}시간"
+
+
+def _cmd_cleanup_build(con, args):
+    report = cleanup.build()
+    if args.as_json:
+        _emit_json(report)
+        return
+    print(f"{report['built_at']} 항목 {report['items']} · 이슈 {report['issues']}"
+          f" · 이동 처리 {len(report['released'])}")
+    for error in report["errors"]:
+        print(f"모델 판정 실패: {error}")
+    if report["rules"]:
+        print(f"CLAUDE.md 반영: {report['rules'].get('note')}")
 
 
 def _cmd_judge_stale(con, args):
