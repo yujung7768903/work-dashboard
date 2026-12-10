@@ -96,6 +96,123 @@ export function reportLoader(id, options) {
   return box;
 }
 
+/**
+ * 확인 대기 상세의 하단 고정 바 — [상태·보낸 글] [피드백] [완료]
+ * 완료: 매니저 안 깨우고 DB 만 닫음(POST manager-task-action) → onChange("done")
+ * 피드백: 누르면 입력칸이 바 위로 펼쳐짐 → 보내면 task-ui 로 원 세션 전달(다시 열림), 전달 상태 폴링 → onChange("feedback")
+ * feedback=true 면 입력칸을 펼친 채로 시작(목록 케밥의 피드백)
+ */
+export function reportBar(id, { alive = () => true, feedback = false, onChange = null } = {}) {
+  const bar = element("div", "dlg-footer report-bar dec-answer");
+  const state = { item: null, feedback: "", open: feedback, polls: 0, timer: null, error: "", sending: false };
+  const draw = () => {
+    bar.replaceChildren(...barParts(state, { draw, alive, onChange }));
+    if (state.open) bar.querySelector?.("textarea")?.focus?.();
+  };
+  draw();
+  api
+    .getTaskReport(id)
+    .then((item) => {
+      state.item = item;
+      draw();
+      if (busy(item)) poll(state, draw, alive);
+    })
+    .catch((error) => {
+      state.error = t("report.loadFailed", { error: error.message });
+      draw();
+    });
+  return bar;
+}
+
+function barParts(state, { draw, alive, onChange }) {
+  const { item } = state;
+  const parts = [];
+  const ready = Boolean(item) && !state.sending;
+  if (item && closed(item)) {
+    const line = element("div", "report-bar-row");
+    line.append(element("span", "report-bar-note", t("bar.closed")), reportChip(item));
+    return [line];
+  }
+  if (state.open && item) parts.push(composeBox(state, { draw, alive, onChange }));
+  const status = element("div", "report-bar-status");
+  if (item) status.append(...sentParts(item));
+  if (state.error) status.append(element("p", "dec-note danger", state.error));
+  if (!status.children.length) status.append(element("span", "report-bar-note", item ? t("bar.hint") : t("common.loading")));
+  const toggle = element("button", `dec-send${state.open ? " on" : ""}`, t("mgrMenu.feedback"));
+  toggle.type = "button";
+  toggle.disabled = !ready || busy(item);
+  toggle.setAttribute?.("aria-expanded", String(state.open));
+  toggle.addEventListener("click", () => {
+    state.open = !state.open;
+    draw();
+  });
+  const done = element("button", "dec-send primary", t("report.done"));
+  done.type = "button";
+  done.disabled = !ready || busy(item);
+  done.addEventListener("click", async () => {
+    state.sending = true;
+    state.error = "";
+    draw();
+    try {
+      await api.managerTaskAction(item.id, "done");
+      state.item = { ...item, status: "done" };
+      onChange?.("done");
+    } catch (error) {
+      state.error = fromKorean(error.message);
+    }
+    state.sending = false;
+    draw();
+  });
+  const row = element("div", "report-bar-row");
+  row.append(status, toggle, done);
+  parts.push(row);
+  return parts;
+}
+
+// 피드백 입력 — 바 위로 펼침. 보내기는 글이 있을 때만
+function composeBox(state, { draw, alive, onChange }) {
+  const box = element("div", "report-bar-compose");
+  const input = element("textarea");
+  input.value = state.feedback;
+  input.placeholder = t("bar.placeholder");
+  const send = element("button", "dec-send primary", t("bar.send"));
+  send.type = "button";
+  send.disabled = !state.feedback.trim();
+  input.addEventListener("input", () => {
+    state.feedback = input.value;
+    send.disabled = !state.feedback.trim();
+  });
+  const cancel = element("button", "dec-send", t("common.cancel"));
+  cancel.type = "button";
+  cancel.addEventListener("click", () => {
+    state.open = false;
+    draw();
+  });
+  send.addEventListener("click", async () => {
+    const text = state.feedback.trim();
+    if (!text) return;
+    state.sending = true;
+    state.error = "";
+    draw();
+    try {
+      state.item = await api.sendTaskReport(state.item.id, false, text);
+      state.feedback = "";
+      state.open = false;
+      state.polls = 0;
+      onChange?.("feedback");
+      poll(state, draw, alive);
+    } catch (error) {
+      state.error = fromKorean(error.message);
+    }
+    state.sending = false;
+    draw();
+  });
+  const actions = element("div", "compose-actions report-actions");
+  actions.append(cancel, send);
+  box.append(input, actions);
+  return box;
+}
+
 function cardParts(state, { head, renderText, draw, alive }) {
   const { item } = state;
   const parts = [];

@@ -23,7 +23,14 @@ PRIORITY_MAX = 9
 
 
 def done(task_id, note=None, home=None, con=None, run=subprocess.run):
-    """사용자 완료 — 확인 대기는 확인, 열린 할일은 사용자 말 근거 완료"""
+    """사용자 완료 + 처리 뒤 매니저 탭 줄 모양"""
+    home = home or decision_answer.manager_home()
+    close_done(task_id, note, home, run)
+    return _item(task_id, home, con)
+
+
+def close_done(task_id, note=None, home=None, run=subprocess.run):
+    """사용자 완료 — 확인 대기는 확인, 열린 할일은 사용자 말 근거 완료. 할일 상세 완료·선행 완료 처리도 사용"""
     home = home or decision_answer.manager_home()
     row = _active(task_id, home)
     text = " ".join((note or "").split()) or DONE_TEXT
@@ -32,7 +39,6 @@ def done(task_id, note=None, home=None, con=None, run=subprocess.run):
         _run(["task", "confirm", str(task_id), f"사용자: {text}"], home, run)
     else:
         _run(["task", "done", str(task_id), f"--by-user={text}"], home, run)
-    return _item(task_id, home, con)
 
 
 def remove(task_id, home=None, con=None, run=subprocess.run):

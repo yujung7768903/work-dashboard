@@ -1,7 +1,7 @@
 """선행 대기 사전 조건 케밥 — 사전 조건 하나만 빼기(task update --after 남은 목록·마지막이면 none),
-사전 조건 할일 완료 처리(직접 할 일·확인 대기는 화면 완료와 같은 task-ui --done, 열린 결정은 task done --by-user),
+사전 조건 할일 완료 처리(확인 대기는 task confirm, 열린 할일은 task done --by-user — 매니저 안 깨움),
 잘못된 요청은 매니저를 부르기 전에 막는지, POST 를 이 PC 에서만 받는지.
-가짜 manager.py 는 받은 argv 를 적고 update·done·task-ui 를 tasks.json 에 반영한다"""
+가짜 manager.py 는 받은 argv 를 적고 update·done·confirm 을 tasks.json 에 반영한다"""
 import json
 import os
 
@@ -39,14 +39,9 @@ elif args[:2] == ["task", "update"]:
     by_id[int(args[2])]["after_ids"] = None if after == "none" else after
     save()
     print(json.dumps(by_id[int(args[2])], ensure_ascii=False))
-elif args[:2] == ["task", "done"]:
+elif args[:2] in (["task", "done"], ["task", "confirm"]):
     by_id[int(args[2])]["status"] = "done"
     save()
-elif args[0] == "task-ui":
-    by_id[int(args[1])]["status"] = "done"
-    save()
-    print(json.dumps({"id": int(args[1]), "exit": 3}))
-    sys.exit(3)
 '''
 
 
@@ -94,19 +89,17 @@ class RemoveTest(Base):
 
 
 class FinishTest(Base):
-    def test_action_goes_through_task_ui_done(self):
+    def test_action_closes_by_user_without_task_ui(self):
+        # task-ui 는 원 세션이 살아 있으면 매니저를 깨움 → 완료는 DB 만 바꾸는 명령
         prereq_action.finish(1, 2, home=self.home)
-        self.wait_job(2)
-        self.assertEqual(self.changes(), [["task-ui", "2", "--done", f"--feedback={prereq_action.FINISH_TEXT}"]])
+        self.assertEqual(self.changes(), [["task", "done", "2", f"--by-user={prereq_action.FINISH_TEXT}"]])
         self.assertEqual(self.row(2)["status"], "done")
 
-    def test_confirm_goes_through_task_ui_done(self):
+    def test_confirm_goes_through_task_confirm(self):
         prereq_action.finish(1, 4, home=self.home)
-        self.wait_job(4)
-        self.assertEqual(self.changes(), [["task-ui", "4", "--done", f"--feedback={prereq_action.FINISH_TEXT}"]])
+        self.assertEqual(self.changes(), [["task", "confirm", "4", f"사용자: {prereq_action.FINISH_TEXT}"]])
 
     def test_open_decision_closes_by_user(self):
-        # task-ui 는 열린 결정을 받지 않는다 — 사용자 말을 근거로 바로 닫는 task done --by-user
         prereq_action.finish(1, 3, home=self.home)
         self.assertEqual(self.changes(), [["task", "done", "3", f"--by-user={prereq_action.FINISH_TEXT}"]])
         self.assertEqual(self.row(3)["status"], "done")

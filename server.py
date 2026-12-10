@@ -72,7 +72,7 @@ NONE_LITERAL = "none"
 # retro-feedback 은 매니저 하루 회고 대기열에 글을 쌓는다 — 회고가 그 글로 보조 세션을 띄운다
 # cleanup-* 는 에이전트 규칙(CLAUDE.md·AGENTS.md)·메모리를 고치거나 보조를 띄운다
 LOCAL_ONLY_HEADS = ("session-message", "decision-answer", "permission-answer", "task-report", "helper-feedback",
-                    "prereq-action", "retro-feedback", "cleanup-answer", "cleanup-build", "cleanup-apply")
+                    "prereq-action", "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-build", "cleanup-apply")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
