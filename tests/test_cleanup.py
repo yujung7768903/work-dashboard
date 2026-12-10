@@ -268,6 +268,33 @@ class CleanupTest(unittest.TestCase):
         with self.assertRaises(cleanup.Validation):
             cleanup.answer(key, "drop", home=HOME)
 
+    def test_answer_many_deletes_global_lines_bottom_up_and_reports_missing(self):
+        items = self._built()
+        globals_top_first = sorted((it for it in items.values() if it["source"] == "global"),
+                                   key=lambda it: it["line_no"])
+        keys = [it["key"] for it in globals_top_first] + ["mem:reference-excel", "md:gone"]
+        result = cleanup.answer_many(keys, "delete", home=HOME)
+        self.assertEqual(sorted(result["done"]), sorted(keys[:-1]))
+        self.assertEqual([f["key"] for f in result["failed"]], ["md:gone"])
+        with open(self.global_rules, encoding="utf-8") as f:
+            self.assertNotIn("- ", f.read())
+        self.assertFalse(os.path.exists(os.path.join(self.mem_dir, "reference-excel.md")))
+        answered = {it["key"]: it for it in cleanup.listing(HOME)["items"] if it["answer"]}
+        self.assertEqual(answered["mem:reference-excel"]["answer"]["verdict"], "delete")
+
+    def test_answer_many_keep_and_move_and_rejects_edit(self):
+        items = self._built()
+        keys = [k for k, it in items.items() if it["source"] == "memory"]
+        self.assertEqual(cleanup.answer_many(keys, "keep", home=HOME)["done"], keys)
+        listing = {it["key"]: it for it in cleanup.listing(HOME)["items"]}
+        self.assertTrue(all(listing[k]["answer"]["verdict"] == "keep" for k in keys))
+        self.assertEqual(cleanup.answer_many(keys[:1], "move", home=HOME)["done"], keys[:1])
+        self.assertEqual(cleanup.listing(HOME)["pending"]["moves"], 1)
+        with self.assertRaises(cleanup.Validation):
+            cleanup.answer_many(keys, "edit", home=HOME)
+        with self.assertRaises(cleanup.Validation):
+            cleanup.answer_many([], "keep", home=HOME)
+
     def test_hold_shows_again_after_next_build(self):
         items = self._built()
         key = next(k for k, it in items.items() if it["open"])
@@ -313,7 +340,10 @@ class CleanupTest(unittest.TestCase):
         result = server.route(None, "POST", "/api/cleanup-answer", {}, {"key": "mem:feedback-handoff",
                                                                         "verdict": "keep"})
         self.assertEqual(result["verdict"], "keep")
-        for head in ("cleanup-answer", "cleanup-build", "cleanup-apply"):
+        many = server.route(None, "POST", "/api/cleanup-answer-many", {}, {"keys": ["mem:feedback-handoff"],
+                                                                           "verdict": "hold"})
+        self.assertEqual(many["done"], ["mem:feedback-handoff"])
+        for head in ("cleanup-answer", "cleanup-answer-many", "cleanup-build", "cleanup-apply"):
             self.assertIn(head, server.LOCAL_ONLY_HEADS)
 
 
