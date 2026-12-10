@@ -984,6 +984,8 @@ html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
 .cleanup-actions { flex-wrap: wrap; justify-content: flex-end; }
 .cleanup-table .cleanup-col-pick { width: 1%; text-align: center; cursor: default; }
 .cleanup-table .cleanup-row.picked td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* flex 가 [hidden] 을 이김 → 따로 숨김 */
+.cleanup-bulk[hidden] { display: none; }
 .cleanup-bulk { display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; margin: 0 0 var(--sp-8); }
 .cleanup-bulk-count { font-weight: 600; }
 .cleanup-bulk .mgr-perm-actions { flex: 1; flex-wrap: wrap; }
