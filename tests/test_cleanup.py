@@ -187,6 +187,9 @@ class CleanupTest(unittest.TestCase):
         fix = next(it for it in conflicts if it["recommend"] == "edit")
         self.assertEqual(fix["issues"][0]["edit"], "매니저는 합쇼체, 보조는 반말")
         self.assertTrue(fix["issues"][0]["partner"])
+        kept = next(it for it in conflicts if it is not fix)
+        self.assertFalse(kept["open"])  # 남길 쪽은 짝에서 처리 → 봐야 할 이슈 아님
+        self.assertTrue(fix["open"])
         calls = len(self.asks)
         cleanup.build(HOME, ask=self._ask, release=False)
         self.assertEqual(len(self.asks), calls)  # 원문이 그대로면 다시 묻지 않음

@@ -93,7 +93,7 @@ PAIR_SYSTEM = (
     "- duplicate: 같은 규칙을 두 번 씀 — 하나만 남기면 됨. drop 은 지울 쪽(a|b): 덜 구체적이거나 짧거나 낡은 쪽\n"
     "- conflict: 같은 상황에 서로 다른 행동을 요구. drop 은 고쳐야 할 쪽(a|b), 고친 문장을 edit 에\n"
     "주제만 비슷하거나 대상이 다른 것(예: HK 경로와 KT 경로)은 결과에 넣지 않는다.\n"
-    "reason 은 한 줄(60자 안팎), 명사형 종결 개조식. n 은 쌍 번호"
+    "reason 은 한 줄(60자 안팎), 명사형 종결 개조식. a·b 라벨 대신 내용으로 지칭(예: '표 쪽이 예외까지 포함'). n 은 쌍 번호"
 )
 PAIR_SCHEMA = {
     "type": "object",
@@ -417,7 +417,7 @@ def judge_pairs(pairs, by_key, cache, ask=ask_claude):
 
 
 def _pair_hash(pair, by_key):
-    return _hash(by_key[pair[1]]["hash"], by_key[pair[2]]["hash"])
+    return _hash(PAIR_SYSTEM, by_key[pair[1]]["hash"], by_key[pair[2]]["hash"])
 
 
 # ---- 이슈 조립 ----
@@ -446,7 +446,8 @@ def assemble(items, item_cache, pair_cache, pairs, log_days, now=None):
                                        "edit": None, "partner": drop})
     for it in items:
         it["issues"].sort(key=lambda x: ISSUE_ORDER.index(x["type"]))
-        first = it["issues"][0] if it["issues"] else None
+        acting = [x for x in it["issues"] if x["recommend"] != "keep"]
+        first = (acting or it["issues"] or [None])[0]
         it["recommend"] = first["recommend"] if first else None
         it["reason"] = first["reason"] if first else None
     return items
@@ -522,7 +523,7 @@ def listing(home=None):
     items = []
     for it in report.get("items") or []:
         answer = answers.get(it["key"])
-        it = dict(it, answer=answer, open=bool(it.get("issues")) and not _settled(answer, built, now))
+        it = dict(it, answer=answer, open=_actionable(it) and not _settled(answer, built, now))
         items.append(it)
     items.sort(key=lambda it: (not it["open"], _rank(it), -it["hits10"]))
     return {
@@ -535,8 +536,13 @@ def listing(home=None):
     }
 
 
+def _actionable(item):
+    """권장이 유지뿐인 이슈(중복·충돌 쌍의 남길 쪽)만 있으면 봐야 할 이슈 아님 — 짝 쪽에서 처리"""
+    return any(issue["recommend"] != "keep" for issue in item.get("issues") or [])
+
+
 def _rank(item):
-    issues = item.get("issues") or []
+    issues = [x for x in item.get("issues") or [] if x["recommend"] != "keep"]
     return ISSUE_ORDER.index(issues[0]["type"]) if issues else len(ISSUE_ORDER)
 
 
