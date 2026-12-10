@@ -325,6 +325,12 @@
                     stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
+          <button data-subtab="cleanup" id="mgr-subtab-cleanup" data-i18n="manager.subtabCleanup">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M10.6 2.2 6.8 9.4M4.2 9.4h5.2l.9 4.4H3.3z" fill="none" stroke="currentColor"
+                    stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
         </nav>
 
         <div id="mgr-pane-work" class="mgr-pane">
@@ -450,6 +456,36 @@
             <span class="mgr-count" id="mgr-retro-days-count"></span></h2>
           <p class="ar-hint" data-i18n="retro.daysHint"></p>
           <ul id="mgr-retro-days" class="mgr-list"></ul>
+        </div>
+
+        <!-- 청소 — 매니저 CLAUDE.md·AGENTS.md·매니저 메모리 항목의 발화·추가일, 하루 한 번 취합한 이슈와 권장 (static/js/cleanup.js).
+             필터 칩 · 반영 대기 · 지금 취합, 아래 표(이슈 · 항목 · 발화 · 추가일 · 권장). 줄을 누르면 원문과 답 버튼 -->
+        <div id="mgr-pane-cleanup" class="mgr-pane" hidden>
+          <h2 class="ar-head mgr-head"><span data-i18n="cleanup.title"></span>
+            <span class="mgr-count" id="mgr-cleanup-count"></span>
+            <button type="button" class="icon-btn mgr-refresh" id="mgr-cleanup-refresh"
+                    data-i18n-title="manager.refresh" data-i18n-aria-label="manager.refresh"></button></h2>
+          <p class="ar-hint" id="cleanup-hint"></p>
+          <div class="cleanup-bar">
+            <div class="mgr-cats" id="cleanup-filters"></div>
+            <span class="cleanup-pending" id="cleanup-pending"></span>
+            <button type="button" class="mgr-perm-btn" id="cleanup-apply" hidden></button>
+            <button type="button" class="mgr-perm-btn" id="cleanup-build" data-i18n="cleanup.build"></button>
+          </div>
+          <p class="retro-form-note" id="cleanup-note" hidden></p>
+          <div class="retro-table-box">
+            <table class="retro-table cleanup-table">
+              <thead><tr>
+                <th scope="col" class="cleanup-col-issue" data-i18n="cleanup.colIssue"></th>
+                <th scope="col" data-i18n="cleanup.colItem"></th>
+                <th scope="col" class="cleanup-col-num" data-i18n="cleanup.colHits"></th>
+                <th scope="col" class="cleanup-col-num" data-i18n="cleanup.colAdded"></th>
+                <th scope="col" class="cleanup-col-issue" data-i18n="cleanup.colRecommend"></th>
+              </tr></thead>
+              <tbody id="mgr-cleanup-items"></tbody>
+            </table>
+          </div>
+          <nav class="mgr-pager" id="mgr-cleanup-pager" hidden></nav>
         </div>
       </section>
 

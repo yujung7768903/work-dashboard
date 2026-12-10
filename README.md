@@ -17,8 +17,7 @@ any more.
 > [!NOTE]
 > Workspaces and the board were removed on 2026-11-18. Where a later section
 > still says *workspace*, read *the tree's top todo*.
-
-> [!NOTE]
+>
 > Single user, no authentication, no external services. Everything lives in one
 > SQLite file on your machine.
 
@@ -52,7 +51,8 @@ token and cost trends.
   merge → release the todo, the server and the branch, in that order.
 - **Manager view** — read-only list of what runs without you (crontab, the
   manager's periodic check, SRE checks) with next run and last result, plus the
-  manager's helper sessions and the decisions waiting for you. Set
+  manager's helper sessions and the decisions waiting for you, and a daily
+  cleanup review of the manager's rules and memory. Set
   `WORK_DASHBOARD_MANAGER_HOME` if the manager repo is not at `~/work/manager`.
 - **Usage view** — rate-limit windows and daily token and cost trends, read from
   local Claude Code logs.
@@ -371,6 +371,29 @@ from the board — the note line says why it moved.
 
 ```bash
 python3 dash.py judge-stale --dry-run [--limit N]   # see verdicts without writing anything
+```
+
+### Rules & memory cleanup
+
+The manager tab's **Cleanup** sub-tab lists every item of the manager's
+`CLAUDE.md`, the global `~/.claude/AGENTS.md` and the manager's memory files,
+with how often the manager's memory store recalled it (top 3 · top 10
+candidates) and when it was added or last edited. Once a day `cleanup-build`
+collects them and flags what to look at — **conflict** and **duplicate** (close
+embedding pairs, then a `claude -p` review), **no effect** and **move to brain**
+(a `claude -p` review of each item), **unused** (no recall in 14+ days of
+logging) — with a suggested action and a one-line reason. Reviews are cached by
+text, so only changed items are asked again.
+
+| answer | manager `CLAUDE.md` | `AGENTS.md` | memory file |
+| --- | --- | --- | --- |
+| keep | hidden for 180 days | same | same |
+| edit / delete | queued; a helper edits it in a worktree and merges (`memory-check apply`) | edited at once, backup in `agents-backup/` | edited / deleted at once |
+| move | kept until brain injection is on, then copied to `moved:<key>` and removed | same | same |
+| later | shown again at the next build | same | same |
+
+```cron
+30 9 * * * /usr/bin/python3 /absolute/path/work-dashboard/dash.py cleanup-build >> /absolute/path/work-dashboard/logs/cleanup-build.log 2>&1
 ```
 
 ### Starting a todo

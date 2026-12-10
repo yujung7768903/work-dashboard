@@ -255,6 +255,25 @@ MANAGER_ANSWER_TIMEOUT_SEC = 180
 # 요청 파일이 끊는 시간보다 오래 남아 있으면 기다리던 훅은 이미 없다 — 답해도 받을 쪽이 없다
 MANAGER_GATE_WAIT_SEC = 540
 MANAGER_GATE_HOOK_TIMEOUT_SEC = 600
+# 매니저 탭 '청소'(app/services/cleanup.py) — 취합 결과·답 기록은 대시보드 DB 옆 폴더
+CLEANUP_DIR_ENV = "WORK_DASHBOARD_CLEANUP_DIR"
+CLEANUP_GLOBAL_RULES_ENV = "WORK_DASHBOARD_GLOBAL_RULES"
+CLEANUP_GLOBAL_RULES_DEFAULT = os.path.expanduser("~/.claude/AGENTS.md")
+CLEANUP_MEMORY_DB_ENV = "MEMORY_DB"
+CLEANUP_MEMORY_DB_DEFAULT = os.path.expanduser("~/work/manager/state/memory/memory.db")
+CLEANUP_MIN_CHARS = 15  # 기억 구조 적재 MIN_RULE_CHARS 와 같게, 더 짧은 줄은 기준 아님
+CLEANUP_STALE_LOG_DAYS = 14  # 발화 기록이 이만큼 쌓이기 전엔 '오래 안 씀' 판정 없음
+CLEANUP_STALE_AGE_DAYS = 30  # 최근에 넣거나 고친 문장은 안 쓰였어도 제외
+CLEANUP_RECHECK_DAYS = 180  # 유지 답 항목의 이슈 목록 제외 기간, 월간 정리 RECHECK_DAYS 와 같게
+# 중복·충돌 후보쌍 — 기억 구조 임베딩(bge-m3) 코사인, 12-10 실측 0.8 이상 35쌍에 재진술 섞임·0.78 근처에도 같은 장치 중복
+# 경로 나열(HK/KT) 같은 비중복은 모델 판정이 거름
+CLEANUP_PAIR_MIN_SIM = 0.78
+CLEANUP_PAIR_LIMIT = 40
+CLEANUP_JUDGE_BATCH = 60  # 모델 호출 한 번의 항목 수
+CLEANUP_JUDGE_MODEL = "sonnet"
+CLEANUP_JUDGE_TIMEOUT_SEC = 600
+CLEANUP_MANAGER_TIMEOUT_SEC = 300  # memory-check apply 는 보조를 띄움(spawn 상한 180초)
+
 # 매니저 탭 도구 목록. claude mcp list 는 stdio 서버(디스코드 봇 포함)를 실제로 띄워 보므로 한 시간에 한 번만
 TOOLS_CACHE_SEC = 3600
 TOOLS_MCP_TIMEOUT_SEC = 90

@@ -15,15 +15,17 @@ import { currentStep, stepList } from "./steps.js";
 import { feedbackLoader } from "./helper-feedback.js";
 import { permissionCard } from "./permission-answer.js";
 import { renderRetro } from "./retro.js";
+import { renderCleanup } from "./cleanup.js";
 
 // 하위 탭마다 그 안의 칸 (화면 배치는 static/index.html).
-// 회고는 칸(part) 틀을 쓰지 않는다 — 피드백 입력과 날짜별 펼침이 있어 retro.js 가 따로 그린다
+// 회고·청소는 칸(part) 틀을 쓰지 않음 — 입력·펼침이 있어 retro.js·cleanup.js 가 따로 그림
 const SUBTABS = {
   work: ["helpers", "dones", "candidates", "confirms", "decisions", "permissions", "waits"],
   setup: ["automations", "tools"],
   retro: [],
+  cleanup: [],
 };
-const RETRO = "retro";
+const OWN_RENDER = { retro: renderRetro, cleanup: renderCleanup };
 const PARTS = Object.values(SUBTABS).flat();
 // 보드 하위 탭처럼 고른 것은 이 화면에 있는 동안만 기억한다 (main.js)
 let activeSubtab = "work";
@@ -82,7 +84,7 @@ export async function renderManager() {
 }
 
 function renderSubtab(name) {
-  return name === RETRO ? renderRetro() : renderParts(SUBTABS[name]);
+  return OWN_RENDER[name] ? OWN_RENDER[name]() : renderParts(SUBTABS[name]);
 }
 
 // 첫 진입에만 칸마다 '불러오는 중'. 보조 세션 칸은 수 초 걸려 빈 칸이 '없음'으로 읽힌다.
