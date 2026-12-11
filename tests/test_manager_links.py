@@ -67,6 +67,15 @@ class FirstRequestTest(LinkFixture):
         found = manager_links.first_request("helper", self.home)
         self.assertEqual(found, {"status": "ok", "text": DIRECTIVE})
 
+    def test_spawn_with_user_origin_shows_only_origin(self):
+        origin = "대시보드 고쳐줘\n\n둘째 문단"
+        for tail in ("\n매니저 정리: 정리한 지시", "\n매니저 덧붙임(사용자 말 아님): draft 만", ""):
+            manager_links._request_cache.clear()
+            write_transcript(self.root, "relay", [
+                {"type": "user", "message": {"content": f"사용자 원문(12-11 19:56): {origin}{tail}" + SUFFIX}},
+            ])
+            self.assertEqual(manager_links.first_request("relay", self.home)["text"], origin)
+
     def test_hook_and_reminder_text_is_not_the_request(self):
         write_transcript(self.root, "own", [
             {"type": "user", "isMeta": True, "message": {"content": "Caveat: 메타"}},
