@@ -31,6 +31,25 @@ Claude Code 세션은 훅이 등록하고, 카테고리는 대시보드가, 할�
 
 사용량 화면은 로컬 Claude Code 로그를 읽어 한도 창과 일별 토큰·비용 추이를 그린다.
 
+## 배경·동기화
+
+![현재 첫 화면 — 사용량 한도와 다음 할일·돌고 있는 세션 (할일·세션 내용은 가림)](../screenshots/home-2026-12-ko.png)
+
+배경
+
+- Claude Code 세션을 여러 개 돌리면 어느 세션이 무슨 일을 하는지 놓침 → 할일 트리에 세션·워크트리를 붙여 한 화면에서 봄
+- 할일·결정·진행 상황을 사람(브라우저)과 Claude(CLI)가 같은 sqlite 파일로 공유
+- 매니저([work-manager](https://github.com/yujung7768903/work-manager))가 세션을 할일에 연결하고 결정 대기·확인 대기를 이 화면에 띄움
+
+동기화
+
+- 매일 GitHub 에 push — work-manager 레포의 일일 동기화(`sync/daily_sync.py`)가 이 레포도 함께 처리
+- 원격이 로컬의 조상일 때만 push, 갈라지면 멈추고 알림 (force push 없음)
+- `dash.py merge` 는 병합 직후에도 바로 push
+- 설치(리눅스·WSL cron, 맥 launchd): work-manager 레포에서 `python3 sync/install.py install`
+- 다른 PC(맥 포함): 이 레포를 클론해 `./setup.sh`(훅 등록)·`./start.sh`(서버) 뒤 위 동기화를 설치
+- `dashboard.db` 는 git 에 올라가지 않음 → 할일 데이터는 PC 마다 따로
+
 ## 기능
 
 - **3계층 보드** — 카테고리가 워크스페이스를 묶고, 워크스페이스가 할일을 담는다.
@@ -237,8 +256,8 @@ python3 dash.py statusline <세션> [--cwd PATH]
 테스트한다(최대 3번). 워크트리에서 충돌로 멈추면 파일을 해결하고 `git add` 한 뒤 같은
 명령을 다시 실행하면 이어받는다. 메인 체크아웃은 모든 세션이 같이 쓰므로 병합 중
 상태로 남기지 않는다 — 마지막 병합이 그래도 충돌하면 `git merge --abort` 로 되돌리고
-멈추며, 같은 명령을 다시 실행하면 바뀐 대상 브랜치를 들인다. push 는 하지 않고,
-워크트리도 지우지 않는다 — `ExitWorktree` 몫이다.
+멈추며, 같은 명령을 다시 실행하면 바뀐 대상 브랜치를 들인다. 병합 뒤 대상 브랜치를 `origin` 에
+push 한다(실패해도 병합은 그대로, `logs/push-failures.log` 에 남는다). 워크트리는 지우지 않는다 — `ExitWorktree` 몫이다.
 
 ### 초기 설정·언어
 

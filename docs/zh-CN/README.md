@@ -173,7 +173,7 @@ python3 dash.py statusline <会话> [--cwd PATH]
 ```
 
 `merge` 会在把目标分支拉进工作树之后 **只跑一次** 测试，被测的那棵树就是将被合并的那棵。
-如果因冲突中断，解决文件后 `git add`，再执行同一条命令即可接着走。它不会 push，也不会
+如果因冲突中断，解决文件后 `git add`，再执行同一条命令即可接着走。合并后会把目标分支 push 到 `origin`（失败不影响合并，记录到 `logs/push-failures.log`），也不会
 删除工作树 —— 那是 `ExitWorktree` 的职责。
 
 ### 初始设置与语言

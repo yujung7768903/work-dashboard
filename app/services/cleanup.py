@@ -143,6 +143,15 @@ def _memory_check(home):
     return memory_check
 
 
+def _ensure_brain(home):
+    """세컨브레인(memory 패키지) 경로를 import 에 올림 — 위치는 매니저의 second_brain 이 정함"""
+    if home not in sys.path:
+        sys.path.insert(0, home)
+    import second_brain
+
+    second_brain.ensure()
+
+
 def _now_stamp(now=None):
     return time.strftime(STAMP, time.localtime(now or time.time()))
 
@@ -777,8 +786,7 @@ def release_moves(home, brain_path=None):
 
 def _copy_standard(home, path, key):
     """기준을 moved:<키> 로 복제(조각 연결·임베딩 포함) 뒤 원래 기준 보관 — 원문 삭제 뒤에도 뇌에 남김"""
-    if home not in sys.path:
-        sys.path.insert(0, home)
+    _ensure_brain(home)
     from memory import db as mdb
     from memory import episodes
 

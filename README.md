@@ -63,6 +63,14 @@ token and cost trends.
 - **Light and dark** — system, light or dark from the sun-and-moon icon, kept
   per browser rather than per account.
 
+## GitHub sync
+
+- Pushed to GitHub once a day by the daily sync in [work-manager](https://github.com/yujung7768903/work-manager) (`sync/daily_sync.py`)
+- Fast-forward only: if local and remote have diverged it stops and reports, never force-pushes
+- `dash.py merge` also pushes right after a merge
+- Install the schedule (cron on Linux/WSL, launchd on macOS) from the work-manager checkout: `python3 sync/install.py install`
+- `dashboard.db` is not tracked, so todo data stays on each machine
+
 ## Requirements
 
 | | |
@@ -267,8 +275,9 @@ tests (up to 3 times). If it stops on a conflict in the worktree, resolve the
 files, `git add` them and run the same command again to continue. The main
 checkout is shared by every session and is never left mid-merge: if the final
 merge there still conflicts, `merge` runs `git merge --abort` and stops, and
-running the same command again picks up the new target. It does not push, and
-it does not remove the worktree — `ExitWorktree` does that.
+running the same command again picks up the new target. After landing it pushes the
+target branch to `origin` (a push failure is reported and logged to
+`logs/push-failures.log`, never undoes the merge), and it does not remove the worktree — `ExitWorktree` does that.
 
 ### Setup and language
 
