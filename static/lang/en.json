@@ -742,7 +742,16 @@
   "error.cleanupChanged": "That sentence changed in the meantime — rebuild and choose again",
   "error.cleanupAgentsChanged": "AGENTS.md changed in the meantime — rebuild and choose again",
   "error.cleanupNeedText": "Write the edited sentence",
+  "error.cleanupEditOneByOne": "Each edit needs its own sentence, so edit items one at a time",
+  "error.cleanupPickNone": "Select items to process",
   "error.cleanupVerdict": "The answer must be one of {choices}",
   "cleanup.pendingRound": "{count} applied when the monthly round ends",
+  "cleanup.pick": "Select: {text}",
+  "cleanup.pickAll": "Select all items on this page",
+  "cleanup.picked": "{count} selected",
+  "cleanup.pickClear": "Clear selection",
+  "cleanup.doneMany": "Applied {verdict} to {count} items",
+  "cleanup.failedMany": "{count} failed: {error}",
+  "cleanup.confirmDeleteMany": "Delete the {count} selected items? Memory items are deleted with their files.",
   "notice.cleanupRoundQueued": "Applied to CLAUDE.md when the monthly round ends"
 }

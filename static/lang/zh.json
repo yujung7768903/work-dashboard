@@ -742,7 +742,16 @@
   "error.cleanupChanged": "该句子已被修改 — 请重新汇总后再选择",
   "error.cleanupAgentsChanged": "AGENTS.md 已被修改 — 请重新汇总后再选择",
   "error.cleanupNeedText": "请填写修改后的句子",
+  "error.cleanupEditOneByOne": "改进需要为每项填写不同的句子,请逐项处理",
+  "error.cleanupPickNone": "请选择要处理的项目",
   "error.cleanupVerdict": "答复必须是 {choices} 之一",
   "cleanup.pendingRound": "{count} 条将在本轮结束时应用",
+  "cleanup.pick": "选择: {text}",
+  "cleanup.pickAll": "选择本页全部项目",
+  "cleanup.picked": "已选 {count} 项",
+  "cleanup.pickClear": "取消选择",
+  "cleanup.doneMany": "已对 {count} 项执行{verdict}",
+  "cleanup.failedMany": "{count} 项失败: {error}",
+  "cleanup.confirmDeleteMany": "将删除所选 {count} 项。记忆项会连同文件一起删除。是否继续?",
   "notice.cleanupRoundQueued": "将在本月整理轮次结束时应用到 CLAUDE.md"
 }
