@@ -484,6 +484,7 @@
   "tree.resultOpen": "在新标签页中打开",
   "tree.resultFolder": "在资源管理器中打开该文件所在的文件夹",
   "tree.resultMissing": "文件不存在 — 已被移动或删除",
+  "tree.input": "输入",
   "tree.resultMore": "再显示 {count} 个成果",
   "error.resultNotFile": "不是登记为成果的文件",
   "error.resultNodeId": "需要节点编号",

@@ -22,12 +22,13 @@ const DONE = "done";
 export const RESULT_SHOW = 3;
 export const RESULT = "result";
 export const MORE = "more";
+export const INPUT = "input";
 
 /**
  * trees: /api/todo-trees 의 trees. 반환은 그릴 카드(좌표 포함)·연결선·전체 크기.
  * hideDone 이면 끝난 가지를 뺀다. keep 은 숨김에서 빼 줄 할일 id —
  * 방금 완료로 바꾼 카드가 눌린 자리에서 바로 사라지지 않고 흐려진 채 남게 한다.
- * 할일의 results(세션 결과물)는 그 할일 오른쪽 열에 하위 할일 다음으로 잎 카드가 된다.
+ * 할일의 docs(입력 자료)는 하위 할일 앞에, results(세션 결과물)는 하위 할일 다음에 그 할일 오른쪽 열의 잎 카드가 된다.
  * openResults 는 결과물을 접지 않고 다 펼칠 할일 key
  */
 export function layoutForest(trees, { hideDone = false, keep = new Set(), openResults = new Set() } = {}) {
@@ -91,6 +92,7 @@ function place(item, depth, parent, state, options, cards, edges) {
   cards.push(card);
   state.depth = Math.max(state.depth, depth);
   const kids = [
+    ...inputItems(item.data),
     ...item.data.children.filter((child) => isVisible(child, options)).map((child) => ({ kind: child.kind ?? "todo", data: child })),
     ...resultItems(item.data, options),
   ];
@@ -105,6 +107,14 @@ function place(item, depth, parent, state, options, cards, edges) {
   card.y = (placed[0].y + placed[placed.length - 1].y) / 2;
   placed.forEach((child) => edges.push({ from: card, to: child }));
   return card;
+}
+
+/** 할일의 입력 자료(근거 문서) 카드. 같은 문서가 그 할일의 결과물이면 결과물 쪽에만 둔다 */
+export function inputItems(node) {
+  const outputs = new Set((node.results ?? []).map((result) => result.ref));
+  return (node.docs ?? [])
+    .filter((doc) => !outputs.has(doc.ref))
+    .map((doc) => ({ kind: INPUT, data: { ...doc, key: `${node.key}-in-${doc.ref}`, children: [] } }));
 }
 
 /** 할일 밑에 놓을 결과물 카드. 많으면 앞(서버가 최근 것부터 준다) RESULT_SHOW 장 + '+N 더' 한 장 */

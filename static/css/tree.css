@@ -532,6 +532,7 @@ a.tm-title { text-decoration: none; }
 .tm-result-more .tm-title { color: var(--muted); font-weight: 600; text-align: center; }
 /* 결과물로 가는 선은 상하 관계가 아니라 '이 일이 낸 것' — 가늘고 옅게 */
 .tm-edge-result path, .tm-edge-result circle { stroke-width: 1; opacity: 0.55; }
+.tm-edge-input path { stroke-dasharray: 4 3; } /* 입력 자료 — 결과물 선과 구분 */
 
 /* 목록의 결과물 줄. 할일 줄과 같은 들여쓰기에 배지 + 제목 + 동작 */
 /* 종류 글자 길이(PR·아티팩트)가 달라도 제목이 같은 세로줄에서 시작하게 배지 칸 폭을 고정한다 —

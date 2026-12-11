@@ -5,6 +5,7 @@ import {
   CARD_H,
   CARD_W,
   COL_GAP,
+  INPUT,
   LANE_HEAD,
   LANE_PAD,
   MORE,
@@ -121,6 +122,24 @@ const FINISHED = tree(2, [todo(21, "done")], true);
   const doneOwner = { ...todo(41, "done"), key: "t41", results: [result(9)] };
   const hidden = layoutForest([tree(6, [doneOwner, todo(42, "todo")])], { hideDone: true });
   assert.ok(!hidden.cards.some((card) => card.key === "t41" || card.kind === RESULT));
+}
+
+{
+  // 입력 자료(근거 문서): 하위 할일 앞 잎으로. 같은 문서가 결과물이면 결과물에만 둔다
+  const job = "site:https://toss.im/career/job-detail?job_id=1";
+  const owner = {
+    ...todo(51, "todo", [todo(52, "todo")]),
+    key: "t51",
+    docs: [{ ref: job, kind: "site" }, { ref: "pr:o/r#1", kind: "pr" }],
+    results: [{ key: "r7-t51", ref: "pr:o/r#1", doc_kind: "pr", children: [] }],
+  };
+  const layout = layoutForest([tree(7, [owner])]);
+  const kids = layout.cards.filter((card) => card.parent?.key === "t51").map((card) => [card.kind, card.key]);
+  assert.deepEqual(kids, [
+    [INPUT, `t51-in-${job}`],
+    ["todo", "t52"],
+    [RESULT, "r7-t51"],
+  ]);
 }
 
 console.log("tree layout ok");
