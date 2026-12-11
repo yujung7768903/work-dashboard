@@ -5,7 +5,7 @@ import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { resultLogo, resultView } from "./result-card.js";
 import { openDetail } from "./sessions.js";
-import { CARD_H, CARD_W, LANE_PAD, MORE, RESULT, layoutForest, pathKeys } from "./tree-layout.js";
+import { CARD_H, CARD_W, INPUT, LANE_PAD, MORE, RESULT, layoutForest, pathKeys } from "./tree-layout.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DONE = "done";
@@ -242,9 +242,10 @@ export function createTreeMap(host, options = {}) {
     const { x1, y1, x2, y2, d } = sideCurve(edge.from, edge.to);
     const group = document.createElementNS(SVG_NS, "g");
     group.classList.add("tm-edge");
-    const output = edge.to.kind === RESULT || edge.to.kind === MORE;
+    const output = edge.to.kind === RESULT || edge.to.kind === MORE || edge.to.kind === INPUT;
     // 결과물 선은 상하 관계가 아니라 '이 일이 낸 것' 이라 옅게. 끝난 할일의 결과물은 할일을 따라 흐린다
     if (output) group.classList.add("tm-edge-result");
+    if (edge.to.kind === INPUT) group.classList.add("tm-edge-input");
     if ((output ? edge.from : edge.to).data.status === DONE) group.classList.add("tm-edge-done");
     if (onPath.has(edge.to.key)) group.classList.add("tm-edge-path");
     if (primaryLink(edge.to)?.state === PROPOSED) group.classList.add("tm-edge-proposed");
@@ -410,10 +411,12 @@ export function createTreeMap(host, options = {}) {
           ? contextCard(card.data)
           : card.kind === RESULT
             ? resultCard(card.data)
+            : card.kind === INPUT
+              ? inputCard(card.data)
             : card.kind === MORE
               ? moreCard(card.data)
               : todoCard(card.data);
-    if ((card.kind === RESULT || card.kind === MORE) && card.parent?.data.status === DONE) node.dataset.ownerDone = "";
+    if ((card.kind === RESULT || card.kind === MORE || card.kind === INPUT) && card.parent?.data.status === DONE) node.dataset.ownerDone = "";
     node.style.left = `${card.x}px`;
     node.style.top = `${card.y}px`;
     node.style.width = `${CARD_W}px`;
@@ -433,7 +436,7 @@ export function createTreeMap(host, options = {}) {
     title.title = node.note ? `${node.title}\n\n${node.note}` : node.title;
     const foot = element("div", "tm-foot");
     foot.append(progress(node.progress), addButton(card, foot, { context_id: node.id }));
-    card.append(head, title, metaLine(node, false), foot);
+    card.append(head, title, metaLine(node, false, { docs: false }), foot);
     return card;
   }
 
@@ -457,7 +460,7 @@ export function createTreeMap(host, options = {}) {
     else foot.appendChild(element("span", "tm-spacer"));
     if (todo.status === REVIEW) foot.appendChild(completeButton(todo));
     foot.appendChild(addButton(card, foot, { parent_id: todo.id }));
-    card.append(head, title, metaLine(todo, true));
+    card.append(head, title, metaLine(todo, true, { docs: false }));
     // 단계는 하위 카드가 아니라 이 할일 안의 순서 목록이다 — 카드 높이가 고정이라 한 줄로 줄여 싣는다
     if (todo.steps?.length) {
       card.dataset.steps = "";
@@ -499,6 +502,14 @@ export function createTreeMap(host, options = {}) {
     go.classList.add("tm-result-go");
     foot.append(element("span", "tm-spacer"), go);
     card.append(head, title, meta, foot);
+    return card;
+  }
+
+  // 입력 자료 — 할일에 근거로 이은 문서(채용공고·이슈 등). 결과물 카드와 같은 모양에 '입력' 표시
+  function inputCard(doc) {
+    const card = resultCard({ ...doc, doc_kind: doc.kind, actions: "" });
+    card.classList.add("tm-input");
+    card.querySelector(".tm-head").appendChild(element("span", "tm-result-action", t("tree.input")));
     return card;
   }
 
@@ -700,9 +711,10 @@ export function cornerBadge({ logo = null, text = "", className = "" }) {
 // 카드(맵)와 목록 줄이 같이 쓴다. 근거 문서는 눌러서 여는 링크, 나머지는 글자 칩이고 자세한 것은 제목(툴팁)에.
 // 색 하나로만 구분하지 않는다 — 칩마다 '먼저'·'다른 상위' 같은 글자가 먼저 읽힌다
 //   shownUnder: 목록에서 지금 이 줄이 매달린 상위 key. 그 상위를 뺀 나머지를 '다른 상위' 로 센다
-export function metaLine(node, withLinks = true, { shownUnder = null } = {}) {
+//   docs: 근거 문서 칩. 맵은 입력 카드로 따로 그려 끈다
+export function metaLine(node, withLinks = true, { shownUnder = null, docs = true } = {}) {
   const line = element("div", "tm-meta");
-  docChips(node.docs ?? []).forEach((chip) => line.appendChild(chip));
+  if (docs) docChips(node.docs ?? []).forEach((chip) => line.appendChild(chip));
   if (!withLinks) return line;
   const others = (node.parents ?? []).filter((parent) =>
     shownUnder != null ? parent.key !== shownUnder : !parent.primary

@@ -484,6 +484,7 @@
   "tree.resultOpen": "新しいタブで開きます",
   "tree.resultFolder": "このファイルのフォルダーをエクスプローラーで開きます",
   "tree.resultMissing": "ファイルがありません — 移動または削除されました",
+  "tree.input": "入力",
   "tree.resultMore": "成果物をあと {count} 件表示",
   "error.resultNotFile": "成果物として登録されたファイルではありません",
   "error.resultNodeId": "ノード番号が必要です",

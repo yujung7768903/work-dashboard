@@ -484,6 +484,7 @@
   "tree.resultOpen": "새 탭에서 엽니다",
   "tree.resultFolder": "이 파일이 든 폴더를 탐색기로 엽니다",
   "tree.resultMissing": "파일이 없습니다 — 옮겨졌거나 지워졌습니다",
+  "tree.input": "입력",
   "tree.resultMore": "결과물 {count}개 더 보기",
   "error.resultNotFile": "결과물로 등록된 파일이 아닙니다",
   "error.resultNodeId": "노드 번호가 필요합니다",

@@ -484,6 +484,7 @@
   "tree.resultOpen": "Opens in a new tab",
   "tree.resultFolder": "Opens the folder containing this file",
   "tree.resultMissing": "The file is gone — it was moved or deleted",
+  "tree.input": "Input",
   "tree.resultMore": "Show {count} more results",
   "error.resultNotFile": "Not a file registered as a session result",
   "error.resultNodeId": "A node number is required",
