@@ -243,13 +243,14 @@ export function createTreeMap(host, options = {}) {
     const { x1, y1, x2, y2, d } = sideCurve(edge.from, edge.to);
     const group = document.createElementNS(SVG_NS, "g");
     group.classList.add("tm-edge");
-    const output = edge.to.kind === RESULT || edge.to.kind === MORE || edge.to.kind === INPUT;
+    const fromInput = edge.from.kind === INPUT; // 입력 → 할일(왼쪽에서 들어옴)
+    const output = fromInput || edge.to.kind === RESULT || edge.to.kind === MORE;
     // 결과물 선은 상하 관계가 아니라 '이 일이 낸 것' 이라 옅게. 끝난 할일의 결과물은 할일을 따라 흐린다
     if (output) group.classList.add("tm-edge-result");
-    if (edge.to.kind === INPUT) group.classList.add("tm-edge-input");
-    if ((output ? edge.from : edge.to).data.status === DONE) group.classList.add("tm-edge-done");
+    if (fromInput) group.classList.add("tm-edge-input");
+    if ((fromInput || !output ? edge.to : edge.from).data.status === DONE) group.classList.add("tm-edge-done");
     if (onPath.has(edge.to.key)) group.classList.add("tm-edge-path");
-    if (primaryLink(edge.to)?.state === PROPOSED) group.classList.add("tm-edge-proposed");
+    if (!fromInput && primaryLink(edge.to)?.state === PROPOSED) group.classList.add("tm-edge-proposed");
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", d);
     group.append(path, port(x1, y1), port(x2, y2));
@@ -338,7 +339,7 @@ export function createTreeMap(host, options = {}) {
   function proposalPills(extra) {
     const pills = [];
     layout.edges.forEach((edge) => {
-      const link = primaryLink(edge.to);
+      const link = edge.from.kind === INPUT ? null : primaryLink(edge.to);
       if (link?.state !== PROPOSED) return;
       const at = pillPoint(sideCurve(edge.from, edge.to));
       pills.push(proposalPill({ id: link.edge_id, relation: PARENT, basis: link.basis, evidence: link.evidence }, at));

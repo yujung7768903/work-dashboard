@@ -136,10 +136,22 @@ const FINISHED = tree(2, [todo(21, "done")], true);
   const layout = layoutForest([tree(7, [owner])]);
   const kids = layout.cards.filter((card) => card.parent?.key === "t51").map((card) => [card.kind, card.key]);
   assert.deepEqual(kids, [
-    [INPUT, `t51-in-${job}`],
     ["todo", "t52"],
     [RESULT, "r7-t51"],
+    [INPUT, `t51-in-${job}`],
   ]);
+  const at = (key) => layout.cards.find((card) => card.key === key);
+  assert.equal(at(`t51-in-${job}`).x, at("t51").x - CARD_W - COL_GAP, "입력은 할일 왼쪽 열");
+  assert.ok(at(`t51-in-${job}`).x > at("t7").x, "입력 열은 부모 오른쪽에 낀다");
+  const top = layoutForest([{ ...tree(9, []), children: [{ ...todo(9, "todo"), docs: [{ ref: "site:y", kind: "site" }] }] }]);
+  assert.equal(top.cards.find((c) => c.kind === INPUT).x, 0, "맨 위 할일의 입력이 맨 왼쪽");
+  assert.equal(at("r7-t51").x, at("t52").x, "결과물은 오른쪽 그대로");
+  assert.ok(layout.edges.some((edge) => edge.from.key === `t51-in-${job}` && edge.to.key === "t51"), "선은 입력에서 할일로");
+  // 하위 할일이 입력을 가지면 부모와 그 할일 사이에 입력 열이 낀다
+  const nested = layoutForest([tree(8, [{ ...todo(81, "todo"), key: "t81", docs: [{ ref: "site:x", kind: "site" }] }])]);
+  const n = (key) => nested.cards.find((card) => card.key === key);
+  assert.equal(n("t81-in-site:x").x, n("t8").x + CARD_W + COL_GAP);
+  assert.equal(n("t81").x, n("t8").x + 2 * (CARD_W + COL_GAP));
 }
 
 console.log("tree layout ok");
