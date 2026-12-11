@@ -28,7 +28,7 @@ export const INPUT = "input";
  * trees: /api/todo-trees 의 trees. 반환은 그릴 카드(좌표 포함)·연결선·전체 크기.
  * hideDone 이면 끝난 가지를 뺀다. keep 은 숨김에서 빼 줄 할일 id —
  * 방금 완료로 바꾼 카드가 눌린 자리에서 바로 사라지지 않고 흐려진 채 남게 한다.
- * 할일의 docs(입력 자료)는 하위 할일 앞에, results(세션 결과물)는 하위 할일 다음에 그 할일 오른쪽 열의 잎 카드가 된다.
+ * 할일의 docs(입력 자료)는 그 할일 왼쪽 열의 잎 카드, results(세션 결과물)는 하위 할일 다음에 오른쪽 열의 잎 카드가 된다.
  * openResults 는 결과물을 접지 않고 다 펼칠 할일 key
  */
 export function layoutForest(trees, { hideDone = false, keep = new Set(), openResults = new Set() } = {}) {
@@ -79,6 +79,9 @@ export function cardKey(kind, data) {
 }
 
 function place(item, depth, parent, state, options, cards, edges) {
+  const inputs = inputItems(item.data);
+  // 입력 자료는 그 할일 왼쪽 열 — 입력을 참고해 할일을 하므로 왼쪽에서 오른쪽으로 읽힌다. 열 하나를 더 쓴다
+  if (inputs.length && !parent) depth += 1;
   const card = {
     key: cardKey(item.kind, item.data),
     kind: item.kind,
@@ -91,20 +94,25 @@ function place(item, depth, parent, state, options, cards, edges) {
   };
   cards.push(card);
   state.depth = Math.max(state.depth, depth);
+  const start = state.cursor;
   const kids = [
-    ...inputItems(item.data),
     ...item.data.children.filter((child) => isVisible(child, options)).map((child) => ({ kind: child.kind ?? "todo", data: child })),
     ...resultItems(item.data, options),
   ];
-  if (!kids.length) {
-    card.y = state.cursor;
-    state.cursor += CARD_H + ROW_GAP;
-    return card;
-  }
-  const placed = kids.map((child) =>
-    place({ kind: child.kind, tree: item.tree, data: child.data }, depth + 1, card, state, options, cards, edges)
-  );
-  card.y = (placed[0].y + placed[placed.length - 1].y) / 2;
+  const placed = kids.map((child) => {
+    const gap = child.kind === "todo" && inputItems(child.data).length ? 1 : 0;
+    return place({ kind: child.kind, tree: item.tree, data: child.data }, depth + 1 + gap, card, state, options, cards, edges);
+  });
+  // 입력 카드가 자식 줄보다 많으면 그만큼 줄을 더 쓴다
+  state.cursor = Math.max(state.cursor, start + Math.max(inputs.length, placed.length ? 0 : 1) * (CARD_H + ROW_GAP));
+  const bottom = state.cursor - ROW_GAP;
+  card.y = placed.length ? (placed[0].y + placed[placed.length - 1].y) / 2 : (start + bottom - CARD_H) / 2;
+  const first = Math.max(start, card.y + CARD_H / 2 - (inputs.length * (CARD_H + ROW_GAP) - ROW_GAP) / 2);
+  inputs.forEach((input, i) => {
+    const doc = { key: cardKey(input.kind, input.data), kind: input.kind, tree: item.tree, data: input.data, parent: card, depth: depth - 1, x: (depth - 1) * (CARD_W + COL_GAP), y: first + i * (CARD_H + ROW_GAP) };
+    cards.push(doc);
+    edges.push({ from: doc, to: card });
+  });
   placed.forEach((child) => edges.push({ from: card, to: child }));
   return card;
 }
