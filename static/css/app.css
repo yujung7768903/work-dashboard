@@ -1343,7 +1343,14 @@ html:has(#dir-browse-modal[open]) {
   font-size: var(--fs-title); line-height: var(--lh-tight);
 }
 /* 팝업은 카드보다 담는 글이 많아 내부 여백만 한 칸 넉넉하게 준다 */
-#session-modal-body { padding: var(--sp-20); overflow: auto; }
+/* 제목·탭 줄은 고정, 스크롤은 지금 보이는 칸만 갖는다 */
+#session-modal-body {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+  padding: var(--sp-20); overflow: hidden;
+}
+#session-modal-body > .dlg-head, #session-modal-body > .dlg-tabs { flex: none; }
+#session-modal-body > .dlg-pane { flex: 1 1 auto; min-height: 0; overflow: auto; }
+#session-modal-body > .dlg-tree { flex: 0 1 auto; overflow: visible; }
 
 /* 팝업 탭. 개요 = 할일의 시각·note, 세션 = 분류·최근 대화 */
 .dlg-tabs {
