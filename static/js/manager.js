@@ -10,7 +10,7 @@ import { CHEVRON_SVG, REFRESH_SVG } from "./icons.js";
 import { priorityBadge } from "./priority.js";
 import { decisionLoader } from "./decision-answer.js";
 import { reportBar, reportLoader } from "./task-report.js";
-import { rowKebab } from "./task-menu.js";
+import { rowKebab, todoKebab } from "./task-menu.js";
 import { prereqList, prereqSummary } from "./prereq.js";
 import { currentStep, stepList } from "./steps.js";
 import { feedbackLoader } from "./helper-feedback.js";
@@ -539,13 +539,9 @@ async function afterTaskAction() {
 
 // 후보 할일 = 대시보드 할일 → 보드 할일과 같은 PATCH. 완료는 보드 상태 변경과 같음
 function candidateMenu(item) {
-  const update = async (fields) => {
+  return todoKebab(item, async (fields) => {
     await api.updateTodo(item.id, fields);
     await refreshPart("candidates");
-  };
-  return rowKebab({
-    entries: [{ label: t("mgrMenu.done"), run: () => update({ status: "done" }) }],
-    priority: { value: item.priority, set: (priority) => update({ priority }) },
   });
 }
 

@@ -5,6 +5,7 @@ import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { resultLogo, resultView } from "./result-card.js";
 import { openDetail } from "./sessions.js";
+import { todoKebab } from "./task-menu.js";
 import { CARD_H, CARD_W, INPUT, LANE_PAD, MORE, RESULT, layoutForest, pathKeys } from "./tree-layout.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -451,6 +452,7 @@ export function createTreeMap(host, options = {}) {
       badge.title = t("tree.waitingHint");
       head.appendChild(badge);
     }
+    head.appendChild(todoKebab(todo, (fields) => changeTodo(todo.id, fields)));
     const title = element("button", "tm-title", todo.title);
     title.type = "button";
     title.title = `${todo.title} — ${t("tree.openDetail")}`;
@@ -552,10 +554,14 @@ export function createTreeMap(host, options = {}) {
     return button;
   }
 
-  async function changeStatus(todoId, status) {
-    if (status === DONE) keep.add(todoId);
+  function changeStatus(todoId, status) {
+    return changeTodo(todoId, { status });
+  }
+
+  async function changeTodo(todoId, fields) {
+    if (fields.status === DONE) keep.add(todoId);
     try {
-      await api.updateTodo(todoId, { status });
+      await api.updateTodo(todoId, fields);
     } finally {
       // 실패해도 다시 받는다 — 고른 값이 화면에만 남아 저장된 것처럼 보이면 안 된다
       await refresh();

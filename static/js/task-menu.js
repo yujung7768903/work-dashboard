@@ -61,6 +61,14 @@ export function rowKebab({ entries = [], priority = null, label = t("mgrMenu.lab
   return wrapper;
 }
 
+/** 대시보드 할일 케밥 — 완료(끝난 할일엔 없음)·우선순위. update(fields) 는 할일 PATCH 후 화면 갱신 */
+export function todoKebab(todo, update) {
+  return rowKebab({
+    entries: todo.status === "done" ? [] : [{ label: t("mgrMenu.done"), run: () => update({ status: "done" }) }],
+    priority: { value: todo.priority ?? null, set: (priority) => update({ priority }) },
+  });
+}
+
 // '우선순위 − 2 +' — 누를 때마다 바로 저장, 저장 중엔 케밥 잠금
 function priorityStepper({ value, set }, busy) {
   const line = element("div", "mgr-prio");

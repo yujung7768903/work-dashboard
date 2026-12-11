@@ -25,6 +25,7 @@ import {
 import { isVisible } from "./tree-layout.js";
 import { helperStatusText } from "./manager.js";
 import { priorityBadge } from "./priority.js";
+import { todoKebab } from "./task-menu.js";
 import { doingTodos, holdersByTodo, latestFirst, panelTrees, priorityMax, priorityOf, treeIdOf } from "./tree-todos.js";
 
 const VIEW_KEY = "tree-view";
@@ -57,6 +58,7 @@ const STACKED = "(max-width: 900px)";
 let view = VIEWS.includes(readStore(VIEW_KEY)) ? readStore(VIEW_KEY) : VIEW_LIST;
 let hideDone = readStore(HIDE_KEY) !== "false";
 let trees = [];
+let listTop = null; // 트리별 줄 우선순위 배지의 분모
 let links = [];
 let proposalCount = 0;
 let nodeByKey = new Map();
@@ -263,6 +265,7 @@ function drawList() {
     list.replaceChildren(element("p", "tree-empty", t("tree.empty")));
     return;
   }
+  listTop = priorityMax(trees);
   list.replaceChildren(...shown.map(rowBlock));
 }
 
@@ -295,11 +298,15 @@ function rowBlock(tree) {
   });
 
   const name = element("span", "tree-row-name");
+  const todo = head.kind !== CONTEXT;
+  // 맨 위가 할일이면 펼친 줄·할일별 줄처럼 맨 앞 #번호·우선순위, 끝에 케밥
+  if (todo) name.append(element("span", "tree-kid-id", `#${head.id}`), rankBadge(head, listTop));
   name.append(element("span", "tree-row-title", treeName));
   name.title = treeName;
   const category = element("span", "tree-row-cat", tree.category_name ?? "");
 
-  row.append(toggle, name, category, progressCell(tree.progress), countsCell(tree), waitingCell(tree));
+  const menu = todo ? todoKebab(head, (fields) => updateTodo(head.id, fields)) : element("span");
+  row.append(toggle, name, category, progressCell(tree.progress), countsCell(tree), waitingCell(tree), menu);
   const choose = () => openPanel(id, null);
   row.addEventListener("click", choose);
   row.addEventListener("keydown", (event) => {
@@ -346,6 +353,7 @@ function kidsList(tree, nodes, depth, parentKey, path, results = [], steps = [])
       if (via?.state === PROPOSED) row.classList.add("proposed");
       row.append(kidToggle(here, open, kids.length + outputs.length + steps.length), kidLine(node, parentKey));
       if (via?.state === PROPOSED) row.appendChild(decideBox(via));
+      if (node.kind !== CONTEXT) row.appendChild(todoKebab(node, (fields) => updateTodo(node.id, fields)));
       item.appendChild(row);
       if (open && kids.length + outputs.length + steps.length) {
         item.appendChild(kidsList(tree, kids, depth + 1, node.key, here, outputs, steps));
@@ -414,8 +422,9 @@ function kidLine(node, parentKey) {
   if (node.kind === CONTEXT) line.dataset.kind = CONTEXT;
   if (panel?.focusKey === node.key) line.classList.add("active");
   const label = node.kind === CONTEXT ? t("tree.context") : STATUS_LABEL[node.status] ?? node.status;
+  // 맨 앞 #번호·우선순위 — 할일별 줄과 같은 표기
+  if (node.kind !== CONTEXT) line.append(element("span", "tree-kid-id", `#${node.id}`), rankBadge(node, listTop));
   line.appendChild(element("span", "tree-kid-status", label));
-  if (node.kind !== CONTEXT) line.appendChild(element("span", "tree-kid-id", `#${node.id}`));
   line.append(element("span", "tree-kid-title", node.title), metaLine(node, true, { shownUnder: parentKey }));
   if (node.waiting) line.appendChild(element("span", "tm-waiting", waitingText(node.waiting)));
   if (node.progress.total) {
@@ -505,14 +514,7 @@ function todoRow({ node, home, trees: member }, top) {
 
   const head = element("div", "tree-todo-head");
   head.appendChild(element("span", "tree-kid-id", `#${node.id}`));
-  // 매니저 탭 후보 할일·결정 대기 줄과 같은 배지('2/5'). 값이 없으면 글자 없이 폭만 둬 제목 시작점을 맞춘다
-  const priority = priorityOf(node);
-  const rank = priorityBadge(priority, top);
-  if (priority == null) {
-    rank.textContent = "";
-    rank.removeAttribute("title");
-  }
-  head.appendChild(rank);
+  head.appendChild(rankBadge(node, top));
   head.appendChild(element("span", "tree-todo-title", node.title));
   if (node.waiting) head.appendChild(element("span", "tm-waiting", waitingText(node.waiting)));
   if (node.progress.total) {
@@ -536,9 +538,21 @@ function todoRow({ node, home, trees: member }, top) {
       choose();
     }
   });
+  head.appendChild(todoKebab(node, (fields) => updateTodo(node.id, fields)));
   row.append(head, where);
   item.appendChild(row);
   return item;
+}
+
+// 매니저 탭 후보 할일·결정 대기 줄과 같은 배지('2/5'). 값이 없으면 글자 없이 폭만 둬 제목 시작점을 맞춘다
+function rankBadge(node, top) {
+  const priority = priorityOf(node);
+  const rank = priorityBadge(priority, top);
+  if (priority == null) {
+    rank.textContent = "";
+    rank.removeAttribute("title");
+  }
+  return rank;
 }
 
 // 트리 이름 하나. 카테고리 색 점 + 이름. 누르면 그 트리에서 이 할일을 보인다
@@ -561,6 +575,15 @@ function treeChip(node, home, tree, shownIn) {
   // 줄의 Enter·Space 처리가 이 버튼의 누름을 막지 않게
   chip.addEventListener("keydown", (event) => event.stopPropagation());
   return chip;
+}
+
+// 케밥의 완료·우선순위 — 실패해도 다시 받아 화면 값이 저장된 것처럼 남지 않게
+async function updateTodo(id, fields) {
+  try {
+    await api.updateTodo(id, fields);
+  } finally {
+    await reload();
+  }
 }
 
 function openTodo(node, home, treeId) {
