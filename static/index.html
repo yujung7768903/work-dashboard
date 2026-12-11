@@ -459,7 +459,7 @@
         </div>
 
         <!-- 청소 — 매니저 CLAUDE.md·AGENTS.md·매니저 메모리 항목의 발화·추가일, 하루 한 번 취합한 이슈와 권장 (static/js/cleanup.js).
-             필터 칩 · 반영 대기 · 지금 취합, 아래 표(이슈 · 항목 · 발화 · 추가일 · 권장). 줄을 누르면 원문과 답 버튼 -->
+             필터 칩 · 반영 대기 · 지금 취합, 선택 바, 아래 표(고르기 · 이슈 · 항목 · 발화 · 추가일 · 권장). 줄을 누르면 원문과 답 버튼 -->
         <div id="mgr-pane-cleanup" class="mgr-pane" hidden>
           <h2 class="ar-head mgr-head"><span data-i18n="cleanup.title"></span>
             <span class="mgr-count" id="mgr-cleanup-count"></span>
@@ -473,9 +473,16 @@
             <button type="button" class="mgr-perm-btn" id="cleanup-build" data-i18n="cleanup.build"></button>
           </div>
           <p class="retro-form-note" id="cleanup-note" hidden></p>
+          <div class="cleanup-bulk" id="cleanup-bulk" hidden>
+            <span class="cleanup-bulk-count" id="cleanup-bulk-count"></span>
+            <div class="mgr-perm-actions" id="cleanup-bulk-actions"></div>
+            <button type="button" class="mgr-perm-btn" id="cleanup-pick-clear" data-i18n="cleanup.pickClear"></button>
+          </div>
           <div class="retro-table-box">
             <table class="retro-table cleanup-table">
               <thead><tr>
+                <th scope="col" class="cleanup-col-pick"><input type="checkbox" id="cleanup-pick-all"
+                    data-i18n-title="cleanup.pickAll" data-i18n-aria-label="cleanup.pickAll"></th>
                 <th scope="col" class="cleanup-col-issue" data-i18n="cleanup.colIssue"></th>
                 <th scope="col" data-i18n="cleanup.colItem"></th>
                 <th scope="col" class="cleanup-col-num" data-i18n="cleanup.colHits"></th>

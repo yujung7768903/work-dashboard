@@ -143,6 +143,15 @@ def _memory_check(home):
     return memory_check
 
 
+def _ensure_brain(home):
+    """세컨브레인(memory 패키지) 경로를 import 에 올림 — 위치는 매니저의 second_brain 이 정함"""
+    if home not in sys.path:
+        sys.path.insert(0, home)
+    import second_brain
+
+    second_brain.ensure()
+
+
 def _now_stamp(now=None):
     return time.strftime(STAMP, time.localtime(now or time.time()))
 
@@ -626,17 +635,63 @@ def answer(key, verdict, text=None, home=None):
         raise NotFound("그 문장이 그새 바뀌었습니다 — 다시 취합한 뒤 고르세요")
     with _locked():
         state = _read_json(os.path.join(data_dir(), STATE_FILE), {})
-        if verdict == "move":
-            note = "뇌 주입이 켜지면 기준을 옮기고 원문을 지웁니다"
-            state.setdefault("moves", {})[key] = {"at": _now_stamp(), "source": item["source"], "file": item["file"],
-                                                 "text": item["text"]}
-        else:
-            note = _apply(home, item, verdict, text)
-            (state.get("moves") or {}).pop(key, None)
-        state.setdefault("answers", {})[key] = {"verdict": verdict, "at": _now_stamp(), "text": text or None,
-                                                "note": note}
+        note = _answer_item(home, state, item, verdict, text)
         _write_json(os.path.join(data_dir(), STATE_FILE), state)
     return {"key": key, "verdict": verdict, "note": note}
+
+
+def answer_many(keys, verdict, home=None):
+    """여러 항목에 같은 답 → {verdict, done: [키], failed: [{key, error}], notes: [안내]}
+
+    - 개선은 항목마다 문장이 달라 받지 않음
+    - 항목은 한 번만 모음(274항목 약 0.8초), AGENTS.md 는 아래 줄부터 지움 → 앞 항목 줄 번호 유지
+    - 한 항목 실패 → 나머지 계속, 실패만 반환
+    """
+    if verdict not in VERDICTS:
+        raise Validation(f"답은 {'·'.join(VERDICTS)} 중 하나여야 합니다")
+    if verdict == "edit":
+        raise Validation("개선은 항목마다 문장이 달라 하나씩 고르세요")
+    keys = list(dict.fromkeys(k for k in (keys or []) if isinstance(k, str) and k))
+    if not keys:
+        raise Validation("처리할 항목을 고르세요")
+    home = home or manager_home()
+    by_key = {it["key"]: it for it in collect(home)}
+    order = sorted((k for k in keys if k in by_key),
+                   key=lambda k: (by_key[k]["source"] == GLOBAL, -by_key[k]["line_no"]))
+    done, failed, notes = [], [], []
+    failed.extend({"key": k, "error": "그 문장이 그새 바뀌었습니다 — 다시 취합한 뒤 고르세요"}
+                  for k in keys if k not in by_key)
+    with _locked():
+        path = os.path.join(data_dir(), STATE_FILE)
+        state = _read_json(path, {})
+        try:
+            for key in order:
+                try:
+                    note = _answer_item(home, state, by_key[key], verdict, "")
+                except (Conflict, NotFound, Validation) as error:
+                    failed.append({"key": key, "error": str(error)})
+                    continue
+                done.append(key)
+                if note and note not in notes:
+                    notes.append(note)
+        finally:
+            _write_json(path, state)
+    return {"verdict": verdict, "done": done, "failed": failed, "notes": notes}
+
+
+def _answer_item(home, state, item, verdict, text):
+    """답 하나 반영 + state 기록(저장은 부르는 쪽) → 안내 문구"""
+    key = item["key"]
+    if verdict == "move":
+        note = "뇌 주입이 켜지면 기준을 옮기고 원문을 지웁니다"
+        state.setdefault("moves", {})[key] = {"at": _now_stamp(), "source": item["source"], "file": item["file"],
+                                             "text": item["text"]}
+    else:
+        note = _apply(home, item, verdict, text)
+        (state.get("moves") or {}).pop(key, None)
+    state.setdefault("answers", {})[key] = {"verdict": verdict, "at": _now_stamp(), "text": text or None,
+                                            "note": note}
+    return note
 
 
 def _apply(home, item, verdict, text):
@@ -731,8 +786,7 @@ def release_moves(home, brain_path=None):
 
 def _copy_standard(home, path, key):
     """기준을 moved:<키> 로 복제(조각 연결·임베딩 포함) 뒤 원래 기준 보관 — 원문 삭제 뒤에도 뇌에 남김"""
-    if home not in sys.path:
-        sys.path.insert(0, home)
+    _ensure_brain(home)
     from memory import db as mdb
     from memory import episodes
 

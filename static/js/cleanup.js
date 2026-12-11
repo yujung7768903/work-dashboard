@@ -1,6 +1,7 @@
 // 매니저 탭 '청소' — 매니저 CLAUDE.md·전역 AGENTS.md·매니저 메모리 항목의 발화·추가일과 이슈·권장 (app/services/cleanup.py).
 // 취합은 하루 한 번(크론 dash.py cleanup-build) — 화면은 그 결과를 읽고, 고른 답만 서버에 보낸다.
 // 기본 필터는 봐야 할 이슈(답하지 않은 것). 줄을 누르면 원문·짝 문장·답 버튼이 펼쳐진다
+// 왼쪽 체크로 여러 항목 고름 → 선택 바에서 같은 답 한 번에, 개선은 항목마다 문장이 달라 제외
 import * as api from "./api.js";
 import { fromKorean, t } from "./i18n.js";
 import { CHEVRON_SVG, REFRESH_SVG } from "./icons.js";
@@ -8,6 +9,8 @@ import { CHEVRON_SVG, REFRESH_SVG } from "./icons.js";
 const PAGE_SIZE = 20;
 const BUILD_POLL_MS = 15000;
 const VERDICTS = ["keep", "edit", "delete", "move", "hold"];
+const BULK_VERDICTS = ["keep", "delete", "move", "hold"];
+const COLS = 6;
 // 이슈 종류 → 칩 색. 키를 문자열 그대로 둔다 — 사전 점검(tests/test_language.py)이 코드에서 키를 찾는다
 const ISSUE = {
   conflict: ["permission", () => t("cleanup.issue.conflict")],
@@ -47,6 +50,8 @@ let filter = "open";
 let page = 0;
 let pollTimer = null;
 const opened = new Set();
+// 고른 항목 키, 지금 필터에 보이는 것만 유지 → 안 보이는 항목에 답이 가지 않게
+const picked = new Set();
 
 export async function renderCleanup() {
   bind();
@@ -84,6 +89,25 @@ function bind() {
   document.getElementById("cleanup-apply").addEventListener("click", () =>
     act("cleanup-apply", () => api.applyCleanupRules(), t("cleanup.applyStarted"))
   );
+  document.getElementById("cleanup-pick-all").addEventListener("change", (event) => {
+    pageItems().forEach((item) => (event.target.checked ? picked.add(item.key) : picked.delete(item.key)));
+    draw();
+  });
+  const bulk = document.getElementById("cleanup-bulk-actions");
+  BULK_VERDICTS.forEach((verdict) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mgr-perm-btn";
+    button.dataset.verdict = verdict;
+    button.textContent = VERDICT_LABEL[verdict]();
+    button.title = VERDICT_HINT[verdict]();
+    button.addEventListener("click", () => sendMany(verdict));
+    bulk.append(button);
+  });
+  document.getElementById("cleanup-pick-clear").addEventListener("click", () => {
+    picked.clear();
+    draw();
+  });
 }
 
 // 취합 중이면 끝날 때까지 다시 받는다 — 모델 판정에 수 분
@@ -121,6 +145,8 @@ function draw() {
   drawFilters();
   drawPending();
   const items = filtered();
+  const visible = new Set(items.map((item) => item.key));
+  [...picked].forEach((key) => visible.has(key) || picked.delete(key));
   document.getElementById("mgr-cleanup-count").textContent = String(data.items.filter((it) => it.open).length);
   const total = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   page = Math.min(page, total - 1);
@@ -131,13 +157,31 @@ function draw() {
     body.replaceChildren(wideRow("mgr-empty", t("cleanup.empty")));
   } else {
     const rows = [];
-    items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach((item) => {
+    pageItems().forEach((item) => {
       rows.push(itemRow(item));
       if (opened.has(item.key)) rows.push(detailRow(item));
     });
     body.replaceChildren(...rows);
   }
   drawPager(total);
+  drawPicked();
+}
+
+function pageItems() {
+  return filtered().slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+}
+
+// 머리 체크(이 쪽 전체)·선택 바, 고른 것 없으면 바 숨김
+function drawPicked() {
+  const onPage = pageItems().filter((item) => picked.has(item.key)).length;
+  const all = document.getElementById("cleanup-pick-all");
+  const size = pageItems().length;
+  all.disabled = !size;
+  all.checked = size > 0 && onPage === size;
+  all.indeterminate = onPage > 0 && onPage < size;
+  const bar = document.getElementById("cleanup-bulk");
+  bar.hidden = !picked.size;
+  document.getElementById("cleanup-bulk-count").textContent = t("cleanup.picked", { count: picked.size });
 }
 
 function drawHint() {
@@ -202,14 +246,32 @@ function filtered() {
   return matching(filter);
 }
 
-// 표 다섯 칸 — 이슈 · 항목(요약·위치·매니저 의견) · 발화 · 추가일 · 권장
+// 표 여섯 칸 — 고르기 · 이슈 · 항목(요약·위치·매니저 의견) · 발화 · 추가일 · 권장
 function itemRow(item) {
   const row = document.createElement("tr");
-  row.className = "cleanup-row";
+  row.className = `cleanup-row${picked.has(item.key) ? " picked" : ""}`;
   row.addEventListener("click", () => {
     if (opened.has(item.key)) opened.delete(item.key);
     else opened.add(item.key);
     draw();
+  });
+  const pick = cell("cleanup-col-pick");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = picked.has(item.key);
+  box.setAttribute("aria-label", t("cleanup.pick", { text: item.text }));
+  box.addEventListener("click", (event) => event.stopPropagation());
+  box.addEventListener("change", () => {
+    if (box.checked) picked.add(item.key);
+    else picked.delete(item.key);
+    row.classList.toggle("picked", box.checked);
+    drawPicked();
+  });
+  pick.append(box);
+  // 체크 칸 여백 클릭 → 줄 펼침 대신 고르기
+  pick.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (event.target !== box) box.click();
   });
   const issues = cell("cleanup-col-issue");
   item.issues.forEach((issue) => issues.append(chip(...issueChip(issue.type))));
@@ -237,7 +299,7 @@ function itemRow(item) {
   } else if (item.recommend) {
     recommend.append(chip("", VERDICT_LABEL[item.recommend]()));
   }
-  row.append(issues, main, hits, added, recommend);
+  row.append(pick, issues, main, hits, added, recommend);
   return row;
 }
 
@@ -251,7 +313,7 @@ function detailRow(item) {
   const row = document.createElement("tr");
   row.className = "retro-feedback-detail";
   const td = document.createElement("td");
-  td.colSpan = 5;
+  td.colSpan = COLS;
   const quote = document.createElement("pre");
   quote.className = "cleanup-quote";
   quote.textContent = item.quote;
@@ -315,6 +377,34 @@ async function send(item, verdict, text, actions, status) {
   }
 }
 
+// 고른 항목에 같은 답, 제거는 되돌리기 어려워 확인창, 실패 항목은 고른 채 유지
+async function sendMany(verdict) {
+  const keys = [...picked];
+  if (!keys.length) return;
+  if (verdict === "delete" && !window.confirm(t("cleanup.confirmDeleteMany", { count: keys.length }))) return;
+  const buttons = [...document.querySelectorAll("#cleanup-bulk button")];
+  buttons.forEach((button) => (button.disabled = true));
+  showNote(t("cleanup.sending"));
+  try {
+    const result = await api.answerCleanupMany(keys, verdict);
+    result.done.forEach((key) => {
+      picked.delete(key);
+      opened.delete(key);
+    });
+    const parts = [t("cleanup.doneMany", { verdict: VERDICT_LABEL[verdict](), count: result.done.length })];
+    result.notes.forEach((note) => parts.push(fromKorean(note)));
+    if (result.failed.length) {
+      parts.push(t("cleanup.failedMany", { count: result.failed.length, error: fromKorean(result.failed[0].error) }));
+    }
+    showNote(parts.join(" — "), result.failed.length > 0);
+    await renderCleanup();
+  } catch (error) {
+    showNote(fromKorean(error.message), true);
+  } finally {
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
 function drawPager(total) {
   const pager = document.getElementById("mgr-cleanup-pager");
   pager.hidden = total <= 1;
@@ -366,7 +456,7 @@ function chip(tone, text) {
 function wideRow(className, text) {
   const row = document.createElement("tr");
   const td = document.createElement("td");
-  td.colSpan = 5;
+  td.colSpan = COLS;
   td.className = className;
   td.textContent = text;
   row.append(td);

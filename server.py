@@ -72,7 +72,8 @@ NONE_LITERAL = "none"
 # retro-feedback 은 매니저 하루 회고 대기열에 글을 쌓는다 — 회고가 그 글로 보조 세션을 띄운다
 # cleanup-* 는 에이전트 규칙(CLAUDE.md·AGENTS.md)·메모리를 고치거나 보조를 띄운다
 LOCAL_ONLY_HEADS = ("session-message", "decision-answer", "permission-answer", "task-report", "helper-feedback",
-                    "prereq-action", "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-build", "cleanup-apply")
+                    "prereq-action", "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-answer-many",
+                    "cleanup-build", "cleanup-apply")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -305,6 +306,9 @@ def _route_post(con, head, body):
     if head == "cleanup-answer":
         # 청소 항목의 유지·개선·제거·이동·보류 — 매니저 CLAUDE.md 개선·제거는 모았다가 보조가 반영
         return cleanup.answer(body.get("key"), body.get("verdict"), body.get("text"))
+    if head == "cleanup-answer-many":
+        # 고른 여러 항목에 같은 답(개선 제외), 실패 항목만 따로 반환
+        return cleanup.answer_many(body.get("keys"), body.get("verdict"))
     if head == "cleanup-build":
         # 지금 취합 — 모델 판정에 수 분, 뒤에서 돌고 화면은 manager-cleanup 을 다시 받는다
         return cleanup.start_build()

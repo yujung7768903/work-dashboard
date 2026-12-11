@@ -741,6 +741,8 @@
   "error.cleanupChanged": "その文はその間に変わりました — 再集計してから選んでください",
   "error.cleanupAgentsChanged": "AGENTS.md がその間に変わりました — 再集計してから選んでください",
   "error.cleanupNeedText": "修正後の文を入力してください",
+  "error.cleanupEditOneByOne": "改善は項目ごとに文が異なるため、1件ずつ選んでください",
+  "error.cleanupPickNone": "処理する項目を選んでください",
   "error.cleanupVerdict": "回答は {choices} のいずれかです",
   "cleanup.pendingRound": "回の終了時に反映 {count}件",
   "notice.cleanupRoundQueued": "月次整理の回が終わる時に CLAUDE.md へ反映します",
@@ -755,5 +757,12 @@
   "bar.hint": "完了はすぐ閉じます。フィードバックはこの作業をしたセッションに伝わります。",
   "bar.closed": "完了した項目です。",
   "bar.placeholder": "直すこと・意見 — 送るとこの項目を開き直し、作業したセッションに伝えます",
-  "bar.send": "フィードバックを送る"
+  "bar.send": "フィードバックを送る",
+  "cleanup.pick": "選択: {text}",
+  "cleanup.pickAll": "このページの項目をすべて選択",
+  "cleanup.picked": "{count}件選択",
+  "cleanup.pickClear": "選択解除",
+  "cleanup.doneMany": "{count}件を{verdict}で処理しました",
+  "cleanup.failedMany": "{count}件失敗: {error}",
+  "cleanup.confirmDeleteMany": "選択した{count}件を削除します。メモリはファイルごと削除されます。続けますか?"
 }

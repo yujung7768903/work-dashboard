@@ -106,6 +106,8 @@ export const sendRetroFeedback = (text) => request("POST", "/retro-feedback", { 
 export const getCleanup = () => request("GET", "/manager-cleanup");
 export const answerCleanup = (key, verdict, text) =>
   request("POST", "/cleanup-answer", { key, verdict, text }, { silent: true });
+export const answerCleanupMany = (keys, verdict) =>
+  request("POST", "/cleanup-answer-many", { keys, verdict }, { silent: true });
 export const startCleanupBuild = () => request("POST", "/cleanup-build", {}, { silent: true });
 export const applyCleanupRules = () => request("POST", "/cleanup-apply", {}, { silent: true });
 // 권한 요청. 할일 상세에 붙은 것들 · 허용/거부 보내기. 보내기는 화면이 본 요청(세션·생성 시각·호출 id)을 같이

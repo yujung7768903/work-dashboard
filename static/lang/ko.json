@@ -741,6 +741,8 @@
   "error.cleanupChanged": "그 문장이 그새 바뀌었습니다 — 다시 취합한 뒤 고르세요",
   "error.cleanupAgentsChanged": "AGENTS.md 가 그새 바뀌었습니다 — 다시 취합한 뒤 고르세요",
   "error.cleanupNeedText": "고칠 문장을 적어 주세요",
+  "error.cleanupEditOneByOne": "개선은 항목마다 문장이 달라 하나씩 고르세요",
+  "error.cleanupPickNone": "처리할 항목을 고르세요",
   "error.cleanupVerdict": "답은 {choices} 중 하나여야 합니다",
   "cleanup.pendingRound": "회차 끝 반영 {count}건",
   "notice.cleanupRoundQueued": "월간 정리 회차가 끝날 때 CLAUDE.md 에 반영합니다",
@@ -755,5 +757,12 @@
   "bar.hint": "완료는 바로 닫힙니다. 피드백은 이 일을 한 세션에 전합니다.",
   "bar.closed": "완료된 일입니다.",
   "bar.placeholder": "고칠 것·의견 — 보내면 이 일을 다시 열고 그 일을 한 세션에 전합니다",
-  "bar.send": "피드백 보내기"
+  "bar.send": "피드백 보내기",
+  "cleanup.pick": "고르기: {text}",
+  "cleanup.pickAll": "이 쪽 항목 모두 고르기",
+  "cleanup.picked": "{count}개 고름",
+  "cleanup.pickClear": "선택 해제",
+  "cleanup.doneMany": "{verdict} {count}건 처리했습니다",
+  "cleanup.failedMany": "{count}건 실패: {error}",
+  "cleanup.confirmDeleteMany": "고른 {count}개 항목을 지웁니다. 메모리는 파일째 지워집니다. 계속할까요?"
 }
