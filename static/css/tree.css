@@ -62,12 +62,12 @@
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow-card);
   margin-bottom: var(--sp-8); overflow: hidden;
 }
-/* 열: 펼치기 · 이름 · 카테고리 · 진행률 · 상태별 개수 · 사람 대기.
+/* 열: 펼치기 · 이름 · 카테고리 · 진행률 · 상태별 개수 · 사람 대기 · 케밥.
    행마다 따로 그리드라 이름 말고는 전부 고정 폭이어야 행끼리 칸이 맞는다 */
 .tree-row {
   --cat: #aab0c4;
   position: relative; display: grid; align-items: center; gap: var(--sp-12);
-  grid-template-columns: var(--icon-box) minmax(140px, 1fr) 88px 150px 280px 88px;
+  grid-template-columns: var(--icon-box) minmax(140px, 1fr) 88px 150px 280px 88px var(--icon-box);
   padding: var(--sp-12) var(--sp-16) var(--sp-12) var(--sp-12); cursor: pointer;
 }
 .tree-row::before {
@@ -76,9 +76,10 @@
 .tree-row:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); }
 .tree-row.active { background: var(--softer); }
 .tree-row[data-status="done"] { opacity: 0.55; }
-.tree-row-name { min-width: 0; }
+.tree-row-name { min-width: 0; display: flex; align-items: center; gap: var(--sp-8); }
+.tree-row-name .tree-kid-id { color: var(--fg); font-size: inherit; font-weight: 600; }
 .tree-row-title {
-  display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tree-row-cat {
   color: var(--muted); font-size: var(--fs-sm);
@@ -286,6 +287,10 @@
 .tm-card.tm-focus[data-waiting] {
   box-shadow: 0 0 0 2px var(--st-wait), 0 0 0 5px var(--accent), var(--shadow-pop);
 }
+/* 케밥 메뉴가 열린 카드 — 메뉴가 카드 밖으로 펼쳐지고 옆 카드 위에 뜨게 */
+.tm-card:has(.ws-menu-items:not([hidden])) { overflow: visible; z-index: 3; }
+.tm-head > .mgr-kebab { margin-left: auto; }
+.tm-waiting + .mgr-kebab { margin-left: 0; }
 .tm-card.tm-on-path:not(.tm-focus) { box-shadow: 0 0 0 1px var(--accent), var(--shadow-card); }
 
 .tm-cat {
@@ -362,11 +367,11 @@ button.tm-title { cursor: pointer; }
 
 /* 목록 칸이 좁아지면(패널을 넓혔을 때) 카테고리·상태별 개수를 빼고 이름·진행률·사람 대기만 */
 @container (max-width: 760px) {
-  .tree-row { grid-template-columns: var(--icon-box) minmax(0, 1fr) 120px 88px; }
+  .tree-row { grid-template-columns: var(--icon-box) minmax(0, 1fr) 120px 88px var(--icon-box); }
   .tree-row-cat, .tree-row-counts { display: none; }
 }
 @container (max-width: 440px) {
-  .tree-row { grid-template-columns: var(--icon-box) minmax(0, 1fr) 88px; }
+  .tree-row { grid-template-columns: var(--icon-box) minmax(0, 1fr) 88px var(--icon-box); }
   .tree-row-flag { display: none; }
 }
 
@@ -441,6 +446,8 @@ button.tm-title { cursor: pointer; }
 }
 .tree-kid-row .tree-kid { flex: 1; min-width: 0; padding-left: var(--sp-8); }
 .tree-kid-toggle { flex: none; }
+/* 케밥 메뉴가 열린 목록 — 둥근 모서리용 잘라내기를 풀어 마지막 줄 메뉴가 잘리지 않게 */
+.tree-block:has(.ws-menu-items:not([hidden])), .tree-todo-list:has(.ws-menu-items:not([hidden])) { overflow: visible; }
 .tree-kid .tm-meta { flex: 0 1 auto; max-width: 45%; }
 .tree-kid[data-kind="context"] .tree-kid-title { font-weight: 700; }
 /* 이 자리의 상위 연결이 제안이면 줄을 점선으로 두른다 — 맵의 점선과 같은 뜻 */
