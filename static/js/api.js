@@ -81,6 +81,9 @@ export const getManagerTask = (id) => request("GET", `/manager-task/${id}`);
 // 선행 대기 사전 조건 항목 케밥 — remove(그 선행 하나 빼기)·finish(사전 조건 할일 사용자 완료). → {task: 선행을 가진 할일}
 export const prereqAction = (taskId, prereqId, action) =>
   request("POST", "/prereq-action", { task_id: taskId, prereq_id: prereqId, action });
+// 매니저 탭 케밥·하단 바 — done(완료)·remove(삭제 = 무효)·priority. 매니저 안 깨우고 DB 만 변경. → {task: 처리 뒤 줄}
+export const managerTaskAction = (id, action, extra = {}) =>
+  request("POST", "/manager-task-action", { id, action, ...extra });
 export const getTodoDecisions = (todoId) => request("GET", `/decisions?todo_id=${todoId}`);
 export const getDecision = (id) => request("GET", `/decisions/${id}`);
 export const answerDecision = (id, choice, feedback) =>

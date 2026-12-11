@@ -46,6 +46,7 @@ from app.services import (
     retro_panel,
     permission_answer,
     planning,
+    manager_task_action,
     prereq_action,
     precondition,
     release,
@@ -71,8 +72,8 @@ NONE_LITERAL = "none"
 # retro-feedback 은 매니저 하루 회고 대기열에 글을 쌓는다 — 회고가 그 글로 보조 세션을 띄운다
 # cleanup-* 는 에이전트 규칙(CLAUDE.md·AGENTS.md)·메모리를 고치거나 보조를 띄운다
 LOCAL_ONLY_HEADS = ("session-message", "decision-answer", "permission-answer", "task-report", "helper-feedback",
-                    "prereq-action", "retro-feedback", "cleanup-answer", "cleanup-answer-many", "cleanup-build",
-                    "cleanup-apply")
+                    "prereq-action", "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-answer-many",
+                    "cleanup-build", "cleanup-apply")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -287,6 +288,11 @@ def _route_post(con, head, body):
         if not body.get("id"):
             raise Validation("id 가 필요함")
         return task_report.start(int(body["id"]), bool(body.get("done")), body.get("feedback"))
+    if head == "manager-task-action":
+        # 매니저 탭 케밥·하단 바의 완료·삭제·우선순위 — 매니저 안 깨우고 DB 만 변경
+        if not body.get("id"):
+            raise Validation("id 가 필요함")
+        return manager_task_action.apply(int(body["id"]), body.get("action"), body, con=con)
     if head == "prereq-action":
         # 선행 대기 사전 조건 항목의 케밥 — remove 는 그 선행 하나만 빼고, finish 는 사전 조건 할일을 사용자 완료로 닫는다.
         # 처리 뒤 선행을 가진 할일을 매니저 탭 줄 모양으로 돌려준다

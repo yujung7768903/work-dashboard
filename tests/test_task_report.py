@@ -62,17 +62,21 @@ class StartTest(Fixture):
         self.wait_job(21)
         self.assertEqual(self.calls()[-1], ["task-ui", "21", f"--feedback={feedback.strip()}"])
         self.assertFalse(os.path.exists("/tmp/pwned-report"))
-        task_report.start(22, True, "  ", home=self.home)
-        self.wait_job(22)
-        self.assertEqual(self.calls()[-1], ["task-ui", "22", "--done"])
+        # 확인은 task-ui 없이 DB 만 → 매니저 안 깨움, 뒤에서 도는 job 없음
+        closed = task_report.start(22, True, "  ", home=self.home)
+        self.assertIsNone(closed["job"])
+        self.assertEqual(self.calls()[-2], ["task", "confirm", "22", "사용자: 작업 대시보드에서 완료 처리를 눌렀다"])
+        task_report.start(21, True, "다 했어", home=self.home)
+        self.assertIn(["task", "done", "21", "--by-user=다 했어"], self.calls())
+        self.assertNotIn("--done", [arg for call in self.calls() for arg in call])
 
     def test_parked_exit_is_not_an_error(self):
         self.tasks([action(23)])
         self.answer({"id": 23, "exit": 5, "answer_state": "parked"})
-        task_report.start(23, True, None, home=self.home)
+        task_report.start(23, False, "진행 중", home=self.home)
         self.assertEqual((self.wait_job(23)["exit"], self.wait_job(23)["error"]), (5, None))
         self.answer({"id": 23, "exit": 2, "error": "할일 23 은 이미 닫혔다(done)"})
-        task_report.start(23, True, None, home=self.home)
+        task_report.start(23, False, "진행 중", home=self.home)
         self.assertEqual(self.wait_job(23)["error"], "할일 23 은 이미 닫혔다(done)")
         self.assertEqual(task_report.show(23, home=self.home)["job"]["exit"], 2)
 
@@ -95,7 +99,7 @@ class StartTest(Fixture):
                 time.sleep(0.3)
                 return "{}", ""
 
-        task_report.start(41, True, None, home=self.home, popen=lambda *args, **kwargs: Slow())
+        task_report.start(41, False, "먼저", home=self.home, popen=lambda *args, **kwargs: Slow())
         with self.assertRaises(Conflict):
             task_report.start(41, False, "또", home=self.home)
         self.wait_job(41)
@@ -114,10 +118,10 @@ class RouteTest(Fixture):
         self.assertEqual(server.route(self.con, "GET", "/api/task-reports/51", {}, None)["id"], 51)
         with self.assertRaises(Validation):
             server.route(self.con, "GET", "/api/task-reports", {}, None)
-        started = server.route(self.con, "POST", "/api/task-report", {}, {"id": 51, "done": True})
+        started = server.route(self.con, "POST", "/api/task-report", {}, {"id": 51, "feedback": "절반"})
         self.assertTrue(started["job"]["running"])
         self.wait_job(51)
-        self.assertEqual(self.calls()[-1], ["task-ui", "51", "--done"])
+        self.assertEqual(self.calls()[-1], ["task-ui", "51", "--feedback=절반"])
         with self.assertRaises(Validation):
             server.route(self.con, "POST", "/api/task-report", {}, {"done": True})
 

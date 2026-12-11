@@ -9,7 +9,8 @@ import { linkify } from "./linkify.js";
 import { CHEVRON_SVG, REFRESH_SVG } from "./icons.js";
 import { priorityBadge } from "./priority.js";
 import { decisionLoader } from "./decision-answer.js";
-import { reportLoader } from "./task-report.js";
+import { reportBar, reportLoader } from "./task-report.js";
+import { rowKebab } from "./task-menu.js";
 import { prereqList, prereqSummary } from "./prereq.js";
 import { currentStep, stepList } from "./steps.js";
 import { feedbackLoader } from "./helper-feedback.js";
@@ -276,7 +277,7 @@ const ROW_BUILDERS = {
 
 // ── 줄 하나: 왼쪽 위 이름·아래 설명, 오른쪽 위 주 값·아래 보조 값 ─────────────────
 
-function row({ title, sub, aside, asideSub, hint, tone }) {
+function row({ title, sub, aside, asideSub, hint, tone, menu }) {
   const item = el("li", `mgr-row${tone ? ` ${tone}` : ""}`);
   if (hint) item.title = hint;
   const main = el("div", "mgr-main");
@@ -288,6 +289,7 @@ function row({ title, sub, aside, asideSub, hint, tone }) {
   const side = el("div", "mgr-side");
   side.append(aside, asideSub ?? el("span", "mgr-sub", ""));
   item.append(main, side);
+  if (menu) item.append(menu);
   return item;
 }
 
@@ -338,6 +340,7 @@ function helperRow(item) {
     asideSub: el("span", "mgr-sub", [percent, moved].filter(Boolean).join(" · ")),
     hint: item.name,
     tone: "mgr-click",
+    menu: helperMenu(item),
   });
   return clickable(line, () => openWork(helperWork(item)));
 }
@@ -417,6 +420,7 @@ function candidateRow(item) {
     sub,
     aside: el("span", `mgr-chip${item.status === "doing" ? " working" : ""}`, item.status === "doing" ? t("manager.candidateDoing") : t("manager.candidateTodo")),
     tone: "mgr-click",
+    menu: candidateMenu(item),
   });
   return clickable(line, () => openDetail({ todo: { id: item.id } }));
 }
@@ -484,8 +488,82 @@ function decisionRow(item) {
     aside: chip,
     asideSub: el("span", "mgr-sub", extra.join(" · ")),
     tone: `mgr-click${item.held ? " off" : ""}`,
+    menu: taskMenu(item),
   });
   return clickable(line, () => openDecision(item));
+}
+
+// ── 줄 케밥 — 목록(상태)마다 맞는 항목 + 우선순위 ─────────────────────────────
+// 완료·삭제·우선순위는 매니저 안 깨우고 DB 만 변경(app/services/manager_task_action.py)
+// 피드백은 원 세션에 닿아야 함 → 상세 팝업을 열어 입력칸에서 보냄
+// 상태 → 항목. 확인 대기는 사용자 지시대로 완료·피드백만, 결정·직접 할 일은 삭제까지,
+// 권한 대기·선행 대기는 쓸 글이 없어(권한 허용·선행 완료가 답) 완료·삭제만
+const TASK_MENUS = {
+  confirm: ["done", "feedback"],
+  decision: ["done", "feedback", "remove"],
+  action: ["done", "feedback", "remove"],
+  permission: ["done", "remove"],
+  prereq: ["done", "remove"],
+};
+// 할일이 다른 칸으로 옮겨 갈 수 있음(확인 대기 → 닫힘, 고칠 것 → 결정 대기) → 매니저 할일 칸 전부 다시 받음
+const TASK_PARTS = ["confirms", "decisions", "permissions", "waits"];
+
+function taskMenu(item) {
+  const name = `#${item.id} ${item.title}`;
+  const entries = {
+    done: { label: t("mgrMenu.done"), run: () => taskAction(item, "done") },
+    feedback: { label: t("mgrMenu.feedback"), instant: true, run: () => openDecision(item, { feedback: true }) },
+    remove: {
+      label: t("mgrMenu.remove"),
+      danger: true,
+      confirm: t("mgrMenu.confirmRemove", { task: name }),
+      run: () => taskAction(item, "remove"),
+    },
+  };
+  const keys = TASK_MENUS[item.state];
+  if (!keys) return null;
+  return rowKebab({
+    entries: keys.map((key) => entries[key]),
+    priority: { value: item.priority, set: (priority) => taskAction(item, "priority", { priority }) },
+  });
+}
+
+async function taskAction(item, action, extra) {
+  await api.managerTaskAction(item.id, action, extra);
+  await afterTaskAction();
+}
+
+async function afterTaskAction() {
+  await Promise.all(TASK_PARTS.map(refreshPart));
+}
+
+// 후보 할일 = 대시보드 할일 → 보드 할일과 같은 PATCH. 완료는 보드 상태 변경과 같음
+function candidateMenu(item) {
+  const update = async (fields) => {
+    await api.updateTodo(item.id, fields);
+    await refreshPart("candidates");
+  };
+  return rowKebab({
+    entries: [{ label: t("mgrMenu.done"), run: () => update({ status: "done" }) }],
+    priority: { value: item.priority, set: (priority) => update({ priority }) },
+  });
+}
+
+// 보조 세션 — 피드백(상세 팝업의 피드백 칸), 붙잡은 카드가 있으면 그 할일 우선순위
+function helperMenu(item) {
+  const priority = item.card
+    ? {
+        value: item.card.priority ?? null,
+        set: async (next) => {
+          await api.updateTodo(item.card.todo_id, { priority: next });
+          await refreshPart("helpers");
+        },
+      }
+    : null;
+  return rowKebab({
+    entries: [{ label: t("mgrMenu.feedback"), instant: true, run: () => openWork(helperWork(item), { focus: true }) }],
+    priority,
+  });
 }
 
 // ── 권한 대기 — 매니저 권한대기 목록(app/services/manager_panel.py permissions) ──────────────
@@ -739,20 +817,24 @@ function replyPart(popup) {
 
 // 열린 결정은 '결정할 것' 바로 아래에서 답한다 — 선택지·답 상태는 줄에 없어 팝업을 열 때 한 건을 받는다
 // (app/services/decision_answer.py). 할일에 붙은 결정도 여기서 답할 수 있다 — 같은 상자가 할일 상세에도 있다.
-// 확인 대기는 '끝낸 내용' 바로 아래에서 확인하거나 고칠 것을 보낸다(app/services/task_report.py) — 무엇을 끝냈는지
-// 읽고 바로 누르게
+// 확인 대기는 팝업 하단 고정 바에서 완료·피드백(task-report.js reportBar) — 본문을 어디까지 읽든 바로 누르게
 const ANSWER_AT = 2;
-const CONFIRM_AT = 1;
 
 // 선행 대기·닫힌 할일은 답하는 칸이 없다 — 선행 대기는 사전 조건 할일을 먼저 끝낸다.
 // 진행 단계에 멈춘 단계가 있으면 결정·직접 할 일의 답하는 상자는 그 단계 줄 바로 아래에 들어간다
-function openDecision(item) {
+function openDecision(item, { feedback = false } = {}) {
   const alive = () => document.getElementById("session-modal").open;
+  // 확인 대기 — 응답 칸 대신 하단 고정 바(완료·피드백). 완료는 매니저 안 깨우고 DB 만
+  if (item.state === "confirm") {
+    const footer = reportBar(item.id, { alive, feedback, onChange: (what) => afterBar(item, what) });
+    openWork(decisionWork(item, decisionSections(item)), { footer });
+    return;
+  }
   // 권한 대기는 종류대로 받는다 — 예전 ask 가 결정으로 남긴 막힘은 답 칸, 직접 할 일로 남긴 막힘은 완료 칸
   const answerAs = item.state === "permission" ? item.kind : item.state;
   if ((answerAs === "decision" || answerAs === "action") && currentStep(item.steps)) {
     const box = answerAs === "decision" ? decisionLoader(item.id, { alive }) : reportLoader(item.id, { alive });
-    openWork(decisionWork(item, decisionSections(item, box)));
+    openWork(decisionWork(item, decisionSections(item, box)), { focus: feedback });
     return;
   }
   const sections = decisionSections(item);
@@ -761,10 +843,14 @@ function openDecision(item) {
     sections.splice(ANSWER_AT + shift, 0, { title: t("decision.answerTitle"), node: decisionLoader(item.id, { alive }) });
   } else if (answerAs === "action") {
     sections.splice(ANSWER_AT + shift, 0, { title: t("report.actionTitle"), node: reportLoader(item.id, { alive }) });
-  } else if (item.state === "confirm") {
-    sections.splice(CONFIRM_AT + shift, 0, { title: t("report.confirmTitle"), node: reportLoader(item.id, { alive }) });
   }
-  openWork(decisionWork(item, sections));
+  openWork(decisionWork(item, sections), { focus: feedback });
+}
+
+// 하단 바 완료 → 팝업 닫고 목록 갱신, 피드백 → 다시 열린 할일이 결정 대기로 옮겨 가 목록만 갱신
+function afterBar(item, what) {
+  if (what === "done") document.getElementById("session-modal").close?.();
+  afterTaskAction();
 }
 
 function decisionWork(item, sections) {
@@ -845,13 +931,29 @@ export async function openManagerTask(id) {
 // ── 팝업: 할일 상세의 상세 탭 ───────────────────────────────────────────────
 // 줄을 누르면 할일 상세 팝업(sessions.openDetail) 하나로 연다 — 상세 탭 = 그 일 자체(사용자 요청 + 기록된 글),
 // 개요·세션·워크트리·트리 탭 = 그 일의 할일(todoId). 할일 없는 일은 트리 탭에 줄 표기(solo) 카드 한 장
-function openWork(work) {
+function openWork(work, { footer = null, focus = false } = {}) {
   const sections = [requestSection(work), ...work.sections];
   openDetail({
     todo: work.todoId != null ? { id: work.todoId } : null,
     detail: { title: work.title, nodes: sections.map(sectionBox) },
     solo: work.solo,
+    footer,
   });
+  if (focus) focusAnswer();
+}
+
+// 케밥 '피드백'으로 연 팝업 — 답 상자는 열고 나서 받아 그려짐 → 생길 때까지 잠깐 기다려 입력칸에 포커스
+const FOCUS_TRIES = 30;
+const FOCUS_WAIT_MS = 100;
+
+function focusAnswer(tries = FOCUS_TRIES) {
+  const input = document.querySelector?.("#session-modal-body .dlg-pane:not([hidden]) textarea");
+  if (input) {
+    input.scrollIntoView?.({ block: "center" });
+    input.focus?.();
+    return;
+  }
+  if (tries > 0) setTimeout(() => focusAnswer(tries - 1), FOCUS_WAIT_MS);
 }
 
 function sectionBox(section) {
