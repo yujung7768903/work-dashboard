@@ -10,6 +10,7 @@
 2) 문맥 공생: 같은 문서(Confluence·PR·Jira·아티팩트)·같은 레포·띄운 쪽(출처 세션)의 할일
    — 11-26 실측: 확정 연결 187쌍 중 같은 레포 92%(무작위 쌍 9%), 같은 문서 60%
 3) 관계 구조: 후보가 속한 트리의 맨 위. 같은 트리 안의 어느 할일에 붙일지까지 고른다
+끝난 지 오래된 할일은 상위 후보가 아니라 '비슷한 옛 일'(관련 연결) 후보로만, 글자가 겹치는 순으로 몇 건 보여준다
 
 as_of 를 주면 그 시각 이전에 있던 할일·연결·결과물만 본다 — 정답셋을 그 할일이 생기던 순간 기준으로
 다시 풀어 보는 재현(linker_eval)이 미래 정보를 엿보지 않게. DB 는 읽기만 한다
@@ -46,6 +47,7 @@ KIND_BASIS = {
     "part": BASIS_PURPOSE,
 }
 DONE_LOOKBACK_DAYS = 14  # 끝난 지 이만큼 안 된 할일은 후보에 남긴다(배포 뒤 확인·버그 수정이 붙는다)
+PAST_LIMIT = 8  # 그보다 오래 끝난 할일 중 '비슷한 옛 일' 후보로 보여줄 수
 RECENT_STEPS = 3
 BODY_CHARS = 1500
 TIMEOUT_SEC = 240
@@ -89,11 +91,12 @@ def facts(con, item, as_of=None, exclude=()):
         f"{evidence_refs.ARTIFACT}:{key}" for key in evidence_refs.ARTIFACT_URL.findall(text)}
     item_repo = repo_of(item.get("cwd"))
     origin_task = _task_of(todos, item.get("origin_todo_id"))
-    candidates = []
+    candidates, past = [], []
     for todo_id, row in todos.items():
         if row["role"] is not None or todo_id in exclude or _under(parents, todo_id, exclude):
             continue
         if row["status"] == "done" and row["completed_at"] and row["completed_at"] < cutoff:
+            past.append(row)
             continue
         family = [todo_id] + [s["id"] for s in steps.get(todo_id, [])]
         shared = sorted(item_refs & set().union(*(docs[x] for x in family)))
@@ -116,10 +119,15 @@ def facts(con, item, as_of=None, exclude=()):
             "signals": signals,
         })
     tops = {c["top"] for c in candidates if c["top"]}
+    # ponytail: 글자 2-gram 겹침으로 추림 — 놓치는 옛 일이 많으면 임베딩(bge-m3) 검색으로 바꾼다
+    grams = _bigrams(text)
+    scored = sorted(((len(grams & _bigrams(r["title"])), r) for r in past), key=lambda x: (-x[0], -x[1]["id"]))
     return {
         "item": {"title": item.get("title", ""), "body": clean_body(item.get("body")), "repo": item_repo,
                  "refs": sorted(item_refs)},
         "candidates": candidates,
+        "past": [{"id": r["id"], "title": r["title"], "done": (r["completed_at"] or "")[:10]}
+                 for score, r in scored[:PAST_LIMIT] if score >= 2],
         "top_titles": {t: todos[t]["title"] for t in tops if t in todos},
     }
 
@@ -143,9 +151,11 @@ def prompt(data):
                 extra += " | 신호: " + "; ".join(cand["signals"])
             lines.append(f"  #{cand['id']} ({cand['status']}, 최근 {cand['last'][5:]}) {cand['title'][:70]}{extra}")
     item = data["item"]
+    past = [f"  #{p['id']} (끝남 {p['done']}) {p['title'][:70]}" for p in data.get("past", [])]
     return PROMPT.format(
         title=item["title"], body=item["body"] or "(없음)", repo=item["repo"] or "(모름)",
         refs=", ".join(item["refs"]) or "(없음)", candidates="\n".join(lines) or "(후보 없음)",
+        past="\n".join(past) or "(없음)",
     )
 
 
@@ -177,10 +187,7 @@ def parse(text):
     if action not in ACTIONS:
         return _unknown(f"모르는 action: {action}")
     kind = str(data.get("kind") or "none").strip().lower()
-    try:
-        confidence = max(0.0, min(1.0, float(data.get("confidence", 0))))
-    except (TypeError, ValueError):
-        confidence = 0.0
+    confidence = _unit(data.get("confidence"))
     return {
         "action": action,
         "target": _int(data.get("target")),
@@ -188,6 +195,8 @@ def parse(text):
         "alternatives": [x for x in (_int(a) for a in data.get("alternatives") or []) if x][:2],
         "confidence": confidence,
         "reason": str(data.get("reason", "")).strip(),
+        "similar": [x for x in (_int(a) for a in data.get("similar") or []) if x][:3],
+        "similar_confidence": _unit(data.get("similar_confidence")),
     }
 
 
@@ -203,7 +212,20 @@ def parent_basis(verdict):
 
 
 def _unknown(reason):
-    return {"action": None, "target": None, "kind": "none", "alternatives": [], "confidence": 0.0, "reason": reason}
+    return {"action": None, "target": None, "kind": "none", "alternatives": [], "confidence": 0.0, "reason": reason,
+            "similar": [], "similar_confidence": 0.0}
+
+
+def _unit(value):
+    try:
+        return max(0.0, min(1.0, float(value or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _bigrams(text):
+    text = re.sub(r"\s+", "", text or "").lower()
+    return {text[i:i + 2] for i in range(len(text) - 1)}
 
 
 def _int(value):
@@ -298,6 +320,9 @@ PROMPT = """너는 한 사람의 할일 트리를 관리한다. 새 요청이 �
 ## 기존 할일 (트리별, 최근 활동 순)
 {candidates}
 
+## 끝난 옛 일 (상위 후보 아님 — 비슷한 일을 했던 기록)
+{past}
+
 ## 판정 기준
 action 은 셋 중 하나다.
 - same: 기존 할일을 그대로 이어서 하는 것(중단된 일 재개·'이어서'·같은 일을 다시 맡김·같은 확인을 다시 함).
@@ -319,7 +344,10 @@ enhance(그 결과물 고도화·기능 추가) · verify(그 할일 결과의 �
 관련 할일이 없으면 억지로 붙이지 말고 task + target null.
 confidence 는 0~1. 맞을 확률을 정직하게 적는다.
 alternatives 는 target 다음으로 그럴듯한 할일 id 최대 2개.
+similar 는 '끝난 옛 일' 중 이번 요청과 같은 종류의 일을 했던 것(결과물·방법을 참고할 만한 것) id 최대 3개. 없으면 [].
+제목 낱말이 겹치는 것만으로는 아니다. similar_confidence 는 그 묶음이 맞을 확률 0~1.
 
 JSON 하나만 출력한다:
-{{"action": "same|step|task", "target": 123, "kind": "...", "alternatives": [456], "confidence": 0.0, "reason": "한 줄"}}
+{{"action": "same|step|task", "target": 123, "kind": "...", "alternatives": [456], "confidence": 0.0, "reason": "한 줄",
+ "similar": [789], "similar_confidence": 0.0}}
 """

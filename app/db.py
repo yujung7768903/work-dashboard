@@ -121,6 +121,12 @@ CREATE TABLE IF NOT EXISTS stale_judgments(
     reason TEXT,
     applied INTEGER NOT NULL DEFAULT 0
 );
+-- 할일 연관성 판정 기록. 같은 할일을 두 번 묻지 않고, 틀린 연결을 되짚을 사유를 남긴다
+CREATE TABLE IF NOT EXISTS link_judgments(
+    todo_id INTEGER PRIMARY KEY REFERENCES todos(id),
+    judged_at TEXT NOT NULL,
+    verdict TEXT NOT NULL
+);
 -- 할일 관계 그래프(속성 그래프). 노드는 (종류, id) 쌍이다 — todo 는 todos.id, session 은
 -- sessions.claude_session_id, context 는 graph_nodes.id, doc 은 graph_nodes.ref('jira:PFD-6350').
 -- 그래프 DB 로 옮길 때는 graph_nodes·todos·sessions 를 노드로, graph_edges 뷰를 관계로 그대로 내보낸다

@@ -437,6 +437,8 @@ button.tm-title { cursor: pointer; }
 .tm-chip { color: var(--muted); background: color-mix(in srgb, var(--fg) 4%, var(--surface)); }
 /* 먼저 끝나야 하는 일이 남았다는 칩. 선행 화살표와 같은 --soft 를 왼쪽 막대로만 둔다 */
 .tm-chip-after { color: var(--fg); box-shadow: inset 2px 0 0 var(--soft); }
+.tm-chip-dup { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--fg); }
+.tm-chip-dup .icon-btn { width: 18px; height: 18px; padding: 0; }
 
 /* ── 목록의 관계 표시 ─────────────────────────────────────────────────── */
 /* 줄마다 펼치기가 생겨 들여쓰기는 줄 묶음(row)이 맡는다 */

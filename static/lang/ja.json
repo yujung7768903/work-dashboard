@@ -491,6 +491,8 @@
   "tree.afterOne": "先に #{id}",
   "tree.afterMany": "先に {count}件",
   "tree.related": "関連 {count}",
+  "tree.duplicate": "同じ作業 #{id}",
+  "tree.merge": "統合",
   "tree.proposed": "提案",
   "tree.basis.trigger": "きっかけ",
   "tree.basis.purpose": "目的",

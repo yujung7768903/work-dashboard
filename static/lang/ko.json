@@ -491,6 +491,8 @@
   "tree.afterOne": "먼저 #{id}",
   "tree.afterMany": "먼저 {count}건",
   "tree.related": "관련 {count}",
+  "tree.duplicate": "같은 일 #{id}",
+  "tree.merge": "합치기",
   "tree.proposed": "제안",
   "tree.basis.trigger": "계기",
   "tree.basis.purpose": "목적",
