@@ -267,8 +267,9 @@ tests (up to 3 times). If it stops on a conflict in the worktree, resolve the
 files, `git add` them and run the same command again to continue. The main
 checkout is shared by every session and is never left mid-merge: if the final
 merge there still conflicts, `merge` runs `git merge --abort` and stops, and
-running the same command again picks up the new target. It does not push, and
-it does not remove the worktree — `ExitWorktree` does that.
+running the same command again picks up the new target. After landing it pushes the
+target branch to `origin` (a push failure is reported and logged to
+`logs/push-failures.log`, never undoes the merge), and it does not remove the worktree — `ExitWorktree` does that.
 
 ### Setup and language
 
