@@ -52,6 +52,7 @@ from app.services import (
     gtasks_auth,
     history,
     lineage,
+    link_judge,
     merge,
     release,
     session_link,
@@ -296,6 +297,15 @@ def _build_parser():
     _add_json_flag(judge_stale)
     judge_stale.set_defaults(handler=_cmd_judge_stale)
 
+    judge_link = sub.add_parser(
+        "link-judge", help="할일 연관성 판정 — 상위 목표·비슷한 옛 일 연결, 같은 일 합치기 제안 (매니저 task add 가 뒤에서 부름)"
+    )
+    judge_link.add_argument("todo_id", type=int, nargs="?", help="판정할 할일. 없으면 --pending")
+    judge_link.add_argument("--pending", action="store_true", help="판정 기록·상위 없는 최근 열린 할일 전부")
+    judge_link.add_argument("--dry-run", action="store_true", dest="dry_run", help="판정만 보고 연결·기록은 안 바꿈")
+    _add_json_flag(judge_link)
+    judge_link.set_defaults(handler=_cmd_link_judge)
+
     cleanup_build = sub.add_parser(
         "cleanup-build", help="매니저 탭 '청소' — 규칙·메모리 항목 취합과 이슈 판정 (하루 1회 크론)"
     )
@@ -497,6 +507,7 @@ def _edge_line(edge):
     relation = {value: key for key, value in LINK_RELATIONS.items() if not key.isascii()}
     relation["performs"] = "수행"
     relation["result"] = "결과"
+    relation["duplicate"] = "중복"
     basis = {value: key for key, value in LINK_BASES.items() if not key.isascii()}
     head = f"[{edge['id']}]" if edge.get("id") else "[수행]"
     kind = relation.get(edge["relation"], edge["relation"])
@@ -822,6 +833,23 @@ def _cmd_judge_stale(con, args):
             f"{item['todo_id']}. {item['title']}: {item['verdict']}"
             f" {item['confidence']:.2f} {change} — {item['reason']}"
         )
+
+
+def _cmd_link_judge(con, args):
+    if args.todo_id is None and not args.pending:
+        raise Validation("할일 id 나 --pending 을 주세요")
+    ids = [args.todo_id] if args.todo_id is not None else link_judge.pending(con)
+    reports = [link_judge.run(con, todo_id, dry_run=args.dry_run) for todo_id in ids]
+    if args.as_json:
+        _emit_json(reports)
+        return
+    for report in reports:
+        if report.get("skipped"):
+            print(f"{report['todo_id']}. 건너뜀 — {report['skipped']}")
+            continue
+        v = report["verdict"]
+        done = ", ".join(report["applied"]) or "연결 없음"
+        print(f"{report['todo_id']}. {v['action']} #{v['target']} {v['kind']} {v['confidence']:.2f} → {done} — {v['reason']}")
 
 
 def _cmd_auto_classify(con, args):

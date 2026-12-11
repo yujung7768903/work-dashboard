@@ -462,7 +462,8 @@ export function createTreeMap(host, options = {}) {
     else foot.appendChild(element("span", "tm-spacer"));
     if (todo.status === REVIEW) foot.appendChild(completeButton(todo));
     foot.appendChild(addButton(card, foot, { parent_id: todo.id }));
-    card.append(head, title, metaLine(todo, true, { docs: false }));
+    const decide = (edgeId, state) => api.updateEdge(edgeId, { state }).finally(refresh);
+    card.append(head, title, metaLine(todo, true, { docs: false, decide }));
     // 단계는 하위 카드가 아니라 이 할일 안의 순서 목록이다 — 카드 높이가 고정이라 한 줄로 줄여 싣는다
     if (todo.steps?.length) {
       card.dataset.steps = "";
@@ -718,7 +719,8 @@ export function cornerBadge({ logo = null, text = "", className = "" }) {
 // 색 하나로만 구분하지 않는다 — 칩마다 '먼저'·'다른 상위' 같은 글자가 먼저 읽힌다
 //   shownUnder: 목록에서 지금 이 줄이 매달린 상위 key. 그 상위를 뺀 나머지를 '다른 상위' 로 센다
 //   docs: 근거 문서 칩. 맵은 입력 카드로 따로 그려 끈다
-export function metaLine(node, withLinks = true, { shownUnder = null, docs = true } = {}) {
+//   decide: (연결 id, 상태) — 있으면 합치기 제안 칩에 합치기·거절 버튼
+export function metaLine(node, withLinks = true, { shownUnder = null, docs = true, decide = null } = {}) {
   const line = element("div", "tm-meta");
   if (docs) docChips(node.docs ?? []).forEach((chip) => line.appendChild(chip));
   if (!withLinks) return line;
@@ -745,6 +747,19 @@ export function metaLine(node, withLinks = true, { shownUnder = null, docs = tru
       .join("\n");
     line.appendChild(chip);
   }
+  // 같은 일로 보이는 할일 — 합치면 이 카드와 그 카드가 하나가 된다(오래된 쪽이 남는다)
+  (node.duplicates ?? []).forEach((dup) => {
+    const chip = element("span", "tm-chip tm-chip-dup", t("tree.duplicate", { id: dup.id }));
+    chip.title = `#${dup.id} ${dup.title}${dup.evidence ? ` — ${dup.evidence}` : ""}`;
+    if (decide) {
+      chip.append(
+        iconButton("tm-accept", t("tree.merge"), "M3.5 8.5l3 3 6-7", () => decide(dup.edge_id, CONFIRMED)),
+        iconButton("tm-reject", t("tree.reject"), "M4.5 4.5l7 7M11.5 4.5l-7 7", () => decide(dup.edge_id, REJECTED))
+      );
+      chip.addEventListener("pointerdown", (event) => event.stopPropagation());
+    }
+    line.appendChild(chip);
+  });
   return line;
 }
 

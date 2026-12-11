@@ -491,6 +491,8 @@
   "tree.afterOne": "After #{id}",
   "tree.afterMany": "After {count}",
   "tree.related": "Related {count}",
+  "tree.duplicate": "Same as #{id}",
+  "tree.merge": "Merge",
   "tree.proposed": "Suggested",
   "tree.basis.trigger": "Trigger",
   "tree.basis.purpose": "Purpose",

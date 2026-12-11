@@ -491,6 +491,8 @@
   "tree.afterOne": "先完成 #{id}",
   "tree.afterMany": "先完成 {count} 项",
   "tree.related": "相关 {count}",
+  "tree.duplicate": "相同任务 #{id}",
+  "tree.merge": "合并",
   "tree.proposed": "建议",
   "tree.basis.trigger": "起因",
   "tree.basis.purpose": "目的",
