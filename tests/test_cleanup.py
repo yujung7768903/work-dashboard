@@ -116,6 +116,8 @@ class CleanupTest(unittest.TestCase):
         """기억 구조 스키마로 임시 DB — 항목마다 기준·벡터, 발화 기록"""
         if HOME not in sys.path:
             sys.path.insert(0, HOME)
+        import second_brain
+        second_brain.ensure()
         from memory import db as mdb
         from memory import episodes
 
