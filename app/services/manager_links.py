@@ -5,6 +5,8 @@
 - 사용자 요청: 그 세션이 맨 처음 받은 사람의 지시 전문. 무엇 때문에 시작한 일인지를 보이려는 것이다.
   보조 세션의 첫 지시는 매니저 spawn 지시문이고, 끝에 spawn 이 자동으로 붙이는 안내 문단
   (진행률·산출물·결정·권한·완료 보고·매니저 자체 작업)은 사람이 쓴 요청이 아니라 걷어낸다.
+  지시문이 '사용자 원문(MM-DD HH:MM): …' 으로 시작하면 그 원문만 쓴다 — 뒤의 '매니저 정리'·
+  '매니저 덧붙임' 은 매니저가 쓴 글이다(매니저 relay_origin.compose).
 
 transcript·매니저 레포는 읽기만 한다
 """
@@ -34,6 +36,7 @@ NOT_REQUEST = (
     "Please write a 5-10 word title",
 )
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
+ORIGIN = re.compile(r"사용자 원문\(\d\d-\d\d \d\d:\d\d\): (.*?)(?=\n매니저 (?:정리|덧붙임\(사용자 말 아님\)): |\Z)", re.S)
 STATUS_OK = "ok"
 STATUS_NO_SESSION = "no_session"
 STATUS_NOT_FOUND = "not_found"
@@ -128,7 +131,7 @@ def first_request(session_id, manager_home=None, root=None):
         text = first_user_text(path)
         if text is None:
             return {"status": STATUS_EMPTY}
-        _request_cache[path] = strip_spawn_suffix(text, spawn_heads(manager_home))
+        _request_cache[path] = user_origin(strip_spawn_suffix(text, spawn_heads(manager_home)))
     return {"status": STATUS_OK, "text": _request_cache[path]}
 
 
@@ -171,6 +174,12 @@ def _user_text(line):
     if not text or text.startswith(NOT_REQUEST):
         return None
     return text
+
+
+def user_origin(text):
+    """spawn 지시문이면 사용자 원문만, 아니면 그대로"""
+    found = ORIGIN.match(text)
+    return found.group(1).strip() if found else text
 
 
 def strip_spawn_suffix(text, heads):

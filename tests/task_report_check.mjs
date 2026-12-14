@@ -161,7 +161,7 @@ assert.ok(byClass("primary")(main), "닫는 버튼은 기본 버튼으로 갈라
 assert.equal(note.disabled, true, "글이 없으면 진행 상황은 못 보낸다");
 assert.equal(main.disabled, false, "완료는 바로 누를 수 있다");
 assert.match(input(actionCard).placeholder, /완료와 함께 보내면 완료 메모/);
-assert.match(text(actionCard), /살아 있으면 그 세션에도 전해집니다/);
+assert.match(text(actionCard), /바로 닫힙니다/);
 
 // 진행 상황 → 서버가 뒤에서 task-ui 를 돌린다 → 폴링: 전달 중 → 매니저에게 넘김
 input(actionCard).value = "  1대 끝, 2대째  진행 중 ";

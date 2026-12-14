@@ -5,7 +5,8 @@ import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { resultLogo, resultView } from "./result-card.js";
 import { openDetail } from "./sessions.js";
-import { CARD_H, CARD_W, LANE_PAD, MORE, RESULT, layoutForest, pathKeys } from "./tree-layout.js";
+import { todoKebab } from "./task-menu.js";
+import { CARD_H, CARD_W, INPUT, LANE_PAD, MORE, RESULT, layoutForest, pathKeys } from "./tree-layout.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DONE = "done";
@@ -242,12 +243,14 @@ export function createTreeMap(host, options = {}) {
     const { x1, y1, x2, y2, d } = sideCurve(edge.from, edge.to);
     const group = document.createElementNS(SVG_NS, "g");
     group.classList.add("tm-edge");
-    const output = edge.to.kind === RESULT || edge.to.kind === MORE;
+    const fromInput = edge.from.kind === INPUT; // 입력 → 할일(왼쪽에서 들어옴)
+    const output = fromInput || edge.to.kind === RESULT || edge.to.kind === MORE;
     // 결과물 선은 상하 관계가 아니라 '이 일이 낸 것' 이라 옅게. 끝난 할일의 결과물은 할일을 따라 흐린다
     if (output) group.classList.add("tm-edge-result");
-    if ((output ? edge.from : edge.to).data.status === DONE) group.classList.add("tm-edge-done");
+    if (fromInput) group.classList.add("tm-edge-input");
+    if ((fromInput || !output ? edge.to : edge.from).data.status === DONE) group.classList.add("tm-edge-done");
     if (onPath.has(edge.to.key)) group.classList.add("tm-edge-path");
-    if (primaryLink(edge.to)?.state === PROPOSED) group.classList.add("tm-edge-proposed");
+    if (!fromInput && primaryLink(edge.to)?.state === PROPOSED) group.classList.add("tm-edge-proposed");
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", d);
     group.append(path, port(x1, y1), port(x2, y2));
@@ -336,7 +339,7 @@ export function createTreeMap(host, options = {}) {
   function proposalPills(extra) {
     const pills = [];
     layout.edges.forEach((edge) => {
-      const link = primaryLink(edge.to);
+      const link = edge.from.kind === INPUT ? null : primaryLink(edge.to);
       if (link?.state !== PROPOSED) return;
       const at = pillPoint(sideCurve(edge.from, edge.to));
       pills.push(proposalPill({ id: link.edge_id, relation: PARENT, basis: link.basis, evidence: link.evidence }, at));
@@ -410,10 +413,12 @@ export function createTreeMap(host, options = {}) {
           ? contextCard(card.data)
           : card.kind === RESULT
             ? resultCard(card.data)
+            : card.kind === INPUT
+              ? inputCard(card.data)
             : card.kind === MORE
               ? moreCard(card.data)
               : todoCard(card.data);
-    if ((card.kind === RESULT || card.kind === MORE) && card.parent?.data.status === DONE) node.dataset.ownerDone = "";
+    if ((card.kind === RESULT || card.kind === MORE || card.kind === INPUT) && card.parent?.data.status === DONE) node.dataset.ownerDone = "";
     node.style.left = `${card.x}px`;
     node.style.top = `${card.y}px`;
     node.style.width = `${CARD_W}px`;
@@ -433,7 +438,7 @@ export function createTreeMap(host, options = {}) {
     title.title = node.note ? `${node.title}\n\n${node.note}` : node.title;
     const foot = element("div", "tm-foot");
     foot.append(progress(node.progress), addButton(card, foot, { context_id: node.id }));
-    card.append(head, title, metaLine(node, false), foot);
+    card.append(head, title, metaLine(node, false, { docs: false }), foot);
     return card;
   }
 
@@ -448,6 +453,7 @@ export function createTreeMap(host, options = {}) {
       badge.title = t("tree.waitingHint");
       head.appendChild(badge);
     }
+    head.appendChild(todoKebab(todo, (fields) => changeTodo(todo.id, fields)));
     const title = element("button", "tm-title", todo.title);
     title.type = "button";
     title.title = `${todo.title} — ${t("tree.openDetail")}`;
@@ -457,7 +463,8 @@ export function createTreeMap(host, options = {}) {
     else foot.appendChild(element("span", "tm-spacer"));
     if (todo.status === REVIEW) foot.appendChild(completeButton(todo));
     foot.appendChild(addButton(card, foot, { parent_id: todo.id }));
-    card.append(head, title, metaLine(todo, true));
+    const decide = (edgeId, state) => api.updateEdge(edgeId, { state }).finally(refresh);
+    card.append(head, title, metaLine(todo, true, { docs: false, decide }));
     // 단계는 하위 카드가 아니라 이 할일 안의 순서 목록이다 — 카드 높이가 고정이라 한 줄로 줄여 싣는다
     if (todo.steps?.length) {
       card.dataset.steps = "";
@@ -502,6 +509,14 @@ export function createTreeMap(host, options = {}) {
     return card;
   }
 
+  // 입력 자료 — 할일에 근거로 이은 문서(채용공고·이슈 등). 결과물 카드와 같은 모양에 '입력' 표시
+  function inputCard(doc) {
+    const card = resultCard({ ...doc, doc_kind: doc.kind, actions: "" });
+    card.classList.add("tm-input");
+    card.querySelector(".tm-head").appendChild(element("span", "tm-result-action", t("tree.input")));
+    return card;
+  }
+
   // 접힌 결과물. 누르면 그 할일의 결과물을 이 판에서 다 펼친다
   function moreCard(more) {
     const card = element("div", "tm-card tm-result tm-result-more");
@@ -541,10 +556,14 @@ export function createTreeMap(host, options = {}) {
     return button;
   }
 
-  async function changeStatus(todoId, status) {
-    if (status === DONE) keep.add(todoId);
+  function changeStatus(todoId, status) {
+    return changeTodo(todoId, { status });
+  }
+
+  async function changeTodo(todoId, fields) {
+    if (fields.status === DONE) keep.add(todoId);
     try {
-      await api.updateTodo(todoId, { status });
+      await api.updateTodo(todoId, fields);
     } finally {
       // 실패해도 다시 받는다 — 고른 값이 화면에만 남아 저장된 것처럼 보이면 안 된다
       await refresh();
@@ -700,9 +719,11 @@ export function cornerBadge({ logo = null, text = "", className = "" }) {
 // 카드(맵)와 목록 줄이 같이 쓴다. 근거 문서는 눌러서 여는 링크, 나머지는 글자 칩이고 자세한 것은 제목(툴팁)에.
 // 색 하나로만 구분하지 않는다 — 칩마다 '먼저'·'다른 상위' 같은 글자가 먼저 읽힌다
 //   shownUnder: 목록에서 지금 이 줄이 매달린 상위 key. 그 상위를 뺀 나머지를 '다른 상위' 로 센다
-export function metaLine(node, withLinks = true, { shownUnder = null } = {}) {
+//   docs: 근거 문서 칩. 맵은 입력 카드로 따로 그려 끈다
+//   decide: (연결 id, 상태) — 있으면 합치기 제안 칩에 합치기·거절 버튼
+export function metaLine(node, withLinks = true, { shownUnder = null, docs = true, decide = null } = {}) {
   const line = element("div", "tm-meta");
-  docChips(node.docs ?? []).forEach((chip) => line.appendChild(chip));
+  if (docs) docChips(node.docs ?? []).forEach((chip) => line.appendChild(chip));
   if (!withLinks) return line;
   const others = (node.parents ?? []).filter((parent) =>
     shownUnder != null ? parent.key !== shownUnder : !parent.primary
@@ -727,6 +748,19 @@ export function metaLine(node, withLinks = true, { shownUnder = null } = {}) {
       .join("\n");
     line.appendChild(chip);
   }
+  // 같은 일로 보이는 할일 — 합치면 이 카드와 그 카드가 하나가 된다(오래된 쪽이 남는다)
+  (node.duplicates ?? []).forEach((dup) => {
+    const chip = element("span", "tm-chip tm-chip-dup", t("tree.duplicate", { id: dup.id }));
+    chip.title = `#${dup.id} ${dup.title}${dup.evidence ? ` — ${dup.evidence}` : ""}`;
+    if (decide) {
+      chip.append(
+        iconButton("tm-accept", t("tree.merge"), "M3.5 8.5l3 3 6-7", () => decide(dup.edge_id, CONFIRMED)),
+        iconButton("tm-reject", t("tree.reject"), "M4.5 4.5l7 7M11.5 4.5l-7 7", () => decide(dup.edge_id, REJECTED))
+      );
+      chip.addEventListener("pointerdown", (event) => event.stopPropagation());
+    }
+    line.appendChild(chip);
+  });
   return line;
 }
 

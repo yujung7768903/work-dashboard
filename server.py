@@ -37,6 +37,7 @@ from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
 from app.services import (
     browse,
+    cleanup,
     decision_answer,
     gtasks,
     gtasks_setup,
@@ -45,6 +46,7 @@ from app.services import (
     retro_panel,
     permission_answer,
     planning,
+    manager_task_action,
     prereq_action,
     precondition,
     release,
@@ -68,8 +70,10 @@ NONE_LITERAL = "none"
 # task-report 는 매니저 할일을 닫고(완료·확인) 원 세션에 글을 넣는다. helper-feedback 은 돌고 있는 보조 세션에 글을 넣는다.
 # prereq-action 은 매니저 할일의 선행을 고치거나 사전 조건 할일을 닫는다
 # retro-feedback 은 매니저 하루 회고 대기열에 글을 쌓는다 — 회고가 그 글로 보조 세션을 띄운다
+# cleanup-* 는 에이전트 규칙(CLAUDE.md·AGENTS.md)·메모리를 고치거나 보조를 띄운다
 LOCAL_ONLY_HEADS = ("session-message", "decision-answer", "permission-answer", "task-report", "helper-feedback",
-                    "prereq-action", "retro-feedback")
+                    "prereq-action", "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-answer-many",
+                    "cleanup-build", "cleanup-apply")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -197,6 +201,9 @@ def _route_get(con, head, item_id, query):
         if not item_id:
             raise Validation("id 가 필요함")
         return manager_panel.task_item(item_id, con=con)
+    if head == "manager-cleanup":
+        # 매니저 탭 청소 — 하루 한 번 취합한 규칙·메모리 항목과 이슈·권장, 화면에서 고른 답
+        return cleanup.listing()
     if head == "manager-retro":
         # 매니저 탭 회고 — id 없으면 대기 중인 피드백 + 날짜별 회고, 있으면 그 회고 상세(근거·바꾼 것·커밋·측정)
         return retro_panel.show(item_id) if item_id else retro_panel.listing()
@@ -281,6 +288,11 @@ def _route_post(con, head, body):
         if not body.get("id"):
             raise Validation("id 가 필요함")
         return task_report.start(int(body["id"]), bool(body.get("done")), body.get("feedback"))
+    if head == "manager-task-action":
+        # 매니저 탭 케밥·하단 바의 완료·삭제·우선순위 — 매니저 안 깨우고 DB 만 변경
+        if not body.get("id"):
+            raise Validation("id 가 필요함")
+        return manager_task_action.apply(int(body["id"]), body.get("action"), body, con=con)
     if head == "prereq-action":
         # 선행 대기 사전 조건 항목의 케밥 — remove 는 그 선행 하나만 빼고, finish 는 사전 조건 할일을 사용자 완료로 닫는다.
         # 처리 뒤 선행을 가진 할일을 매니저 탭 줄 모양으로 돌려준다
@@ -291,6 +303,18 @@ def _route_post(con, head, body):
     if head == "helper-feedback":
         # 매니저 탭 보조 세션 상세의 피드백. 매니저 helper-ui 가 뒤에서 돌고 화면은 GET helper-feedback 을 폴링한다
         return helper_feedback.start(body.get("session_id"), body.get("feedback"))
+    if head == "cleanup-answer":
+        # 청소 항목의 유지·개선·제거·이동·보류 — 매니저 CLAUDE.md 개선·제거는 모았다가 보조가 반영
+        return cleanup.answer(body.get("key"), body.get("verdict"), body.get("text"))
+    if head == "cleanup-answer-many":
+        # 고른 여러 항목에 같은 답(개선 제외), 실패 항목만 따로 반환
+        return cleanup.answer_many(body.get("keys"), body.get("verdict"))
+    if head == "cleanup-build":
+        # 지금 취합 — 모델 판정에 수 분, 뒤에서 돌고 화면은 manager-cleanup 을 다시 받는다
+        return cleanup.start_build()
+    if head == "cleanup-apply":
+        # 모은 CLAUDE.md 답을 지금 보조에 넘김
+        return cleanup.apply_rules()
     if head == "retro-feedback":
         # 매니저 탭 회고의 입력창 — 하루 회고 대기열에 쌓기만 한다(바로 돌아온다)
         return retro_panel.add(body.get("text"))

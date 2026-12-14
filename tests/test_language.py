@@ -55,6 +55,7 @@ BROWSER_FACING = (
     "app/repositories/settings.py",
     "app/repositories/todos.py",
     "app/repositories/workspaces.py",
+    "app/services/cleanup.py",
     "app/services/decision_answer.py",
     "app/services/helper_feedback.py",
     "app/services/retro_panel.py",

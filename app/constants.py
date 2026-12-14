@@ -222,6 +222,10 @@ STALE_JUDGE_TIMEOUT_SEC = 180
 # 이 값 밑이면 상태를 안 바꾸고 keep 으로 기록만 한다 — 틀리면 끝난 척하는 할일이 남는다
 STALE_JUDGE_MIN_CONFIDENCE = 0.7
 STALE_JUDGE_VERDICTS = ("done", "invalid", "todo", "keep")
+# 할일 연관성 판정(사용자 결정 12-12 A안). 이 값 이상이면 상위·비슷한 옛 일 연결을 확정, 밑이면 제안.
+# 11-26 정답셋 58건 재현에서 확신 0.8 이상 14/14 정답. 중복 합치기는 확신과 무관하게 언제나 제안 — 사람이 확인한다
+LINK_JUDGE_MIN_CONFIDENCE = 0.8
+LINK_JUDGE_PENDING_DAYS = 7  # --pending 이 다시 훑는 범위(판정 기록 없는 최근 할일)
 (
     VERDICT_DONE,
     VERDICT_INVALID,
@@ -257,6 +261,25 @@ MANAGER_ANSWER_TIMEOUT_SEC = 180
 # 요청 파일이 끊는 시간보다 오래 남아 있으면 기다리던 훅은 이미 없다 — 답해도 받을 쪽이 없다
 MANAGER_GATE_WAIT_SEC = 540
 MANAGER_GATE_HOOK_TIMEOUT_SEC = 600
+# 매니저 탭 '청소'(app/services/cleanup.py) — 취합 결과·답 기록은 대시보드 DB 옆 폴더
+CLEANUP_DIR_ENV = "WORK_DASHBOARD_CLEANUP_DIR"
+CLEANUP_GLOBAL_RULES_ENV = "WORK_DASHBOARD_GLOBAL_RULES"
+CLEANUP_GLOBAL_RULES_DEFAULT = os.path.expanduser("~/.claude/AGENTS.md")
+CLEANUP_MEMORY_DB_ENV = "MEMORY_DB"
+CLEANUP_MEMORY_DB_DEFAULT = os.path.expanduser("~/work/manager/state/memory/memory.db")
+CLEANUP_MIN_CHARS = 15  # 기억 구조 적재 MIN_RULE_CHARS 와 같게, 더 짧은 줄은 기준 아님
+CLEANUP_STALE_LOG_DAYS = 14  # 발화 기록이 이만큼 쌓이기 전엔 '오래 안 씀' 판정 없음
+CLEANUP_STALE_AGE_DAYS = 30  # 최근에 넣거나 고친 문장은 안 쓰였어도 제외
+CLEANUP_RECHECK_DAYS = 180  # 유지 답 항목의 이슈 목록 제외 기간, 월간 정리 RECHECK_DAYS 와 같게
+# 중복·충돌 후보쌍 — 기억 구조 임베딩(bge-m3) 코사인, 12-10 실측 0.8 이상 35쌍에 재진술 섞임·0.78 근처에도 같은 장치 중복
+# 경로 나열(HK/KT) 같은 비중복은 모델 판정이 거름
+CLEANUP_PAIR_MIN_SIM = 0.78
+CLEANUP_PAIR_LIMIT = 40
+CLEANUP_JUDGE_BATCH = 60  # 모델 호출 한 번의 항목 수
+CLEANUP_JUDGE_MODEL = "sonnet"
+CLEANUP_JUDGE_TIMEOUT_SEC = 600
+CLEANUP_MANAGER_TIMEOUT_SEC = 300  # memory-check apply 는 보조를 띄움(spawn 상한 180초)
+
 # 매니저 탭 도구 목록. claude mcp list 는 stdio 서버(디스코드 봇 포함)를 실제로 띄워 보므로 한 시간에 한 번만
 TOOLS_CACHE_SEC = 3600
 TOOLS_MCP_TIMEOUT_SEC = 90
@@ -272,10 +295,11 @@ NODE_KINDS = (NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION)
 # 상위(parent)는 왜, 선행(precedes)은 언제. 근거(evidence)는 할일 → 문서, 수행(performs)은 세션 → 할일,
 # 관련(related)은 위 어느 것도 아니지만 같은 질문을 다루는 둘 — 방향이 없어 작은 쪽을 출발로 둔다.
 # 결과(result)는 세션 → 문서 — 그 세션이 만들거나 고친 것. 근거와 같은 문서 노드를 가리킬 수 있다
-REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, REL_RESULT = (
-    "parent", "precedes", "evidence", "performs", "related", "result",
+# 중복(duplicate)은 남길 할일 → 합칠 할일. 제안을 확인하면 합칠 쪽의 단계·세션·연결을 남길 쪽으로 옮기고 닫는다
+REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, REL_RESULT, REL_DUPLICATE = (
+    "parent", "precedes", "evidence", "performs", "related", "result", "duplicate",
 )
-RELATIONS = (REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, REL_RESULT)
+RELATIONS = (REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, REL_RESULT, REL_DUPLICATE)
 # 순환을 막는 관계. 상위가 고리면 루트에서 닿지 않는 가지가 생기고, 선행이 고리면 아무것도 먼저 못 한다
 ACYCLIC_RELATIONS = (REL_PARENT, REL_PRECEDES)
 # 관계마다 허용하는 (출발, 도착) 종류. 맥락은 워크스페이스 아래 루트라 누구의 하위도 아니다.
@@ -286,12 +310,13 @@ RELATION_KINDS = {
     REL_EVIDENCE: ((NODE_TODO, NODE_CONTEXT), (NODE_DOC,)),
     REL_RELATED: ((NODE_TODO, NODE_CONTEXT), (NODE_TODO, NODE_CONTEXT)),
     REL_RESULT: ((NODE_SESSION,), (NODE_DOC,)),
+    REL_DUPLICATE: ((NODE_TODO,), (NODE_TODO,)),
 }
 # 상위의 기준. 계기 = A 가 없었다면 B 를 이 시점에 시작했을까, 목적 = B 가 끝나면 A 완료에 직접
 # 기여하나, 배경 = B 를 설명하려면 A 를 알아야 하나(가장 가까운 하나에만).
 # fix·enhance·verify·port = A 결과물의 에러 수정·고도화·반영 확인/감시·다른 쪽(HK↔KT)에 같은 변경
 # 종류를 relation 아닌 기준에 둠 → 트리·계보 코드는 parent 하나만 따라감
-# 중복은 연결 아닌 합치기 → 기준 없음
+# 중복은 상위가 아니라 합치기(duplicate 연결) → 기준 없음
 BASIS_TRIGGER, BASIS_PURPOSE, BASIS_BACKGROUND = "trigger", "purpose", "background"
 BASIS_FIX, BASIS_ENHANCE, BASIS_VERIFY, BASIS_PORT = "fix", "enhance", "verify", "port"
 PARENT_BASES = (
@@ -312,12 +337,13 @@ BY_NOTE = "auto:note"
 BY_SHARED_DOC = "auto:shared-doc"
 BY_REBUILD = "rebuild"
 BY_SPAWN = "spawn"
+BY_LINKER = "auto:linker"  # 할일 연관성 판정(link_judge)이 남긴 상위·관련·중복
 BY_TRANSCRIPT = "auto:transcript"  # 세션 transcript 의 쓰기 호출·완료 보고에서 뽑은 결과
 EDGE_CYCLE_MSG = "이 연결을 저장하면 순환이 생깁니다"
 EDGE_KIND_MSG = "이 관계로 이을 수 없는 종류입니다"
 EDGE_SELF_MSG = "자기 자신과는 이을 수 없습니다"
 EDGE_BASIS_MSG = "상위 연결은 기준(계기·목적·배경·에러 수정·고도화·확인·짝)을 골라야 합니다"
-EDGE_RELATION_MSG = "관계는 상위·선행·근거·관련·결과 중 하나여야 합니다"
+EDGE_RELATION_MSG = "관계는 상위·선행·근거·관련·결과·중복 중 하나여야 합니다"
 EDGE_STATE_MSG = "연결 상태는 확정·제안·거절 중 하나여야 합니다"
 CONTEXT_TITLE_MSG = "맥락 제목을 입력해 주세요"
 # 관련 자동 연결은 같은 문서를 공유하는 할일 쌍마다 만든다. 이보다 많은 할일이 같은 문서를 가리키면

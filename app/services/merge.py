@@ -10,11 +10,13 @@ LLM 이 매번 손으로 조립하던 순서 — 상태 확인 → 대상 브랜
 메인 체크아웃을 병합 전으로 되돌린다 — 메인 체크아웃은 여러 세션이 같이 쓰고, 워크트리에
 갇힌 세션은 거기서 git 을 못 해 병합 중 상태로 남기면 사람이 풀어야 한다(11-16).
 
-push 는 하지 않는다 — 원격 반영은 사람 몫이다.
+병합이 끝나면 대상 브랜치를 origin 에 push 한다(원격이 있을 때만). push 실패는 병합을 되돌리거나
+막지 않는다 — 단계 목록과 logs/push-failures.log 에 남기고, 다음 병합이 push 하면 밀린 커밋도 같이 올라간다.
 """
 import os
 import re
 import subprocess
+import time
 
 from app.constants import MERGE_TEST_TIMEOUT_SEC
 from app.errors import DomainError
@@ -31,6 +33,9 @@ RAN_TESTS = re.compile(r"Ran (\d+) tests?")
 CONFLICT_MARKER = "<<<<<<< "
 # 실패 로그는 꼬리만. 전문을 올리면 중단 사유가 묻힌다
 TAIL_LINES = 15
+# 네트워크가 멈춰도 병합 명령이 매달리지 않게 한다
+PUSH_TIMEOUT_SEC = 60
+PUSH_FAILURE_LOG = os.path.join("logs", "push-failures.log")
 # 테스트하는 사이 대상 브랜치가 바뀌면 다시 들여 다시 테스트하는 횟수. 다른 세션들이 쉬지 않고
 # 병합하면 끝없이 돌 수 있어 상한을 둔다 — 넘으면 대상 브랜치를 건드리지 않고 멈춘다
 MERGE_CATCH_UP_LIMIT = 3
@@ -91,6 +96,8 @@ def merge(con, claude_session_id, worktree=None, message=None, test=None, no_tes
         steps.append(step)
     if aborted:
         return _aborted(steps, aborted)
+
+    steps.append(_push(main_root, target))
 
     try:
         released = release.finish(con, claude_session_id, worktree=root)
@@ -208,6 +215,40 @@ def _land(main_root, branch, target, message):
         f" {target} 에 병합한 것. 같은 명령을 다시 실행하면 바뀐 {target} 를 워크트리로 들여"
         f" 다시 테스트한다. 충돌 파일:\n{conflicts}"
     )
+
+
+def _push(main_root, target):
+    """병합된 대상 브랜치를 origin 에 올린다. 실패해도 병합 결과는 그대로라 단계로만 돌려준다"""
+    label = "push"
+    if not _git_out(main_root, "remote", "get-url", "origin"):
+        return label, "생략 (origin 없음)"
+    try:
+        result = subprocess.run(
+            ["git", "-C", main_root, "push", "origin", target],
+            capture_output=True,
+            text=True,
+            timeout=PUSH_TIMEOUT_SEC,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except subprocess.TimeoutExpired:
+        reason = f"{PUSH_TIMEOUT_SEC}초 안에 끝나지 않음"
+    else:
+        if result.returncode == 0:
+            return label, f"origin/{target} 반영"
+        reason = _tail((result.stdout + result.stderr).strip())
+    _log_push_failure(main_root, target, reason)
+    return label, f"실패 — 병합은 됐고 원격에만 못 올림. 다음 병합이 같이 올린다 ({PUSH_FAILURE_LOG}):\n{reason}"
+
+
+def _log_push_failure(main_root, target, reason):
+    path = os.path.join(main_root, PUSH_FAILURE_LOG)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+            handle.write(f"{stamp} {target} {reason.splitlines()[-1] if reason else ''}\n")
+    except OSError:
+        pass
 
 
 def _resume(root, target):

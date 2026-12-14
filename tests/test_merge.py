@@ -190,6 +190,40 @@ class MergeTest(MergeRepoCase):
         self.assertIn("워크트리를 찾지 못함", result["aborted"])
 
 
+class PushAfterMergeTest(MergeRepoCase):
+    def _step(self, result):
+        return dict(result["steps"])["push"]
+
+    def test_no_origin_skips_push(self):
+        commit(self.worktree, "a.txt", "feat: 기능")
+        result = self._merge(no_test=True)
+        self.assertEqual("", result["aborted"])
+        self.assertIn("origin 없음", self._step(result))
+
+    def test_merged_master_is_pushed_to_origin(self):
+        remote = os.path.join(self.base, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        git(self.repo, "remote", "add", "origin", remote)
+        commit(self.worktree, "a.txt", "feat: 기능")
+        result = self._merge(no_test=True)
+        self.assertEqual("origin/master 반영", self._step(result))
+        pushed = subprocess.run(
+            ["git", "-C", remote, "log", "--format=%s", "master"],
+            capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        self.assertEqual("merge: 기능", pushed[0])
+
+    def test_push_failure_does_not_undo_the_merge_and_is_logged(self):
+        git(self.repo, "remote", "add", "origin", os.path.join(self.base, "missing.git"))
+        commit(self.worktree, "a.txt", "feat: 기능")
+        result = self._merge(no_test=True)
+        self.assertEqual("", result["aborted"])
+        self.assertTrue(self._step(result).startswith("실패"))
+        self.assertEqual("merge: 기능", self._master_subjects()[0])
+        log = os.path.join(self.repo, merge.PUSH_FAILURE_LOG)
+        self.assertTrue(os.path.isfile(log))
+
+
 class MasterMovesDuringMergeTest(MergeRepoCase):
     """테스트를 도는 사이 다른 세션이 master 에 병합한 경우 (11-16 매니저 레포).
 

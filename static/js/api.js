@@ -81,6 +81,9 @@ export const getManagerTask = (id) => request("GET", `/manager-task/${id}`);
 // 선행 대기 사전 조건 항목 케밥 — remove(그 선행 하나 빼기)·finish(사전 조건 할일 사용자 완료). → {task: 선행을 가진 할일}
 export const prereqAction = (taskId, prereqId, action) =>
   request("POST", "/prereq-action", { task_id: taskId, prereq_id: prereqId, action });
+// 매니저 탭 케밥·하단 바 — done(완료)·remove(삭제 = 무효)·priority. 매니저 안 깨우고 DB 만 변경. → {task: 처리 뒤 줄}
+export const managerTaskAction = (id, action, extra = {}) =>
+  request("POST", "/manager-task-action", { id, action, ...extra });
 export const getTodoDecisions = (todoId) => request("GET", `/decisions?todo_id=${todoId}`);
 export const getDecision = (id) => request("GET", `/decisions/${id}`);
 export const answerDecision = (id, choice, feedback) =>
@@ -100,6 +103,13 @@ export const sendHelperFeedback = (sessionId, feedback) =>
 export const getRetro = () => request("GET", "/manager-retro");
 export const getRetroDetail = (id) => request("GET", `/manager-retro/${id}`);
 export const sendRetroFeedback = (text) => request("POST", "/retro-feedback", { text }, { silent: true });
+export const getCleanup = () => request("GET", "/manager-cleanup");
+export const answerCleanup = (key, verdict, text) =>
+  request("POST", "/cleanup-answer", { key, verdict, text }, { silent: true });
+export const answerCleanupMany = (keys, verdict) =>
+  request("POST", "/cleanup-answer-many", { keys, verdict }, { silent: true });
+export const startCleanupBuild = () => request("POST", "/cleanup-build", {}, { silent: true });
+export const applyCleanupRules = () => request("POST", "/cleanup-apply", {}, { silent: true });
 // 권한 요청. 할일 상세에 붙은 것들 · 허용/거부 보내기. 보내기는 화면이 본 요청(세션·생성 시각·호출 id)을 같이
 // 보낸다 — 그 사이 같은 id 로 바뀐 요청에 답이 가지 않게. 실패는 카드 안에 보이므로 alert 를 띄우지 않는다
 export const getTodoPermissions = (todoId) => request("GET", `/permissions?todo_id=${todoId}`);

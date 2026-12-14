@@ -111,6 +111,9 @@ export function openDetail(target) {
   const draw = () => body.replaceChildren(...head, bar, ...Object.values(panes));
   showPane(panes, tab);
   draw();
+  // 하단 고정 바(확인 대기 완료·피드백) — 본문 스크롤 밖, 팝업 아래에 붙음. 다른 팝업을 열면 치움
+  dialog.querySelector?.(".dlg-footer")?.remove();
+  if (target.footer) dialog.append(target.footer);
   if (!dialog.open) dialog.showModal();
   if (!target.todo && !target.session) {
     fillPanes(panes, { session: null, messages: [], todos: [], worktrees: [], categories: [] }, target);

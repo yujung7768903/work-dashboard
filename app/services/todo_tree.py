@@ -29,6 +29,7 @@ from app.constants import (
     REL_EVIDENCE,
     REL_PARENT,
     REL_PRECEDES,
+    REL_DUPLICATE,
     REL_RELATED,
     STATUS_DONE,
     TODO_STATUSES,
@@ -156,7 +157,7 @@ def _load_nodes(con):
         }
         nodes[node["key"]] = node
     for node in nodes.values():
-        node.update(parents=[], docs=[], after=[], before=[], related=[], children=[], extra_children=[],
+        node.update(parents=[], docs=[], after=[], before=[], related=[], duplicates=[], children=[], extra_children=[],
                     results=[], steps=[])
     return nodes, steps
 
@@ -165,7 +166,7 @@ def _load_links(con, nodes):
     """거절된 것을 뺀 상위·선행·관련·근거. 끝이 사라진(손으로 고친 DB) 연결은 버린다"""
     docs = graph_repo.docs_by_ref(con)
     links = []
-    for edge in graph_repo.list_edges(con, relations=(REL_PARENT, REL_PRECEDES, REL_RELATED, REL_EVIDENCE)):
+    for edge in graph_repo.list_edges(con, relations=(REL_PARENT, REL_PRECEDES, REL_RELATED, REL_EVIDENCE, REL_DUPLICATE)):
         if edge["state"] == EDGE_REJECTED:
             continue
         src = key_of(edge["src_kind"], edge["src_id"])
@@ -209,6 +210,11 @@ def _attach(nodes, links):
         elif link["relation"] == REL_PRECEDES:
             target["after"].append({**brief, **_ref(source)})
             source["before"].append({**brief, **_ref(target)})
+        elif link["relation"] == REL_DUPLICATE:
+            # 합치기 제안만 카드에 — 확정된 것은 이미 합쳐져 합친 쪽이 닫혔다
+            if link["state"] == EDGE_PROPOSED:
+                source["duplicates"].append({**brief, **_ref(target)})
+                target["duplicates"].append({**brief, **_ref(source)})
         else:
             source["related"].append({**brief, **_ref(target)})
             target["related"].append({**brief, **_ref(source)})

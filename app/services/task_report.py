@@ -1,8 +1,9 @@
 """직접 할 일·확인 대기에 화면에서 응답하기 — 할일 상세 창과 매니저 탭 확인 대기 팝업의 완료·확인 버튼과
 진행 상황·고칠 것 입력칸.
 
-결정 답하기(decision_answer)와 같은 방식이다. 매니저 CLI 만 부른다(task list --json · task show · task-ui).
-상태 변경(완료 = task done --by-user, 확인 = task confirm, 고칠 것 = task reopen)과 원 세션 전달은 매니저 몫이고,
+결정 답하기(decision_answer)와 같은 방식이다. 매니저 CLI 만 부른다(task list --json · task show · task-ui · task confirm·done).
+완료·확인은 매니저를 깨우지 않게 DB 만 바꾸는 명령으로 바로 닫는다(manager_task_action). 고칠 것·진행 상황은 원 세션에 닿아야 해
+task-ui 로 넘긴다. 상태 변경(고칠 것 = task reopen)과 원 세션 전달은 매니저 몫이고,
 여기서는 매니저 DB 를 읽거나 쓰지 않는다. task-ui 는 살아 있는 원 세션에 넘기느라 수 초에서 수십 초 걸려
 뒤에서 돌리고(decision_answer.launch) 화면은 show() 를 폴링한다. 글은 --feedback=<글> 한 덩어리 리스트 인자로만
 넘긴다 — 셸·argparse 가 글을 명령·옵션으로 읽지 않게.
@@ -69,8 +70,8 @@ def show(task_id, home=None, con=None):
     return task_steps.with_task(con, item) if con is not None else item
 
 
-def start(task_id, done=False, feedback=None, home=None, popen=subprocess.Popen):
-    """task-ui 를 뒤에서 띄우고 바로 돌아온다. 매니저도 같은 검사를 하지만 고칠 수 있는 입력 오류는 여기서 먼저 막는다"""
+def start(task_id, done=False, feedback=None, home=None, popen=subprocess.Popen, run=subprocess.run):
+    """완료·확인은 바로 DB 반영, 진행 상황·고칠 것은 task-ui 를 뒤에서 실행 — 고칠 수 있는 입력 오류는 먼저 차단"""
     done = bool(done)
     feedback = (feedback or "").strip() or None
     if not done and not feedback:
@@ -82,11 +83,13 @@ def start(task_id, done=False, feedback=None, home=None, popen=subprocess.Popen)
         raise Validation(f"결정은 답하기 칸에서 답합니다: #{task_id}")
     if status not in (OPEN_STATUS, CONFIRM_STATUS):
         raise Validation(f"이미 닫힌 할일입니다: #{task_id}")
-    args = [sys.executable, decision_answer._script(home), "task-ui", str(task_id)]
     if done:
-        args.append("--done")
-    if feedback:
-        args.append(f"--feedback={feedback}")
+        # 완료·확인은 DB 만 변경 → 매니저 안 깨움, 함께 쓴 글은 완료 근거로만 남김
+        from app.services import manager_task_action
+
+        manager_task_action.close_done(task_id, feedback, home=home, run=run)
+        return view(decision_answer._task(task_id, home))
+    args = [sys.executable, decision_answer._script(home), "task-ui", str(task_id), f"--feedback={feedback}"]
     busy = f"이 할일에 보낸 응답을 아직 전하는 중입니다: #{task_id}"
     return {**view(row), "job": decision_answer.launch(task_id, args, home, popen, busy)}
 

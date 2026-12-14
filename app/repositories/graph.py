@@ -38,6 +38,7 @@ from app.constants import (
     REL_EVIDENCE,
     REL_PARENT,
     REL_PRECEDES,
+    REL_DUPLICATE,
     REL_RELATED,
     REL_RESULT,
     RELATION_KINDS,
@@ -250,6 +251,10 @@ def set_state(con, edge_id, state):
         )
         if state == EDGE_REJECTED:
             _release_parent_column(con, edge)
+        elif state == EDGE_CONFIRMED and edge["relation"] == REL_DUPLICATE and edge["state"] != EDGE_CONFIRMED:
+            from app.services import todo_merge  # 합치기는 할일·세션을 건드린다 — 저장소 사이 순환 import 를 피한다
+
+            todo_merge.merge(con, edge["src_id"], edge["dst_id"])
     return get_edge(con, edge["id"])
 
 
