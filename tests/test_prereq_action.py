@@ -22,8 +22,11 @@ by_id = {row["id"]: row for row in tasks}
 args = sys.argv[1:]
 
 def save():
-    with open(path, "w", encoding="utf-8") as handle:
+    # 뒤에서 도는 task-ui 가 쓰는 중에 폴링 task show 가 빈 파일을 읽지 않게 → 임시 파일 + 교체
+    staging = f"{path}.{os.getpid()}"
+    with open(staging, "w", encoding="utf-8") as handle:
         json.dump(tasks, handle, ensure_ascii=False)
+    os.replace(staging, path)
 
 def view(row):
     ids = [int(x) for x in (row.get("after_ids") or "").split(",") if x]

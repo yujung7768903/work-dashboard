@@ -16,7 +16,7 @@ import os
 import re
 import sqlite3
 
-from app.db import UNIFIED_FLAG, meta_get
+from app.db import UNIFIED_FLAG, meta_get, read_only
 from app.repositories import sessions as session_repo
 from app.services import transcript
 
@@ -110,7 +110,7 @@ def permission_sessions(manager_home=None, con=None):
     if not os.path.isfile(path):
         return frozenset()
     try:
-        manager_con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        manager_con = read_only(path)
         try:
             rows = manager_con.execute(query.format("tasks"), (WAIT_PERMISSION,)).fetchall()
         finally:

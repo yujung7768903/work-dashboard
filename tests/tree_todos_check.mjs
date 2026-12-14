@@ -6,6 +6,7 @@ import {
   activeAt,
   branchTo,
   doingTodos,
+  hideDoneControl,
   holdersByTodo,
   latestFirst,
   locateTodo,
@@ -251,6 +252,13 @@ const TREES = [SECURITY, AGENT, HOME];
   const forest = [{ key: "t1", children: [withPriority(1, 2, "doing"), withPriority(2, 5, "todo"), withPriority(3, 9, "done"), node(4, "doing")] }];
   assert.equal(priorityMax(forest), 5);
   assert.equal(priorityMax([{ key: "t9", children: [node(9, "doing")] }]), null);
+}
+
+// 완료 숨기기 — 할일별 보기는 doing 만 그려 토글이 화면을 못 바꿈 → 꺼 두고 이유를 툴팁으로
+{
+  assert.deepEqual(hideDoneControl(true, true), { disabled: true, pressed: false });
+  assert.deepEqual(hideDoneControl(false, true), { disabled: false, pressed: true });
+  assert.deepEqual(hideDoneControl(false, false), { disabled: false, pressed: false });
 }
 
 console.log("tree todos ok");

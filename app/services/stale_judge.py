@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from app.constants import (
     CLAUDE_BIN,
     STALE_JUDGE_BATCH,
+    STALE_JUDGE_FAIL_CHARS,
     STALE_JUDGE_IDLE_DAYS,
     STALE_JUDGE_LABELS,
     STALE_JUDGE_MIN_CONFIDENCE,
@@ -188,13 +189,19 @@ def ask(facts, claude_bin=CLAUDE_BIN, model=STALE_JUDGE_MODEL):
         # 판정 근거(note·대화 발췌)는 프롬프트에 다 넣으므로 MCP 가 필요 없다. 세션마다 MCP 서버가 뜨면 WSL 연동 부하만 쌓인다
         result = subprocess.run(
             [claude_bin, "-p", "--strict-mcp-config", "--model", model, prompt(facts)],
+            stdin=subprocess.DEVNULL,  # 없으면 stdin 3초 대기 후 시작
             capture_output=True,
             text=True,
             timeout=STALE_JUDGE_TIMEOUT_SEC,
         )
     except Exception as error:  # 실행 파일 없음·시간 초과
-        return _keep(f"모델 호출 실패: {error}")
-    return parse(result.stdout)
+        return _failed(f"모델 호출 실패: {error}")
+    verdict = parse(result.stdout)
+    if verdict.get("failed"):
+        # 한도·인증 오류는 stdout 없이 stderr·종료 코드에만 남음 → 원인 확인용으로 함께 기록
+        said = _clip((result.stdout or result.stderr).replace("\n", " "), STALE_JUDGE_FAIL_CHARS)
+        verdict["reason"] = f"{verdict['reason']} (종료 코드 {result.returncode}: {said or '출력 없음'})"
+    return verdict
 
 
 def prompt(facts):
@@ -228,7 +235,7 @@ def parse(text):
             "confidence": max(0.0, min(1.0, confidence)),
             "reason": str(data.get("reason", "")).strip(),
         }
-    return _keep("모델 출력에서 판정을 읽지 못함")
+    return _failed("모델 출력에서 판정을 읽지 못함")
 
 
 def apply(con, todo, verdict, dry_run=False):
@@ -245,6 +252,9 @@ def apply(con, todo, verdict, dry_run=False):
         "status": status if applied else todo["status"],
     }
     if dry_run:
+        return outcome
+    if verdict.get("failed"):
+        # 호출 실패는 판정 아님, 기록 시 REPEAT_DAYS 동안 후보 제외 → 기록 없이 다음 크론에서 재질문
         return outcome
     if applied:
         todo_repo.update(
@@ -268,6 +278,11 @@ def _annotated(note, verdict):
 
 def _keep(reason):
     return {"verdict": VERDICT_KEEP, "confidence": 0.0, "reason": reason}
+
+
+def _failed(reason):
+    """keep 과 같이 상태 변경 없음, 판정 기록도 없음(apply)"""
+    return {**_keep(reason), "failed": True}
 
 
 def _clip(text, limit):

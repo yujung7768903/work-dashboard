@@ -2,6 +2,7 @@
 import os
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -227,17 +228,110 @@ def resolve_path(path=None):
     return path or os.environ.get(DB_PATH_ENV) or DEFAULT_DB_PATH
 
 
+# 관문 대상 = 행을 돌려주는 문장만. 쓰기는 행 없음, 관문 쥔 채 다른 프로세스 쓰기 잠금 대기 시 읽기까지 막힘
+_ROW_STATEMENTS = ("SELECT", "WITH", "PRAGMA", "VALUES", "EXPLAIN")
+# 프로세스 전역 읽기 관문
+# sqlite3 는 행마다 GIL 을 놓았다 다시 잡음 → 요청 스레드 여럿이 동시에 많은 행을 읽으면 행마다 스레드 전환
+# 5스레드 1,471행 읽기 4ms → 1.7초(WSL 실측), 한 스레드씩 다 꺼내면 0.02초
+_READ_GATE = threading.Lock()
+
+
+class GatedCursor(sqlite3.Cursor):
+    """행 돌려주는 문장은 관문 안에서 실행 + 전부 꺼내 둠, 이후 순회·fetch 는 꺼내 둔 목록에서"""
+
+    _rows = None
+
+    def execute(self, sql, *args):
+        if not _returns_rows(sql):
+            self._rows = None
+            return super().execute(sql, *args)
+        with _READ_GATE:
+            super().execute(sql, *args)
+            self._rows = iter(super().fetchall())
+        return self
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._rows is None:
+            return super().__next__()
+        return next(self._rows)
+
+    def fetchone(self):
+        if self._rows is None:
+            return super().fetchone()
+        return next(self._rows, None)
+
+    def fetchmany(self, size=None):
+        count = self.arraysize if size is None else size
+        if self._rows is None:
+            return super().fetchmany(count)
+        return [row for _, row in zip(range(count), self._rows)]
+
+    def fetchall(self):
+        if self._rows is None:
+            return super().fetchall()
+        return list(self._rows)
+
+
+class GatedConnection(sqlite3.Connection):
+    """cursor()·execute() 모두 GatedCursor — C 구현 execute 는 오버라이드한 cursor() 를 안 거침"""
+
+    def cursor(self, factory=GatedCursor):
+        return super().cursor(factory)
+
+    def execute(self, sql, *args):
+        return self.cursor().execute(sql, *args)
+
+
+def _returns_rows(sql):
+    head = sql.lstrip().split(None, 1)
+    return bool(head) and head[0].upper() in _ROW_STATEMENTS
+
+
+def read_only(path):
+    """다른 DB(매니저 DB) 읽기 전용 연결, 같은 읽기 관문 사용"""
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, factory=GatedConnection)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+# DB 파일 (장치, inode) → 이전을 끝낸 시점의 schema_version
+# 요청마다 이전을 돌리면 동시 요청이 같은 ALTER 를 겹쳐 실행 → duplicate column 예외 → 응답 없이 연결 끊김
+# schema_version 도 비교 → 파일 교체(inode 재사용)·다른 프로세스의 스키마 변경 시에만 다시 이전
+_MIGRATED = {}
+_MIGRATE_LOCK = threading.Lock()
+
+
 def connect(path=None):
-    """스키마 초기화와 시드까지 끝낸 연결 반환"""
+    """스키마 초기화와 시드까지 끝낸 연결 반환, 스키마 이전은 스키마가 바뀐 경우에만 잠금 안에서"""
     resolved = resolve_path(path)
     parent = os.path.dirname(resolved)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    con = sqlite3.connect(resolved)
+    con = sqlite3.connect(resolved, factory=GatedConnection)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys=ON")
     con.execute("PRAGMA journal_mode=WAL")
     con.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    stat = os.stat(resolved)
+    key = (stat.st_dev, stat.st_ino)
+    if _MIGRATED.get(key) != _schema_version(con):
+        with _MIGRATE_LOCK:
+            if _MIGRATED.get(key) != _schema_version(con):
+                _migrate(con)
+                _MIGRATED[key] = _schema_version(con)
+    # 매니저(다른 프로세스)가 옛 값을 계속 넣을 수 있음 → 매 연결 확인
+    _normalize_step_basis(con)
+    return con
+
+
+def _schema_version(con):
+    return con.execute("PRAGMA schema_version").fetchone()[0]
+
+
+def _migrate(con):
     con.executescript(SCHEMA)
     con.commit()
     _add_category_style_columns(con)
@@ -255,9 +349,7 @@ def connect(path=None):
     _drop_session_workspace_column(con)
     _drop_subtasks_table(con)
     _migrate_parent_edges(con)
-    _normalize_step_basis(con)
     _seed_categories(con)
-    return con
 
 
 @contextmanager

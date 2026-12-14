@@ -469,8 +469,10 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.command} {self.path}", flush=True)
 
     def _dispatch(self, method, parsed):
-        con = connect()
+        con = None
         try:
+            # 연결 실패도 아래 except 로 → 응답 없이 끊기면 브라우저엔 'Failed to fetch' 만 보임
+            con = connect()
             guard_origin(method, parsed.path, self.client_address[0])
             payload = route(
                 con, method, parsed.path, parse_qs(parsed.query), self._read_body()
@@ -488,6 +490,9 @@ class Handler(BaseHTTPRequestHandler):
                 int(HTTPStatus.INTERNAL_SERVER_ERROR),
                 {"error": f"{type(error).__name__}: {error}"},
             )
+        finally:
+            if con is not None:
+                con.close()
 
     def _read_body(self):
         length = int(self.headers.get("Content-Length") or 0)

@@ -219,6 +219,7 @@ class ParentColumnTest(GraphFixture):
         con.execute("DELETE FROM meta WHERE key=?", (db.PARENT_EDGES_FLAG,))
         con.commit()
         con.close()
+        db._MIGRATED.clear()  # 새로 뜬 서버 프로세스
         reopened = connect(path)
         rows = reopened.execute("SELECT * FROM edges").fetchall()
         self.assertEqual([(r["src_id"], r["dst_id"], r["relation"]) for r in rows],
