@@ -141,17 +141,28 @@ const FINISHED = tree(2, [todo(21, "done")], true);
     [INPUT, `t51-in-${job}`],
   ]);
   const at = (key) => layout.cards.find((card) => card.key === key);
-  assert.equal(at(`t51-in-${job}`).x, at("t51").x - CARD_W - COL_GAP, "입력은 할일 왼쪽 열");
-  assert.ok(at(`t51-in-${job}`).x > at("t7").x, "입력 열은 부모 오른쪽에 낀다");
+  assert.equal(at(`t51-in-${job}`).x, 0, "입력은 트리 맨 왼쪽 열");
+  assert.ok(at(`t51-in-${job}`).x < at("t7").x, "입력은 상위 항목보다 왼쪽");
   const top = layoutForest([{ ...tree(9, []), children: [{ ...todo(9, "todo"), docs: [{ ref: "site:y", kind: "site" }] }] }]);
   assert.equal(top.cards.find((c) => c.kind === INPUT).x, 0, "맨 위 할일의 입력이 맨 왼쪽");
   assert.equal(at("r7-t51").x, at("t52").x, "결과물은 오른쪽 그대로");
   assert.ok(layout.edges.some((edge) => edge.from.key === `t51-in-${job}` && edge.to.key === "t51"), "선은 입력에서 할일로");
-  // 하위 할일이 입력을 가지면 부모와 그 할일 사이에 입력 열이 낀다
-  const nested = layoutForest([tree(8, [{ ...todo(81, "todo"), key: "t81", docs: [{ ref: "site:x", kind: "site" }] }])]);
+  // 하위 할일의 입력도 맨 왼쪽 열 — 상위 항목(맨 위 카드)보다 왼쪽이고, 입력이 없던 형제는 그대로 한 열 오른쪽
+  const nested = layoutForest([tree(8, [{ ...todo(81, "todo"), key: "t81", docs: [{ ref: "site:x", kind: "site" }] }, todo(82, "todo")])]);
   const n = (key) => nested.cards.find((card) => card.key === key);
-  assert.equal(n("t81-in-site:x").x, n("t8").x + CARD_W + COL_GAP);
-  assert.equal(n("t81").x, n("t8").x + 2 * (CARD_W + COL_GAP));
+  assert.equal(n("t81-in-site:x").x, 0);
+  assert.equal(n("t8").x, CARD_W + COL_GAP, "입력이 있으면 트리가 한 열 밀린다");
+  assert.equal(n("t81").x, n("t82").x, "입력이 있어도 형제와 같은 열");
+  assert.ok(n("t81-in-site:x").x < n("t8").x);
+  // 서로 다른 할일의 입력이 같은 열에서 겹치지 않는다 (부모 입력과 가운데 자식 입력이 같은 높이를 노리는 경우)
+  const crowded = layoutForest([
+    tree(10, [
+      { ...todo(11, "todo", [todo(12, "todo"), { ...todo(13, "todo"), key: "t13", docs: [{ ref: "site:c", kind: "site" }] }, todo(14, "todo")]), key: "t11", docs: [{ ref: "site:p", kind: "site" }] },
+    ]),
+  ]);
+  const ins = crowded.cards.filter((card) => card.kind === INPUT).map((card) => card.y).sort((a, b) => a - b);
+  assert.equal(ins.length, 2);
+  assert.ok(ins[1] - ins[0] >= CARD_H + ROW_GAP, "입력 카드끼리 겹치지 않음");
 }
 
 console.log("tree layout ok");
