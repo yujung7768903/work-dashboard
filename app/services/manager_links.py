@@ -22,7 +22,8 @@ from app.services import transcript
 
 # manager spawn.py 가 지시 끝에 붙이는 문단 상수 (spawn.with_self_stop). 문구를 여기 베끼지 않고
 # 매니저 코드에서 읽는다 — 매니저가 문구를 고쳐도 따라간다
-SPAWN_FILE = "spawn.py"
+# 매니저 레포가 용도별 폴더로 나뉜 뒤의 위치가 먼저, 예전 루트 위치는 정리 전 매니저용
+SPAWN_FILES = ("sessions/spawn.py", "spawn.py")
 SPAWN_SUFFIXES = ("PROGRESS", "OPEN_RESULT", "DECISION", "BLOCKED", "DASH_TODO", "SELF_STOP", "MANAGER_WORK")
 # 문단 머리 몇 자로 알아본다. 예전에 붙은 지시는 문구 끝이 지금과 조금 다를 수 있다
 SUFFIX_HEAD_CHARS = 16
@@ -196,7 +197,8 @@ def spawn_heads(manager_home=None):
         from app.services import manager_panel
 
         manager_home = manager_panel.manager_home()
-    path = os.path.join(manager_home, SPAWN_FILE)
+    path = next((p for p in (os.path.join(manager_home, f) for f in SPAWN_FILES) if os.path.exists(p)),
+                os.path.join(manager_home, SPAWN_FILES[0]))
     try:
         with open(path, encoding="utf-8") as handle:
             tree = ast.parse(handle.read())

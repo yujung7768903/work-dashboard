@@ -47,7 +47,8 @@ class LinkFixture(unittest.TestCase):
     def setUp(self):
         manager_links._request_cache.clear()
         self.home = tempfile.mkdtemp()
-        with open(os.path.join(self.home, "spawn.py"), "w", encoding="utf-8") as handle:
+        os.makedirs(os.path.join(self.home, "sessions"))
+        with open(os.path.join(self.home, "sessions", "spawn.py"), "w", encoding="utf-8") as handle:
             handle.write(SPAWN_PY)
         self.root = tempfile.mkdtemp()
         original = transcript.find_path
@@ -98,6 +99,13 @@ class FirstRequestTest(LinkFixture):
     def test_without_manager_repo_nothing_is_stripped(self):
         self.assertEqual(manager_links.spawn_heads(tempfile.mkdtemp()), ())
         self.assertEqual(manager_links.strip_spawn_suffix(DIRECTIVE + SUFFIX, ()), DIRECTIVE + SUFFIX)
+
+    def test_old_root_spawn_location_still_read(self):
+        old = tempfile.mkdtemp()
+        with open(os.path.join(old, "spawn.py"), "w", encoding="utf-8") as handle:
+            handle.write(SPAWN_PY)
+        self.assertEqual(manager_links.spawn_heads(old), manager_links.spawn_heads(self.home))
+        self.assertTrue(manager_links.spawn_heads(old))
 
 
 class CardTest(LinkFixture):
