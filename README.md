@@ -105,9 +105,8 @@ dashboard assigns their category and the manager links them to todos.
 session if you want to seed todos from it.
 
 Scheduled jobs live in `cron.py` (`JOBS`), the same on macOS, Linux and WSL —
-macOS uses cron too, not launchd. `python3 cron.py install` writes them into the
-`# BEGIN work-dashboard` … `# END work-dashboard` block of your crontab and
-replaces only that block; other repos' blocks and hand-written lines stay.
+macOS uses cron too, not launchd. `python3 cron.py install` replaces only the work-dashboard block
+of your crontab.
 Paths point at the main checkout even when run from a worktree, and output goes
 to `logs/cron.log`. `show` prints the block, `uninstall` removes it.
 

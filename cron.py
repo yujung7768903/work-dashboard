@@ -3,7 +3,7 @@
 
   python3 cron.py install | uninstall | show
 
-- crontab 의 `# BEGIN work-dashboard` ~ `# END work-dashboard` 구역만 통째로 교체한다. 다른 구역·손으로 쓴 줄은 건드리지 않는다
+- crontab 의 work-dashboard 구역만 교체
 - 작업 목록은 JOBS 하나가 정본이다. 경로는 워크트리에서 실행해도 메인 체크아웃 기준이다
 """
 import os

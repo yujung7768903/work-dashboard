@@ -1,4 +1,4 @@
-"""cron.py — 우리 구역만 교체하고 다른 구역·손으로 쓴 줄은 남긴다"""
+"""cron.py — crontab 의 work-dashboard 구역만 교체"""
 import unittest
 
 import cron
