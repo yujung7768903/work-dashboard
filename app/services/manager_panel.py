@@ -18,6 +18,7 @@ import shlex
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from app.constants import (
@@ -747,10 +748,14 @@ def helpers(manager_home=None, helpers_fn=None, con=None, waits_fn=None):
     팝업 '상세'·'트리' 탭을 채우는 재료다. 대기 표시(waiting)의 권한 대기는 '권한 대기' 칸과 같은 목록
     (권한대기 --json)에 그 세션이 있는지로 정한다 — 칸과 배지가 다른 원천을 보면 배지는 권한 대기인데 칸은 0건이 된다"""
     home = manager_home or globals()["manager_home"]()
-    rows = (helpers_fn or _run_helpers)(home)
+    # 보조·권한대기 두 manager.py 호출은 서로 무관(각 1초 안팎) → 권한대기를 옆 스레드로, DB 연결은 이 스레드만
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waits_future = pool.submit(_fetch_permission_waits, home, waits_fn)
+        rows = (helpers_fn or _run_helpers)(home)
+        fetched_waits = waits_future.result()
     session_ids = [row.get("session_id") for row in rows]
     linked = manager_links.cards(con, session_ids)
-    blocked = permission_sessions(home, waits_fn, con)
+    blocked = _permission_sessions_from(fetched_waits, home, con)
     waits = manager_links.waiting(con, session_ids, blocked)
     waits.update({sid: manager_links.WAIT_PERMISSION for sid in session_ids if sid in blocked})
     return [
@@ -920,9 +925,19 @@ def permission_sessions(manager_home=None, waits_fn=None, con=None):
     """권한 대기 목록에 걸린 세션 id 집합 — 매니저 perm_grant.waiting_sessions 와 같은 규칙.
     권한대기 명령이 없는 예전 매니저면 예전 신호(blocked 할일의 세션 — 통합 뒤면 대시보드 DB, 그 전이면 매니저 DB)로
     돌아간다 — 보조 칸까지 깨지지 않게"""
+    return _permission_sessions_from(_fetch_permission_waits(manager_home, waits_fn), manager_home, con)
+
+
+def _fetch_permission_waits(manager_home, waits_fn):
+    """권한대기 --json, 명령 실패 시 None (DB 안 씀 → 다른 스레드에서 불러도 됨)"""
     try:
-        waits = permission_waits(manager_home, waits_fn)
+        return permission_waits(manager_home, waits_fn)
     except (OSError, RuntimeError, subprocess.SubprocessError):
+        return None
+
+
+def _permission_sessions_from(waits, manager_home, con):
+    if waits is None:
         return manager_links.permission_sessions(manager_home, con)
     return frozenset(item["session_id"] for item in waits if item.get("session_id"))
 

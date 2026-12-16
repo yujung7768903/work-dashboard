@@ -232,10 +232,11 @@ class DictionaryTest(unittest.TestCase):
         """서버가 내려주는 문구(error.·notice.·reason.)는 화면 코드에 없다 — i18n.js 가
         한국어 응답을 사전에서 되짚어 찾기 때문이다. 그 외에 안 쓰는 키가 쌓이면 사전이
         화면과 어긋난 채 자란다"""
+        used = set(used_keys())
         unused = [
             key
             for key in dictionary(DEFAULT_LANGUAGE)
-            if key not in set(used_keys()) and not key.startswith(SERVER_PREFIXES)
+            if key not in used and not key.startswith(SERVER_PREFIXES)
         ]
         self.assertEqual(unused, [])
 

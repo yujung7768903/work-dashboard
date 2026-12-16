@@ -193,3 +193,24 @@ class DetailTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FindPathCacheTest(unittest.TestCase):
+    """찾은 transcript 경로는 기억해 다시 glob 하지 않고, 파일이 옮겨지거나 없어지면 다시 찾는다"""
+
+    def test_remembers_found_path_and_refinds_after_move(self):
+        root = tempfile.mkdtemp()
+        first = os.path.join(root, "proj-a")
+        second = os.path.join(root, "proj-b")
+        os.makedirs(first)
+        os.makedirs(second)
+        path = os.path.join(first, "sid.jsonl")
+        open(path, "w").close()
+        self.assertEqual(transcript.find_path("sid", root), path)
+        with mock.patch.object(transcript.glob, "glob", side_effect=AssertionError("다시 glob 함")):
+            self.assertEqual(transcript.find_path("sid", root), path)
+        moved = os.path.join(second, "sid.jsonl")
+        os.rename(path, moved)
+        self.assertEqual(transcript.find_path("sid", root), moved)
+        os.remove(moved)
+        self.assertIsNone(transcript.find_path("sid", root))

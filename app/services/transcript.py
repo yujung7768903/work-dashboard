@@ -12,6 +12,8 @@ from app.constants import (
     TRANSCRIPT_TAIL_BYTES,
 )
 
+# (루트, 세션 id) → 찾은 transcript 경로
+_FOUND_PATHS = {}
 ROLES = ("user", "assistant")
 USER_ROLE = ROLES[0]
 TEXT_BLOCK = "text"
@@ -63,11 +65,21 @@ def user_prompts(claude_session_id, root=None, max_bytes=HISTORY_HEAD_BYTES):
 
 
 def find_path(claude_session_id, root=None):
-    """~/.claude/projects/<프로젝트>/<세션id>.jsonl. 프로젝트 폴더명은 모르므로 glob"""
+    """~/.claude/projects/<프로젝트>/<세션id>.jsonl. 프로젝트 폴더명은 모르므로 glob, 찾은 경로는 기억
+    glob = 프로젝트 폴더(수백 개)마다 lstat → 매니저 탭 한 번에 세션마다 여러 번, 동시 요청끼리 GIL 경합
+    없는 세션은 기억 안 함(나중에 생김), 기억한 파일이 없어졌으면 다시 찾음"""
     if not claude_session_id:
         return None
-    matches = glob.glob(os.path.join(root or TRANSCRIPT_ROOT, "*", f"{claude_session_id}.jsonl"))
-    return matches[0] if matches else None
+    key = (root or TRANSCRIPT_ROOT, claude_session_id)
+    known = _FOUND_PATHS.get(key)
+    if known and os.path.isfile(known):
+        return known
+    matches = glob.glob(os.path.join(key[0], "*", f"{claude_session_id}.jsonl"))
+    if not matches:
+        _FOUND_PATHS.pop(key, None)
+        return None
+    _FOUND_PATHS[key] = matches[0]
+    return matches[0]
 
 
 def tail(path, max_bytes=TRANSCRIPT_TAIL_BYTES):

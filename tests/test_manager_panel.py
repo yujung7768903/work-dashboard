@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +15,8 @@ from tests.support import temp_db
 KST = timezone(timedelta(hours=9))
 # 수요일 저녁
 NOW = datetime(2026, 11, 11, 19, 58, tzinfo=KST)
+# 두 호출이 서로를 기다리는 한도 — 차례로 돌면 여기서 BrokenBarrierError
+HELPER_CALL_WAIT_SEC = 5
 
 CRONTAB = """MAILTO=""
 */5 * * * * /usr/bin/python3 /home/u/.claude/scripts/resume-limited-jobs.py >/dev/null 2>&1
@@ -725,6 +728,22 @@ class SnapshotTest(unittest.TestCase):
         # 세션 id 는 트리 카드·첫 요청을 찾는 열쇠라 함께 싣는다. 대시보드 DB 가 없으면 카드는 없다
         self.assertEqual(item["session_id"], "s")
         self.assertIsNone(item["card"])
+
+    def test_helpers_run_both_manager_calls_at_once(self):
+        """보조·권한대기 두 manager.py 호출이 겹쳐 돈다 — 차례로 돌면 칸이 두 호출 시간의 합만큼 걸린다"""
+        both_started = threading.Barrier(2, timeout=HELPER_CALL_WAIT_SEC)
+
+        def helpers_fn(_home):
+            both_started.wait()
+            return [{"name": "보조1 | 일", "session_id": "s"}]
+
+        def waits_fn(_home):
+            both_started.wait()
+            return [{"session_id": "s", "source": "request"}]
+
+        payload = manager_panel.snapshot("helpers", now=NOW, helpers_fn=helpers_fn, waits_fn=waits_fn)
+        self.assertIsNone(payload["helpers"]["error"])
+        self.assertEqual(payload["helpers"]["items"][0]["waiting"], "permission")
 
     def test_route_rejects_unknown_part(self):
         with self.assertRaises(Validation):
