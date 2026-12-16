@@ -104,23 +104,28 @@ dashboard assigns their category and the manager links them to todos.
 `python3 dash.py scan-history` summarises your recent history one line per
 session if you want to seed todos from it.
 
-Scheduled jobs live in `bin/schedule.py` (`JOBS`). Run
-`python3 bin/schedule.py install` from the main checkout (it refuses inside a
-worktree): macOS gets launchd agents `work-dashboard.<job>` in
-`~/Library/LaunchAgents`, Linux and WSL get the `# BEGIN work-dashboard` block
-of the crontab. macOS avoids cron because processes it starts cannot read the
-keychain, so `claude` fails with "Not logged in". Output goes to
-`logs/schedule.log`; `show` prints what would be installed, `uninstall` removes it.
+Scheduled jobs live in `bin/schedule.py` (`JOBS`). macOS gets launchd agents
+labelled `work-dashboard.<job>`, Linux and WSL get the `# BEGIN work-dashboard`
+block of the crontab; each job logs to `logs/<job>.log`.
 
-| Schedule | Job |
-| --- | --- |
-| at boot (login on macOS) | `start.sh` — the dashboard server on 9080 |
-| 09:30 daily | `cleanup-build` — [rules & memory cleanup](#rules--memory-cleanup) |
-| 10:00 weekdays | `judge-stale` — closes stale todos |
-| every 10 min | `gtasks-sync` — exits at once while the Google Tasks integration is off |
+| Job | Schedule | What it does |
+| --- | --- | --- |
+| `server` | at boot (login on macOS), after 60 s | `start.sh` — the dashboard server on 9080 |
+| `cleanup-build` | 09:30 daily | [rules & memory cleanup](#rules--memory-cleanup) |
+| `judge-stale` | 10:00 weekdays | closes stale todos |
+| `gtasks-sync` | every 10 min | exits at once while the Google Tasks integration is off |
 
-On WSL, cron does not start by itself: run `sudo service cron start` (or enable
-it in `/etc/wsl.conf` under `[boot]`).
+```sh
+python3 bin/schedule.py show        # what would be installed (plist on macOS, cron lines elsewhere)
+python3 bin/schedule.py install     # from the main checkout; refused inside a worktree
+python3 bin/schedule.py uninstall   # removes everything this repo registered
+```
+
+- Why not cron on macOS: processes cron starts, and their children, cannot read the keychain, so `claude` fails with "Not logged in" (checked 12-16). Installing on macOS also removes the old cron block
+- Every launchd agent sets `AbandonProcessGroup` — by default launchd kills whatever the job started with `nohup … &` when the job exits (12-16)
+- WSL: the cron daemon does not start by itself. Add `command = service cron start` under `[boot]` in `/etc/wsl.conf`, or run `sudo service cron start`
+- Check: `launchctl list | grep work-dashboard` on macOS, `crontab -l` elsewhere
+- work-manager, work-dashboard and second-brain carry the same `bin/schedule.py`; only `NAME`, `LEGACY` and `JOBS` differ. Change all three together
 
 ## Commands
 
