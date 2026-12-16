@@ -104,6 +104,23 @@ dashboard assigns their category and the manager links them to todos.
 `python3 dash.py scan-history` summarises your recent history one line per
 session if you want to seed todos from it.
 
+Scheduled jobs live in `cron.py` (`JOBS`), the same on macOS, Linux and WSL —
+macOS uses cron too, not launchd. `python3 cron.py install` writes them into the
+`# BEGIN work-dashboard` … `# END work-dashboard` block of your crontab and
+replaces only that block; other repos' blocks and hand-written lines stay.
+Paths point at the main checkout even when run from a worktree, and output goes
+to `logs/cron.log`. `show` prints the block, `uninstall` removes it.
+
+| Schedule | Job |
+| --- | --- |
+| at boot | `start.sh` — the dashboard server on 9080 |
+| 09:30 daily | `cleanup-build` — [rules & memory cleanup](#rules--memory-cleanup) |
+| 10:00 weekdays | `judge-stale` — closes stale todos |
+| every 10 min | `gtasks-sync` — exits at once while the Google Tasks integration is off |
+
+On WSL, cron does not start by itself: run `sudo service cron start` (or enable
+it in `/etc/wsl.conf` under `[boot]`).
+
 ## Commands
 
 | Command | When | What it does |
@@ -374,9 +391,7 @@ A verdict under 0.7 confidence changes nothing. Todos held by a live session
 are never judged. Everything is reversible
 from the board — the note line says why it moved.
 
-```cron
-0 10 * * 1-5 /usr/bin/python3 /absolute/path/work-dashboard/dash.py judge-stale >/dev/null 2>&1
-```
+Scheduled by `cron.py` at 10:00 on weekdays.
 
 ```bash
 python3 dash.py judge-stale --dry-run [--limit N]   # see verdicts without writing anything
@@ -401,9 +416,7 @@ text, so only changed items are asked again.
 | move | kept until brain injection is on, then copied to `moved:<key>` and removed | same | same |
 | later | shown again at the next build | same | same |
 
-```cron
-30 9 * * * /usr/bin/python3 /absolute/path/work-dashboard/dash.py cleanup-build >> /absolute/path/work-dashboard/logs/cleanup-build.log 2>&1
-```
+Scheduled by `cron.py` at 09:30 daily.
 
 ### Starting a todo
 
@@ -583,18 +596,14 @@ python3 dash.py gtasks-sync
 
 **Run `--dry-run` first** — every open todo is created on Google.
 
-The API has no webhooks, so calling it on a schedule is the only option, and
-**nothing is scheduled by default** — with no schedule in place it runs only when
-`Sync now` is pressed. The settings screen says exactly that
+The API has no webhooks, so calling it on a schedule is the only option.
+`python3 cron.py install` schedules it every ten minutes; with no schedule in
+place it runs only when `Sync now` is pressed. The settings screen says exactly that
 (`no schedule | Never synced`). Rather than printing a hard-coded interval,
 it reads `StartInterval` from launchd (`~/Library/LaunchAgents/*.plist`) and
 looks for `gtasks-sync` in `crontab -l` — telling someone who scheduled nothing
 that it runs "every 10 minutes" would be a lie.
 
-```bash
-# every ten minutes. crontab -e
-*/10 * * * * cd ~/work/work-dashboard && /usr/bin/python3 dash.py gtasks-sync >> /tmp/gtasks.log 2>&1
-```
 
 ### Sync rules
 
