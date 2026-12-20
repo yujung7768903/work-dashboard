@@ -107,9 +107,9 @@ def _status(skip_reason, runs, asks):
     """asks: 항목에 걸린 질문(id 순, kind·status)"""
     if skip_reason:
         return "skipped"
-    open_kind = next((ask["kind"] for ask in asks if ask["status"] == "open"), None)
-    if open_kind:
-        return PENDING[open_kind]
+    open_kinds = {ask["kind"] for ask in asks if ask["status"] == "open"}
+    if open_kinds:
+        return PENDING["decision" if "decision" in open_kinds else "confirm"]
     if any(run["status"] == "running" for run in runs):
         return "doing"
     tried = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["status"] != "planned"]

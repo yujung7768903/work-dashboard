@@ -1,5 +1,4 @@
 """할일 결정·확인 질문과 할일 status. 답하기·취소는 version 으로 먼저 반영된 쪽만 이김"""
-import sqlite3
 from contextlib import contextmanager
 
 from app.db import now
@@ -13,8 +12,8 @@ CLOSED = ("done", "invalid")
 
 
 def open_ask(con, todo_id, kind, question, *, item_id=None, run_id=None, session_id=None, options=None, after=None):
-    """열린 질문 하나 → ask id. 할일당 열린 질문은 하나, 할일 status 는 PENDING[kind].
-    after: 질문이 닫히면 돌아갈 status, 없으면 지금 status"""
+    """열린 질문 하나 → ask id. 할일 status 는 열린 질문들로 정함(_pending)
+    after: 질문이 모두 닫히면 돌아갈 status, 없으면 지금 status. 이미 열린 질문이 있으면 가장 오래된 것의 값"""
     if kind not in ASK_KINDS:
         raise PlanError(f"질문 종류는 {ASK_KINDS} 중 하나: {kind!r}")
     if not (question or "").strip():
@@ -38,17 +37,16 @@ def open_ask(con, todo_id, kind, question, *, item_id=None, run_id=None, session
             raise PlanError(f"이 항목의 수행이 아님: {run_id}")
         if after is not None and after not in SETTABLE:
             raise PlanError(f"닫힌 뒤 status 는 {SETTABLE} 중 하나: {after!r}")
-        try:
-            ask_id = _change(
-                con, todo_id, PENDING[kind],
-                "INSERT INTO todo_asks(todo_id, item_id, run_id, session_id, kind, question, prev_status, created_at)"
-                " VALUES(?,?,?,?,?,?,?,?)",
-                (todo_id, item_id, run_id, session_id, kind, question, after or todo["status"], now()),
-            )
-        except sqlite3.IntegrityError as error:
-            if "todo_asks.todo_id" in str(error):
-                raise PlanError("이 할일에 열린 질문이 이미 있음") from error
-            raise
+        oldest = con.execute(
+            "SELECT prev_status FROM todo_asks WHERE todo_id=? AND status='open' ORDER BY id LIMIT 1", (todo_id,)
+        ).fetchone()
+        ask_id = _change(
+            con, todo_id, None,
+            "INSERT INTO todo_asks(todo_id, item_id, run_id, session_id, kind, question, prev_status, created_at)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (todo_id, item_id, run_id, session_id, kind, question,
+             oldest["prev_status"] if oldest else after or todo["status"], now()),
+        )
         con.executemany(
             "INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)",
             [
@@ -60,7 +58,7 @@ def open_ask(con, todo_id, kind, question, *, item_id=None, run_id=None, session
 
 
 def answer_ask(con, ask_id, version, *, option_id=None, text=None, via, status=None):
-    """열린 질문에 답 저장, 할일 status 는 status(없으면 질문 열기 전 값). synchronous=FULL"""
+    """열린 질문에 답 저장. 할일 status 는 _close. synchronous=FULL"""
     if option_id is None and not (text or "").strip():
         raise PlanError("선택지나 답 문장이 필요함")
     with _full_sync(con), write(con):
@@ -75,22 +73,20 @@ def answer_ask(con, ask_id, version, *, option_id=None, text=None, via, status=N
 
 
 def cancel_ask(con, ask_id, version, *, status=None):
-    """열린 질문 취소, 할일 status 는 status(없으면 질문 열기 전 값)"""
+    """열린 질문 취소. 할일 status 는 _close"""
     with write(con):
         _close(con, ask_id, version, status, "status='cancelled'", ())
 
 
 def set_status(con, todo_id, status):
-    """질문 없이 할일 status 를 정함. 열린 질문이 있으면 취소"""
+    """질문 없이 할일 status 를 정함. 열린 질문은 모두 취소"""
     if status not in SETTABLE:
         raise PlanError(f"질문 없이 정하는 status 는 {SETTABLE} 중 하나: {status!r}")
     with write(con):
         if not con.execute("SELECT 1 FROM todos WHERE id=?", (todo_id,)).fetchone():
             raise PlanError(f"없는 할일: {todo_id}")
-        ask = con.execute("SELECT id FROM todo_asks WHERE todo_id=? AND status='open'", (todo_id,)).fetchone()
-        if ask:
-            _change(con, todo_id, status, "UPDATE todo_asks SET status='cancelled', version=version+1 WHERE id=?",
-                    (ask["id"],))
+        if open_asks_of(con, todo_id):
+            _change(con, todo_id, status, _CANCEL_OPEN, (todo_id,))
         else:
             _change(con, todo_id, status)
 
@@ -156,17 +152,27 @@ def mark_delivered(con, ask_id):
         con.execute("UPDATE todo_asks SET delivered_at=? WHERE id=?", (now(), ask_id))
 
 
-def open_ask_of(con, todo_id):
-    """할일의 열린 질문 행, 없으면 None"""
-    return con.execute("SELECT * FROM todo_asks WHERE todo_id=? AND status='open'", (todo_id,)).fetchone()
+def open_asks_of(con, todo_id):
+    """할일의 열린 질문 행들, 오래된 것부터"""
+    return con.execute("SELECT * FROM todo_asks WHERE todo_id=? AND status='open' ORDER BY id", (todo_id,)).fetchall()
+
+
+_CANCEL_OPEN = "UPDATE todo_asks SET status='cancelled', version=version+1 WHERE todo_id=? AND status='open'"
 
 
 def _close(con, ask_id, version, status, assignments, params):
+    """할일 status — 다른 열린 질문이 남으면 그것들로(끝내는 status 면 남은 질문 취소, 그 밖 status 는 남은 질문이
+    닫힌 뒤 돌아갈 값), 마지막이면 status, 없으면 질문 열기 전 값"""
     if status is not None and status not in SETTABLE:
         raise PlanError(f"답한 뒤 status 는 {SETTABLE} 중 하나: {status!r}")
     ask = con.execute("SELECT todo_id, prev_status FROM todo_asks WHERE id=?", (ask_id,)).fetchone()
     if not ask:
         raise PlanError(f"없는 질문: {ask_id}")
+    if status in CLOSED:
+        con.execute(_CANCEL_OPEN + " AND id<>?", (ask["todo_id"], ask_id))
+    elif status:
+        con.execute("UPDATE todo_asks SET prev_status=? WHERE todo_id=? AND status='open' AND id<>?",
+                    (status, ask["todo_id"], ask_id))
     _change(
         con, ask["todo_id"], status or ask["prev_status"] or "todo",
         f"UPDATE todo_asks SET {assignments}, version=version+1 WHERE id=? AND status='open' AND version=?",
@@ -175,13 +181,15 @@ def _close(con, ask_id, version, status, assignments, params):
 
 
 def _change(con, todo_id, status, ask_sql=None, params=()):
-    """질문 행과 할일 status 를 함께 바꾸는 유일한 곳 → 질문 쓰기의 lastrowid. 트랜잭션은 부르는 쪽"""
+    """질문 행과 할일 status 를 함께 바꾸는 유일한 곳 → 질문 쓰기의 lastrowid. 트랜잭션은 부르는 쪽
+    - 쓴 뒤 열린 질문이 남으면 status 대신 그 질문들의 대기 status"""
     ask_id = None
     if ask_sql:
         cursor = con.execute(ask_sql, params)
         if not cursor.rowcount:
             raise StaleError(f"이미 닫혔거나 바뀐 질문 (할일 {todo_id})")
         ask_id = cursor.lastrowid
+    status = _pending(con, todo_id) or status
     stamp = now()
     con.execute(
         "UPDATE todos SET status=?, updated_at=?,"
@@ -189,6 +197,12 @@ def _change(con, todo_id, status, ask_sql=None, params=()):
         (status, stamp, status in CLOSED, stamp, todo_id),
     )
     return ask_id
+
+
+def _pending(con, todo_id):
+    """열린 질문 중 결정이 있으면 pending_decision, 그 밖 열린 질문이 있으면 pending_confirm, 없으면 None"""
+    kinds = {row["kind"] for row in open_asks_of(con, todo_id)}
+    return PENDING["decision"] if "decision" in kinds else PENDING["confirm"] if kinds else None
 
 
 @contextmanager

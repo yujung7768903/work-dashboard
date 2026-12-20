@@ -160,6 +160,31 @@ class TrackerTest(unittest.TestCase):
         reason = self.con.execute("SELECT mgr_reason FROM todos WHERE id=?", (tid,)).fetchone()[0]
         self.assertEqual(reason, "tracker: 세부 할일 1개 모두 완료")
 
+    def test_close_answers_every_confirm_and_keeps_open_decision(self):
+        tid = self._todo()
+        asks = [progress.open_ask(self.con, tid, kind, q) for kind, q in
+                (("confirm", "하나"), ("decision", "고를 것"), ("action", "둘"))]
+        self.assertIsNone(tracking.close(self.con, tid, "report", "근거"))
+        rows = [tuple(self.con.execute("SELECT status, answer FROM todo_asks WHERE id=?", (a,)).fetchone()) for a in asks]
+        self.assertEqual(rows, [("answered", "근거"), ("open", None), ("answered", "근거")])
+        self.assertEqual(self._status(tid), "pending_decision")
+        self.assertEqual(tracking.take_unreported(self.con), [])
+
+    def test_close_answers_every_confirm(self):
+        tid = self._todo()
+        asks = [progress.open_ask(self.con, tid, kind, q) for kind, q in (("confirm", "하나"), ("action", "둘"))]
+        self.assertIsNotNone(tracking.close(self.con, tid, "report", "근거"))
+        self.assertEqual([self.con.execute("SELECT status FROM todo_asks WHERE id=?", (a,)).fetchone()[0] for a in asks],
+                         ["answered", "answered"])
+        self.assertEqual(self._status(tid), "done")
+
+    def test_every_confirm_must_resolve(self):
+        tid = self._todo()
+        progress.open_ask(self.con, tid, "confirm", "하나")
+        progress.open_ask(self.con, tid, "confirm", "둘")
+        verdicts = iter(['{"resolved": true, "reason": "됨"}', '{"resolved": false, "reason": "둘이 남음"}'])
+        self.assertFalse(tracker._resolves(self.con, tid, "근거", lambda text: next(verdicts)))
+
     def test_planning_item_alone_is_not_done(self):
         tid = self._todo()
         run = progress.claim(self.con, self.sid, tid)

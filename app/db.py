@@ -243,7 +243,7 @@ CREATE TABLE IF NOT EXISTS todo_asks(
     created_at TEXT NOT NULL,
     CHECK(status <> 'answered' OR answered_at IS NOT NULL)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS todo_asks_one_open ON todo_asks(todo_id) WHERE status = 'open';
+DROP INDEX IF EXISTS todo_asks_one_open;
 CREATE INDEX IF NOT EXISTS todo_asks_by_item ON todo_asks(item_id);
 CREATE TABLE IF NOT EXISTS ask_options(
     id INTEGER PRIMARY KEY,
@@ -1229,6 +1229,15 @@ def manager_task_columns():
     return columns
 
 
+# 할일 한 줄에 보일 질문 id — 열린 질문(결정 먼저, 최근 것), 없으면 마지막 질문
+SHOWN_ASK = (
+    "COALESCE((SELECT id FROM todo_asks WHERE todo_id = {0} AND status = 'open' ORDER BY kind = 'decision' DESC, id DESC"
+    " LIMIT 1), (SELECT MAX(id) FROM todo_asks WHERE todo_id = {0}))"
+)
+
+ASKED_AT = "COALESCE((SELECT MAX(created_at) FROM todo_asks WHERE todo_id = t.id AND status = 'open'), a.created_at)"
+
+
 def manager_tasks_view_sql():
     plain = ", ".join(f"t.mgr_{name} AS {name}" for name in MANAGER_TASK_PLAIN)
     options = (
@@ -1239,7 +1248,7 @@ def manager_tasks_view_sql():
         "CREATE VIEW manager_tasks AS SELECT t.id, COALESCE(t.mgr_title, t.title) AS title, "
         f"t.priority, t.status, {plain}, "
         f"COALESCE(t.mgr_created_at, {_LOCAL.format('t.created_at')}) AS created_at, "
-        f"MAX(COALESCE(t.mgr_updated_at, {_LOCAL.format('t.updated_at')}), COALESCE({_LOCAL.format('a.created_at')}, '')) "
+        f"MAX(COALESCE(t.mgr_updated_at, {_LOCAL.format('t.updated_at')}), COALESCE({_LOCAL.format(ASKED_AT)}, '')) "
         "AS updated_at, "
         "a.id AS ask_id, a.kind AS ask_kind, a.status AS ask_status, a.session_id AS ask_session_id, "
         "a.question AS detail, "
@@ -1249,8 +1258,7 @@ def manager_tasks_view_sql():
         "a.answer, a.answered_at, a.answered_via AS answer_via, a.delivered_at, "
         f"(SELECT {OPTION_KEY.format('o')} FROM ask_options o WHERE o.id = a.answer_option_id) AS answer_choice, "
         "t.id AS todo_id, t.origin, t.legacy_task_id, t.role, t.parent_id, t.queue_pos "
-        "FROM todos t LEFT JOIN todo_asks a ON a.id = COALESCE((SELECT id FROM todo_asks WHERE todo_id = t.id"
-        " AND status = 'open'), (SELECT MAX(id) FROM todo_asks WHERE todo_id = t.id))"
+        f"FROM todos t LEFT JOIN todo_asks a ON a.id = {SHOWN_ASK.format('t.id')}"
     )
 
 

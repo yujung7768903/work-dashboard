@@ -62,16 +62,22 @@ def migrate(con):
 
 def close(con, todo_id, kind, evidence):
     """열린 할일을 done 으로 닫고 근거를 남김(closure·reason). 열린 확인 질문은 근거로 답하고 결정 질문은 취소
-    → closure id, 이미 닫혔으면 None"""
+    - 확인 질문과 결정 질문이 함께 열려 있으면 확인 질문만 답하고 할일은 그대로
+    → closure id, 이미 닫혔거나 닫지 않았으면 None"""
     if kind not in KINDS:
         raise progress.PlanError(f"근거 종류는 {KINDS} 중 하나: {kind!r}")
     with progress.write(con):
         if not con.execute(f"SELECT 1 FROM todos WHERE id=? AND {OPEN}", (todo_id,)).fetchone():
             return None
-        ask = progress.open_ask_of(con, todo_id)
-        if ask and ask["kind"] in ANSWER_KINDS:
-            progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA, status="done")
-        else:
+        opened = progress.open_asks_of(con, todo_id)
+        asks = [ask for ask in opened if ask["kind"] in ANSWER_KINDS]
+        keep = bool(asks) and len(asks) < len(opened)
+        for ask in asks:
+            progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA,
+                                status="done" if ask is asks[-1] and not keep else None)
+        if keep:
+            return None
+        if not asks:
             progress.set_status(con, todo_id, "done")
         note = f"{VIA}: {evidence}"
         con.execute("UPDATE todos SET mgr_reason = CASE WHEN COALESCE(mgr_reason, '') = '' THEN ?"
@@ -194,19 +200,21 @@ def judge(question, evidence, ask_fn=None):
 
 
 def _resolves(con, todo_id, evidence, ask_fn):
-    """열린 확인 질문이 없거나 근거로 해소됨 → True. 미해소면 맥락 한 줄(같은 근거는 한 번만 물음)"""
-    ask = progress.open_ask_of(con, todo_id)
-    if not ask or ask["kind"] not in ANSWER_KINDS:
+    """열린 확인 질문이 없거나 모두 근거로 해소됨 → True. 미해소면 맥락 한 줄(같은 근거는 한 번만 물음)"""
+    asks = [ask for ask in progress.open_asks_of(con, todo_id) if ask["kind"] in ANSWER_KINDS]
+    if not asks:
         return True
     head = UNRESOLVED.format(evidence=evidence, reason="")
     if any(c["body"].startswith(head) for c in contexts.for_todo(con, todo_id)):
         return False
-    verdict = judge(ask["question"], evidence, ask_fn)
-    if verdict is None:
-        return False
-    if not verdict["resolved"]:
-        contexts.add(con, todo_id, CONTEXT_SOURCE, UNRESOLVED.format(evidence=evidence, reason=verdict["reason"]))
-    return verdict["resolved"]
+    for ask in asks:
+        verdict = judge(ask["question"], evidence, ask_fn)
+        if verdict is None:
+            return False
+        if not verdict["resolved"]:
+            contexts.add(con, todo_id, CONTEXT_SOURCE, UNRESOLVED.format(evidence=evidence, reason=verdict["reason"]))
+            return False
+    return True
 
 
 def items_done(con, todo_id):

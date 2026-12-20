@@ -1,6 +1,8 @@
 """매니저 결정·확인 줄 제목 — 질문이 걸린 세부 할일 경로"""
 import re
 
+from app.db import SHOWN_ASK
+
 SEPARATOR = " › "
 # 보조 세션 번호 — '보조2 | ' 접두어·'(보조4)' 괄호는 통째로, 문장 속 '보조3' 은 '보조' 로
 _HELPER_PREFIX = re.compile(r"^\s*보조\d+\s*[|:]\s*")
@@ -35,11 +37,11 @@ def with_task(con, item):
 
 
 def _ask_path(con, todo_id):
-    """할일의 마지막 질문 → {todo_id, todo_title, stage_title, item_title, question}. 세부 할일에 안 걸렸으면 None"""
+    """할일 줄에 보이는 질문(SHOWN_ASK) → {todo_id, todo_title, stage_title, item_title, question}. 세부 할일에 안 걸렸으면 None"""
     row = con.execute(
         "SELECT t.id AS todo_id, t.title AS todo_title, s.title AS stage_title, i.title AS item_title, a.question"
         " FROM todo_asks a JOIN stage_items i ON i.id = a.item_id JOIN todo_stages s ON s.id = i.stage_id"
-        " JOIN todos t ON t.id = a.todo_id WHERE a.id = (SELECT MAX(id) FROM todo_asks WHERE todo_id=?)",
-        (todo_id,),
+        f" JOIN todos t ON t.id = a.todo_id WHERE a.id = {SHOWN_ASK.format('?')}",
+        (todo_id, todo_id),
     ).fetchone()
     return dict(row) if row else None
