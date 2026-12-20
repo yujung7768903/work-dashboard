@@ -7,7 +7,7 @@ from app.constants import (
     CLOSED_STATUSES,
 )
 from app import progress
-from app.db import meta_get, meta_set
+from app.db import BLOCKED_EXTERNAL, CONDITION_PREFIX, meta_get, meta_set
 from app.repositories import categories as category_repo
 from app.repositories import labels as label_repo
 from app.repositories import sessions as session_repo
@@ -172,7 +172,19 @@ def _with_conditions(con, todo):
         **todo,
         "precondition_items": precondition.items(con, todo["precondition"]),
         "labels": label_repo.list_by_todo(con, todo["id"]),
+        "external_conditions": _external_conditions(con, todo),
     }
+
+
+def _external_conditions(con, todo):
+    """외부 조건 대기면 '[조건]' 맥락 글들, 아니면 []"""
+    if todo.get("mgr_blocked") != BLOCKED_EXTERNAL:
+        return []
+    rows = con.execute(
+        "SELECT body FROM todo_contexts WHERE todo_id=? AND body LIKE ? ORDER BY created_at, id",
+        (todo["id"], CONDITION_PREFIX + "%"),
+    )
+    return [row["body"][len(CONDITION_PREFIX):].strip() for row in rows]
 
 
 def scope_guard_block(con, jira_id):

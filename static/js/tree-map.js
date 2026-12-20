@@ -44,6 +44,7 @@ export const STATUS_LABEL = {
 const WAITING_LABEL = {
   permission: t("tree.waitingPermission"),
   input: t("tree.waitingInput"),
+  external: t("tree.waitingExternal"),
 };
 // 확대 범위. 너무 작으면 글자가 점이 되고, 너무 크면 카드 한 장이 화면을 덮는다
 const MIN_ZOOM = 0.25;

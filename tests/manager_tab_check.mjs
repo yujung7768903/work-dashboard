@@ -146,29 +146,13 @@ const PAYLOAD = {
     ],
   },
 };
-// 선행 대기 — 다른 할일이 끝나야 하는 일. 결정 대기와 다른 칩, 줄 아랫줄은 남은 사전 조건
-PAYLOAD.waits = {
-  error: null,
-  items: [
-    {
-      id: 9, title: "문의 자동화에 KT 로그 붙이기", state: "prereq", detail: "muni log_search", priority: 3, priority_max: 3,
-      since: agoMinutes(30), held: false,
-      prereqs: [
-        { id: 168, title: "KT 서버 로그 경로", status: "todo", finished: false },
-        { id: 169, title: "KT 로그 Lambda 배포", status: "pending_confirm", finished: false },
-      ],
-      popup: { detail: "muni log_search", next_step: "168·169 처리 뒤 PR #69 머지", session_id: null, source_ref: null,
-        request: { status: "no_session" } },
-    },
-  ],
-};
 // 권한 대기 — 권한·로그인 막힘(ask --blocked permission). 결정 대기와 따로 세고 다른 칩. 예전 ask 가 결정으로 남긴 막힘은 답 칸
 PAYLOAD.permissions = {
   error: null,
   items: [
     {
       id: 223, title: "에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기", kind: "decision", state: "permission",
-      detail: "로그인 화면에서 멈춤", priority: 2, priority_max: 3, since: agoMinutes(10), held: false, prereqs: [],
+      detail: "로그인 화면에서 멈춤", priority: 2, priority_max: 3, since: agoMinutes(10), held: false,
       popup: { detail: "로그인 화면에서 멈춤", next_step: "에이전트 크롬에서 로그인", session_id: null, source_ref: null,
         request: { status: "no_session" } },
     },
@@ -185,42 +169,13 @@ const DECISION_ONE = {
   ], recommend: "A", answer_state: "unanswered", answer: null, answer_choice: null, job: null,
 };
 const decisionFetched = [];
-// 단계 행의 결정 — 답하는 상자는 '결정할 것' 아래 원래 자리
-const STEPPED = {
-  id: 181, title: "수정 범위 결정", state: "decision", detail: "필터 무력화", priority: 2, priority_max: 3, prereqs: [],
-  task_id: 42,
-  popup: { detail: "필터 무력화", next_step: "A/B/C 중 고르기", session_id: null, request: { status: "no_session" } },
-};
 // 확인 대기 팝업의 '확인하기' 칸이 열 때 받는 한 건(app/services/task_report.py)
 const reportFetched = [];
 const helperFetched = [];
-const managerTaskFetched = [];
-const prereqPosted = [];
 const todoFetched = [];
 // 매니저 할일 = 할일 행 → 할일 상세가 같은 id 로 받는 제목
 const TODO_TITLES = { 87: "우선순위 출처", 61: "보조 한도", 88: "미분류 결정" };
 globalThis.fetch = async (url, options) => {
-  if (url === "/api/prereq-action") {
-    const body = JSON.parse(options.body);
-    prereqPosted.push(body);
-    // 선행이 모두 풀린 할일 — 선행 대기에서 빠져 결정 대기가 된다
-    return {
-      ok: true, status: 200,
-      json: async () => ({ task: { id: body.task_id, title: "문의 자동화에 KT 로그 붙이기", state: "decision", detail: null,
-        priority: 3, priority_max: 3, prereqs: [{ id: 169, title: "KT 로그 Lambda 배포", status: "done", finished: true }],
-        popup: { detail: "muni", next_step: null, session_id: null, request: { status: "no_session" } } } }),
-    };
-  }
-  if (url.startsWith("/api/manager-task/")) {
-    const id = Number(url.split("/").at(-1));
-    managerTaskFetched.push(id);
-    if (id === 181) return { ok: true, status: 200, json: async () => STEPPED };
-    return {
-      ok: true, status: 200,
-      json: async () => ({ id, title: "KT 서버 로그 경로", state: "action", detail: null, priority: 2, priority_max: 3,
-        prereqs: [], popup: { detail: "catalina", next_step: "7일 삭제 크론", session_id: null, request: { status: "no_session" } } }),
-    };
-  }
   if (url.startsWith("/api/decisions/")) {
     decisionFetched.push(url);
     return { ok: true, status: 200, json: async () => DECISION_ONE };
@@ -286,7 +241,7 @@ assert.match(manager.cycleText({ days: { kind: "dow", values: [3] }, time: { kin
 await manager.renderManager();
 
 // 처음은 작업 탭 — 그 탭 칸만 받고, 설정 판은 숨긴다
-assert.deepEqual([...fetched].sort(), ["candidates", "confirms", "decisions", "dones", "helpers", "permissions", "waits"], "작업 탭 칸만 받는다");
+assert.deepEqual([...fetched].sort(), ["candidates", "confirms", "decisions", "dones", "helpers", "permissions"], "작업 탭 칸만 받는다");
 
 // 후보 할일 — 머리는 후보 수가 아니라 '대기 중 N건' 한 줄. 줄은 '#id 우선순위 제목', 아래 카테고리 칩, 옆 상태
 assert.equal(elements["mgr-candidates-count"].textContent, "대기 중 2건");
@@ -445,64 +400,6 @@ assert.doesNotMatch(modal.className, /\bwide\b/);
 await openTab("detail");
 assert.equal(popPane("detail").hidden, false);
 assert.doesNotMatch(modal.className, /\bwide\b/);
-
-// 선행 대기 — 칩은 '선행 대기'(결정 대기와 다른 색), 아랫줄은 남은 사전 조건. 팝업 맨 위에 사전 조건 목록,
-// 답하는 칸은 없다. 사전 조건을 누르면 그 할일 한 건을 받아 그 팝업으로 바뀐다(직접 할 일이면 완료·진행 상황 칸)
-const waitRows = elements["mgr-waits"].children;
-assert.equal(elements["mgr-waits-count"].textContent, "1");
-assert.deepEqual(texts(waitRows[0]), ["#9 3/3 문의 자동화에 KT 로그 붙이기", "#168 · #169 끝나야 함", "선행 대기", "30m 전"]);
-assert.match(waitRows[0].children[1].children[0].className, /\bprereq\b/);
-waitRows[0].listeners.click();
-assert.equal(headTitle(), "#9 문의 자동화에 KT 로그 붙이기");
-const waitBody = popPane("detail").children;
-assert.deepEqual(waitBody.map((section) => section.children[0].textContent),
-  ["사용자 요청", "사전 조건", "지금까지 한 일", "결정할 것"]);
-const prereqItems = waitBody[1].children[1].children;
-assert.equal(prereqItems.length, 2);
-const firstPrereq = prereqItems[0].children[0];
-assert.deepEqual(firstPrereq.children.map((kid) => kid.textContent), ["#168 KT 서버 로그 경로", "남음"]);
-assert.deepEqual(prereqItems[1].children[0].children.map((kid) => kid.textContent), ["#169 KT 로그 Lambda 배포", "확인 대기"]);
-// 사전 조건 줄 상자 안, 상태 칩(남음) 바로 오른쪽 케밥 — 제거하기·완료 처리하기. 누르기 전에 되묻고, 처리 뒤 선행 대기·결정 대기 칸을 다시 읽고
-// 팝업을 갱신된 할일로 다시 그린다(선행이 풀리면 답하는 칸이 생긴다). 끝난 사전 조건은 닫을 것이 없어 제거만 있다
-// 테두리는 줄(li.prereq-row)이 그려 케밥이 상자 밖에 따로 떠 있지 않다
-assert.match(prereqItems[0].className, /\bprereq-row\b/);
-assert.equal(prereqItems[0].children.length, 2, "줄 상자 안에 여는 버튼과 케밥만 있다");
-const kebab = prereqItems[0].children[1];
-assert.match(kebab.className, /\bws-menu\b/);
-assert.equal(kebab.children[0].textContent, "⋮");
-assert.equal(kebab.children[1].hidden, true);
-assert.deepEqual(kebab.children[1].children.map((kid) => kid.textContent), ["사전 조건 제거하기", "완료 처리하기"]);
-kebab.children[0].listeners.click({ stopPropagation() {} });
-assert.equal(kebab.children[1].hidden, false);
-const asked = [];
-globalThis.confirm = (text) => (asked.push(text), false);
-kebab.children[1].children[1].listeners.click({ stopPropagation() {} });
-await new Promise((resolve) => setTimeout(resolve, 0));
-assert.deepEqual(prereqPosted, [], "되물어 취소하면 보내지 않는다");
-assert.match(asked[0], /#168 KT 서버 로그 경로/);
-globalThis.confirm = (text) => (asked.push(text), true);
-fetched.length = 0;
-await kebab.children[1].children[0].listeners.click({ stopPropagation() {} });
-assert.deepEqual(prereqPosted, [{ task_id: 9, prereq_id: 168, action: "remove" }]);
-assert.match(asked[1], /#9/);
-assert.deepEqual([...fetched].sort(), ["decisions", "permissions", "waits"]);
-assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
-  ["사용자 요청", "사전 조건", "지금까지 한 일", "결정할 것", "답하기"]);
-const finishedItem = popPane("detail").children[1].children[1].children[0];
-assert.deepEqual(finishedItem.children[1].children[1].children.map((kid) => kid.textContent), ["사전 조건 제거하기"]);
-waitRows[0].listeners.click();
-const reopenedPrereq = popPane("detail").children[1].children[1].children[0].children[0];
-reportFetched.length = 0;
-reopenedPrereq.listeners.click({ stopPropagation() {} });
-for (let i = 0; !managerTaskFetched.length || headTitle() !== "#168 KT 서버 로그 경로"; i += 1) {
-  assert.ok(i < 50, "사전 조건 할일 팝업이 열려야 한다");
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
-assert.deepEqual(managerTaskFetched, [168]);
-assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
-  ["사용자 요청", "지금까지 한 일", "결정할 것", "완료·진행 상황 알리기"]);
-assert.deepEqual(reportFetched, ["/api/task-reports/168"]);
-reportFetched.length = 0;
 
 // 완료 확인 대기 — 결정 대기와 같은 줄 모양, 같은 팝업. 우선순위가 없으면 보드처럼 '-'
 const confirmRows = elements["mgr-confirms"].children;
@@ -789,14 +686,6 @@ assert.equal(elements["mgr-decisions-count"].textContent, "1");
 await refresh.listeners.click();
 assert.notEqual(elements["mgr-decisions"].children[0].className, "mgr-error");
 
-// 단계 행의 결정 — '답하기' 칸이 '결정할 것' 아래에 그대로 있다
-decisionFetched.length = 0;
-await manager.openManagerTask(181);
-const stepBody = popPane("detail").children;
-assert.deepEqual(stepBody.map((section) => section.children[0].textContent),
-  ["사용자 요청", "지금까지 한 일", "결정할 것", "답하기"]);
-assert.equal(stepBody[3].children[1].className, "dec-loader");
-assert.deepEqual(decisionFetched, ["/api/decisions/181"]);
 // 권한 대기 팝업 — 결정으로 남은 막힘(223)은 답 칸, 직접 할 일로 남은 막힘은 완료 칸. 트리 없는 카드의 대기 표시는 '권한 대기'
 elements["mgr-permissions"].children[0].listeners.click();
 assert.equal(headTitle(), "#223 에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기");

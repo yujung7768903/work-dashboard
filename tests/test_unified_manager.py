@@ -51,7 +51,6 @@ class UnifiedPanelTest(Fixture):
     def test_manager_tab_reads_dashboard_view_not_manager_db(self):
         decision = self.ask(self.todo("락 방식", 3), "락 방식 고르기")
         blocked = self.ask(self.todo("로그인", 2, blocked="permission", session_id="s-perm"), "로그인해 주기", "confirm")
-        prereq = self.todo("선행 남음", 2, after_ids=str(decision))
         confirm = self.ask(self.todo("확인 대기", 2), "결과 확인", "confirm")
         ids = lambda items: [item["id"] for item in items]  # noqa: E731
         self.assertEqual(ids(manager_panel.decisions(NOW, manager_home=self.home, con=self.con)), [decision])
@@ -59,12 +58,14 @@ class UnifiedPanelTest(Fixture):
         waits = lambda _home: [{"source": "task", "task_id": blocked, "session_id": "s-perm"}]  # noqa: E731
         self.assertEqual(ids(manager_panel.permissions(NOW, manager_home=self.home, con=self.con, waits_fn=waits)),
                          [blocked])
-        self.assertEqual(ids(manager_panel.waits(NOW, manager_home=self.home, con=self.con)), [prereq])
         self.assertEqual(ids(manager_panel.confirms(NOW, manager_home=self.home, con=self.con)), [confirm])
-        item = manager_panel.task_item(prereq, NOW, manager_home=self.home, con=self.con)
-        self.assertEqual(item["prereqs"],
-                         [{"id": decision, "title": "락 방식", "status": "pending_decision", "finished": False}])
+        self.assertEqual(manager_panel.task_item(decision, NOW, manager_home=self.home, con=self.con)["state"], "decision")
         self.assertEqual(manager_links.permission_sessions(self.home, self.con), frozenset({"s-perm"}))
+
+    def test_external_decision_shows_with_its_own_state(self):
+        task = self.ask(self.todo("배포 공지", 2, blocked="external"), "공지 문구")
+        [item] = manager_panel.decisions(NOW, manager_home=self.home, con=self.con)
+        self.assertEqual((item["id"], item["state"]), (task, "external"))
 
     def test_without_flag_keeps_legacy_manager_db(self):
         con = temp_db()
@@ -118,11 +119,11 @@ class CandidatesTest(Fixture):
         mid = self.todo("중간", 3)
         extra = self.todo("중간 둘째", 3)
         self.todo("끝남", 9, status="done")
-        # 기다리는 할일 — 결정 대기·확인 대기·권한 대기·선행 남음(매니저)·선행 남음(대시보드 연결)·열린 질문
+        # 기다리는 할일 — 결정 대기·확인 대기·권한 대기·외부 조건 대기·선행 남음(대시보드 연결)·열린 질문
         decision = self.ask(self.todo("결정 대기", 9), "고를 것")
         self.ask(self.todo("확인 대기", 9), "확인", "confirm")
         self.todo("권한 대기", 9, blocked="permission")
-        after = self.todo("선행 대기", 9, after_ids=str(decision))
+        external = self.todo("외부 조건 대기", 9, blocked="external")
         before = self.todo("앞 할일 아직", 0)
         preceded = self.todo("뒤 할일", 9)
         graph_repo.add_edge(self.con, (NODE_TODO, str(before)), (NODE_TODO, str(preceded)), REL_PRECEDES,
@@ -134,11 +135,11 @@ class CandidatesTest(Fixture):
         self.assertEqual(result["waiting"], 6)
         self.assertEqual(result["items"][0]["priority_max"], 9)
         self.assertEqual(result["items"][0]["category_name"], self.category["name"])
-        # 질문을 기다리는 할일은 후보가 아니고, 끝난 선행은 막지 않는다
+        # 질문을 기다리는 할일·외부 조건 대기는 후보가 아니다
         progress.set_status(self.con, decision, "done")
         result = candidates.snapshot(self.con, limit=20)
         ids = [item["id"] for item in result["items"]]
-        self.assertIn(after, ids)
+        self.assertNotIn(external, ids)
         self.assertNotIn(step, ids)
         # 할일 아닌 행(보조 세션 피드백 기록 role=feedback)은 후보·대기 어디에도 없다
         feedback = self.todo("피드백 기록", 9, role="feedback", parent_id=stepped)

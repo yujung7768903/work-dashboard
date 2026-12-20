@@ -324,6 +324,12 @@ ENVELOPE_CARRY = (
     "mgr_await_screen", "mgr_await_until", "mgr_remind_at", "mgr_hold_until", "mgr_hold_session", "mgr_snooze_until",
 )
 LEGACY_TRIGGERS = ("manager_ask_sync", "manager_ask_delete")
+AFTER_COLUMN = "mgr_after_ids"  # 옛 선행 할일 칸
+PREREQ_SOURCE = "prereq"  # 옛 '조건 확인' 할일의 출처
+PREREQ_TITLE_SUFFIX = " 확인"
+BLOCKED_EXTERNAL = "external"  # 외부 조건 대기
+CONDITION_PREFIX = "[조건]"
+CHECK_CLOSED_REASON = "외부 조건을 원래 할일의 blocked=external 로 옮김"
 
 
 def now():
@@ -487,6 +493,7 @@ def _migrate(con):
     _seed_stage_categories(con)
     _progress_cutover(con)
     _status_asks_cutover(con)
+    _after_cutover(con)
     _add_manager_task_columns(con)
     _drop_session_category(con)
 
@@ -576,6 +583,88 @@ def _status_asks_cutover(con):
             raise
     finally:
         con.execute("PRAGMA foreign_keys=ON")
+
+
+def _after_cutover(con):
+    """선행 할일 칸(mgr_after_ids) → 외부 조건만 blocked=external·조건 맥락으로, 나머지는 칸과 함께 버림. 잠금 → 백업 → 덤프 → 옮기기.
+    칸 값이 모두 비었으면 백업·덤프 없이 칸만 삭제"""
+    if AFTER_COLUMN not in _todo_columns(con):
+        return None
+    con.commit()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        counts = None
+        if AFTER_COLUMN in _todo_columns(con) and not _has_after_values(con):
+            _drop_after_column(con)
+        elif AFTER_COLUMN in _todo_columns(con):
+            backup = _backup(con, "after")
+            _dump_after(con, f"{backup}-after-ids.json")
+            counts = _move_after(con)
+        con.commit()
+        return counts
+    except BaseException:
+        con.rollback()
+        raise
+
+
+def _has_after_values(con):
+    return bool(con.execute(f"SELECT 1 FROM todos WHERE COALESCE({AFTER_COLUMN}, '') <> '' LIMIT 1").fetchone())
+
+
+def _drop_after_column(con):
+    con.execute("DROP VIEW IF EXISTS manager_tasks")
+    con.execute(f"ALTER TABLE todos DROP COLUMN {AFTER_COLUMN}")
+
+
+def _dump_after(con, path):
+    import json
+
+    rows = [dict(row) for row in con.execute(
+        f"SELECT id, title, status, {AFTER_COLUMN} FROM todos WHERE COALESCE({AFTER_COLUMN}, '') <> '' ORDER BY id")]
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(rows, handle, ensure_ascii=False, indent=1)
+
+
+def _move_after(con):
+    """→ {"open": 선행이 걸린 열린 할일 수, "external": blocked=external 로 옮긴 수, "closed": 닫은 조건 확인 할일 수(열린 채 남은 것 포함)}. 트랜잭션은 부르는 쪽"""
+    stamp = now()
+    rows = con.execute(
+        f"SELECT id, {AFTER_COLUMN} AS after_ids, mgr_blocked FROM todos"
+        f" WHERE COALESCE({AFTER_COLUMN}, '') <> '' AND status NOT IN ('done', 'invalid')"
+    ).fetchall()
+    moved, checks = 0, set()
+    for row in rows:
+        ids = [int(part) for part in row["after_ids"].split(",") if part.strip().isdigit()]
+        conds = []
+        for check in ids:
+            found = con.execute(
+                "SELECT id, title FROM todos WHERE id=? AND mgr_source=? AND mgr_source_ref=?"
+                " AND status NOT IN ('done', 'invalid')",
+                (check, PREREQ_SOURCE, f"task:{row['id']}"),
+            ).fetchone()
+            if found:
+                conds.append(found["title"].removesuffix(PREREQ_TITLE_SUFFIX).strip() or found["title"])
+                checks.add(found["id"])
+        if not conds:
+            continue
+        moved += 1
+        if not row["mgr_blocked"]:
+            con.execute("UPDATE todos SET mgr_blocked=? WHERE id=?", (BLOCKED_EXTERNAL, row["id"]))
+        for cond in conds:
+            con.execute(
+                "INSERT INTO todo_contexts(todo_id, body, source, created_at) VALUES (?, ?, 'manager', ?)",
+                (row["id"], f"{CONDITION_PREFIX} {cond}", stamp),
+            )
+    checks |= {row["id"] for row in con.execute(
+        "SELECT id FROM todos WHERE mgr_source=? AND status NOT IN ('done', 'invalid')", (PREREQ_SOURCE,))}
+    for check in checks:
+        con.execute("UPDATE todo_asks SET status='cancelled' WHERE todo_id=? AND status='open'", (check,))
+        con.execute(
+            "UPDATE todos SET status='invalid', mgr_reason=?, updated_at=? WHERE id=?",
+            (CHECK_CLOSED_REASON, stamp, check),
+        )
+    _drop_after_column(con)
+    return {"open": len(rows), "external": moved, "closed": len(checks)}
 
 
 def _todo_columns(con):
@@ -1121,7 +1210,7 @@ def _add_manager_columns(con):
 MANAGER_TASK_PLAIN = (
     "source", "source_ref", "session_id", "official", "reason", "notified_at", "plan", "plan_status", "plan_at",
     "open_target", "due_at", "due_unsure", "snooze_until", "hold_until", "hold_session", "handoff", "remind_at",
-    "validated_at", "blocked", "after_ids", "await_screen", "await_until", "await_result", "screen_url",
+    "validated_at", "blocked", "await_screen", "await_until", "await_result", "screen_url",
     "screen_chrome",
 )
 # 매니저 이름 → todos 칸. title·priority·status 는 대시보드 칸과 나눠 쓴다(아래 뷰 정의)

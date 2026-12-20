@@ -41,6 +41,7 @@ from app.services import lineage
 from app.services import manager_links
 
 # updated_at — 트리 목록이 '최근 작업·수정 순' 으로 세울 때 last_session_at 과 함께 본다(static/js/tree-todos.js)
+WAIT_EXTERNAL = "external"  # 외부 조건 대기(mgr_blocked)
 NODE_FIELDS = ("id", "title", "status", "parent_id", "priority", "sort_order", "category_id", "cwd", "updated_at")
 CONTEXT_STATUS = "context"  # 맥락은 할일 상태가 없다. 아래가 전부 끝나면 done 으로 본다
 
@@ -113,7 +114,7 @@ def _load_nodes(con):
         node.update(
             key=key_of(NODE_TODO, todo["id"]),
             kind=NODE_TODO,
-            waiting=waiting.get(todo["id"]),
+            waiting=waiting.get(todo["id"]) or (WAIT_EXTERNAL if todo.get("mgr_blocked") == WAIT_EXTERNAL else None),
             sessions=sessions.get(todo["id"], 0),
             last_session_at=last_seen.get(todo["id"]),
         )
