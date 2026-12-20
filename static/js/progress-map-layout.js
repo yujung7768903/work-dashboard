@@ -1,11 +1,11 @@
 // 진행 지도 배치 — 카드 좌표·레인·화살표. DOM 을 모르는 순수 함수 (tests/progress_map_check.mjs)
 
-export const CARD_W = 248;
+export const CARD_W = 208;
 export const HEAD_H = 36; // 카드 머리
 export const ROW_H = 44; // 항목 줄 — 제목 한 줄 + 보조 한 줄
 export const ROW_GAP = 4;
 export const PAD = 8; // 카드 아래·좌우 여백
-export const COL_GAP = 64; // 곡선 자리
+export const COL_GAP = 48; // 곡선 자리
 export const LANE_GAP = 24;
 export const MARGIN = 16;
 const BEND = 28; // 같은 카드 안 화살표가 왼쪽으로 휘는 폭
