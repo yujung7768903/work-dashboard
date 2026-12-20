@@ -344,12 +344,12 @@ class GtasksSyncTest(unittest.TestCase):
 
         self.assertEqual(self._reload(space)["status"], STATUS_TODO)
 
-    def test_단계와_기록은_내보내지_않는다(self):
-        """단계(role='step')는 할일 안의 순서고, 그 밖 role(매니저 피드백 기록)은 할일이 아니다"""
+    def test_봉투와_기록은_내보내지_않는다(self):
+        """role 이 있는 행(매니저 질문 봉투·피드백 기록)은 할일이 아니다"""
         space = self._space()
-        step = self._todo("셀 수정", parent_id=space["id"])
+        envelope = self._todo("셀 수정", parent_id=space["id"])
         note = self._todo("피드백 기록")
-        self.con.execute("UPDATE todos SET role='step' WHERE id=?", (step["id"],))
+        self.con.execute("UPDATE todos SET role='ask' WHERE id=?", (envelope["id"],))
         self.con.execute("UPDATE todos SET role='feedback' WHERE id=?", (note["id"],))
         self.con.commit()
 

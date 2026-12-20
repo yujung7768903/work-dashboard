@@ -37,7 +37,7 @@ export function treeOfTodo(trees, todoId) {
 
 /**
  * 할일 상세 트리 탭이 그릴 자리 → { tree, focusId }, 없으면 null
- * 할일 → 그 카드의 트리, 단계(role=step, 노드 아닌 상위 카드의 step_ids) → 그 단계를 품은 카드의 트리
+ * 할일 → 그 카드의 트리, 매니저 결정·확인 봉투(상위 카드의 ask_ids) → 그 봉투를 품은 카드의 트리
  * focusId = 강조 카드
  */
 export function locateTodo(trees, todoId) {
@@ -47,7 +47,7 @@ export function locateTodo(trees, todoId) {
   for (const candidate of trees) {
     let owner = null;
     walk(candidate.children, (node) => {
-      if (!owner && (node.step_ids ?? []).includes(id)) owner = node;
+      if (!owner && (node.ask_ids ?? []).includes(id)) owner = node;
     });
     if (owner) return { tree: candidate, focusId: owner.id };
   }

@@ -42,15 +42,19 @@ class TreeFixture(unittest.TestCase):
             return todo_repo.create(self.con, title, category_id=self.category["id"])
         return todo_repo.create(self.con, title, parent_id=(parent or self.space)["id"])
 
-    def _step(self, title, parent, status=STATUS_TODO, mgr_kind=None, mgr_status=None):
-        """단계 행(role='step') — 매니저가 만드는 모양 그대로 parent_id·상위 연결로 할일 아래에 붙인다"""
-        step = todo_repo.create(self.con, title, parent_id=parent["id"])
-        self.con.execute(
-            "UPDATE todos SET role='step', status=?, mgr_kind=?, mgr_status=? WHERE id=?",
-            (status, mgr_kind, mgr_status, step["id"]),
-        )
+    def _ask(self, title, task, answered=False):
+        """할일 항목의 질문 + 매니저 봉투(role='ask', mgr_ask_id) → 봉투 행"""
+        from app import progress
+
+        item = progress.question_item(self.con, task["id"], title)
+        ask_id = progress.open_ask(self.con, item, "decision", title)
+        if answered:
+            progress.answer_ask(self.con, ask_id, 0, text="A", via="test")
+        envelope = todo_repo.create(self.con, title, category_id=self.category["id"])
+        self.con.execute("UPDATE todos SET role='ask', mgr_kind='decision', mgr_ask_id=? WHERE id=?",
+                         (ask_id, envelope["id"]))
         self.con.commit()
-        return step
+        return envelope
 
     def _reload(self, todo):
         return todo_repo.get(self.con, todo["id"])
@@ -166,25 +170,25 @@ class ForestTest(TreeFixture):
         self.assertEqual(tree["counts"][STATUS_TODO], 3)
         self.assertFalse(tree["complete"])
 
-    def test_steps_ride_inside_the_task_as_ids_and_waiting(self):
+    def test_asks_ride_inside_the_task_as_ids_and_waiting(self):
         task = self._todo("열 정리")
-        first = self._step("열 추가", task, status=STATUS_DONE)
-        second = self._step("정렬 결정", task, mgr_kind="decision", mgr_status="open")
+        first = self._ask("열 추가", task, answered=True)
+        second = self._ask("정렬 결정", task)
         child = self._todo("하위 할일", parent=task)
         node = self._kids()[0]
-        # 단계는 하위 카드가 아니다 — children 에는 하위 할일만
+        # 봉투는 하위 카드가 아니다 — children 에는 하위 할일만
         self.assertEqual([kid["id"] for kid in node["children"]], [child["id"]])
-        self.assertEqual(sorted(node["step_ids"]), sorted([first["id"], second["id"]]))
-        self.assertEqual(node["step_waiting"], 1)
+        self.assertEqual(sorted(node["ask_ids"]), sorted([first["id"], second["id"]]))
+        self.assertEqual(node["ask_waiting"], 1)
         # 진행률 = 하위 할일
         self.assertEqual(node["progress"], {"done": 0, "total": 1})
-        # 트리 상태 개수에는 단계가 들지 않는다
+        # 트리 상태 개수에는 봉투가 들지 않는다
         tree = self._tree()
         self.assertEqual(sum(tree["counts"].values()), 3)
         self.assertEqual(tree["waiting"], 1)
 
     def test_hidden_roles_are_not_in_the_tree(self):
-        """role 이 NULL·step 이 아닌 행(매니저 보조 피드백 기록)은 어디에도 없다"""
+        """role 이 있는 행(매니저 보조 피드백 기록)은 어디에도 없다"""
         note = self._todo("피드백 기록", top=True)
         self.con.execute("UPDATE todos SET role='feedback', status='done' WHERE id=?", (note["id"],))
         self.con.commit()

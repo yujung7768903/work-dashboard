@@ -303,6 +303,9 @@ SCHEMA += SESSION_TODOS_VIEW + ";" + GRAPH_EDGES_VIEW + ";"
 
 SEEDED_FLAG = "categories_seeded"
 PROGRESS_FLAG = "progress_tables"
+PROGRESS_MANAGER_FLAG = "progress_manager"  # 단계 행 → 질문 봉투 이관
+LEGACY_STEP_ROLE = "step"
+LEGACY_TODO_COLUMNS = ("mgr_steps", "step_by", "step_result", "step_unblock")
 
 
 def now():
@@ -464,6 +467,7 @@ def _migrate(con):
     _seed_categories(con)
     _seed_stage_categories(con)
     _progress_cutover(con)
+    _progress_manager_cutover(con)
     _drop_session_category(con)
 
 
@@ -522,7 +526,7 @@ def _progress_cutover(con):
         return
     if _is_legacy_links(con):
         _backup(con, "progress")
-    from app.progress import record_past_run, write  # app.progress 가 app.db 를 import
+    from app.progress import record_past_run, write
 
     with write(con):
         if meta_get(con, PROGRESS_FLAG):
@@ -532,19 +536,95 @@ def _progress_cutover(con):
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_FLAG, now()))
 
 
+def _progress_manager_cutover(con):
+    """단계 칸·단계 행이 남아 있으면 → 열린 결정·확인은 질문 봉투, 나머지는 삭제, 단계 칸 삭제. 쓰기 잠금 안에서 백업 후"""
+    if not _has_legacy_steps(con):
+        return
+    from app.progress import write
+
+    with write(con):
+        if not _has_legacy_steps(con):
+            return
+        _backup(con, "progress-manager")
+        _steps_to_asks(con)
+        _drop_step_rows(con)
+        for column in _todo_columns(con) & set(LEGACY_TODO_COLUMNS):
+            con.execute(f"ALTER TABLE todos DROP COLUMN {column}")
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_MANAGER_FLAG, now()))
+
+
+def _todo_columns(con):
+    return {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
+
+
+def _has_legacy_steps(con):
+    return bool(_todo_columns(con) & set(LEGACY_TODO_COLUMNS)) or bool(
+        con.execute("SELECT 1 FROM todos WHERE role=? LIMIT 1", (LEGACY_STEP_ROLE,)).fetchone()
+    )
+
+
+def _steps_to_asks(con):
+    """열린 단계 행마다 상위 할일 결정·확인 단계에 질문 항목 + item_asks, 행은 봉투로"""
+    from app.progress import open_ask, question_item
+    from app.progress.manager_asks import ask_options
+
+    rows = con.execute(
+        "SELECT * FROM todos WHERE role=? AND parent_id IS NOT NULL AND mgr_kind IS NOT NULL"
+        " AND mgr_status IN ('open', 'confirm') ORDER BY id",
+        (LEGACY_STEP_ROLE,),
+    ).fetchall()
+    for row in rows:
+        question = row["mgr_title"] or row["title"]
+        kind = "decision" if row["mgr_kind"] == "decision" and row["mgr_status"] == "open" else "confirm"
+        item = question_item(con, row["parent_id"], question)
+        ask = open_ask(con, item, kind, question, options=ask_options(row["mgr_options"], row["mgr_recommend"]))
+        con.execute("UPDATE todos SET role=?, mgr_ask_id=? WHERE id=?", (ROLE_ASK, ask, row["id"]))
+        _move_to_parent(con, row["id"], row["parent_id"])
+
+
+def _drop_step_rows(con):
+    """남은 단계 행 삭제. 수행 기록·결과는 상위 할일로, 그 밖 참조는 함께 삭제"""
+    rows = con.execute("SELECT id, parent_id FROM todos WHERE role=?", (LEGACY_STEP_ROLE,)).fetchall()
+    for row in rows:
+        _move_to_parent(con, row["id"], row["parent_id"])
+        con.execute("UPDATE todos SET parent_id=? WHERE parent_id=?", (row["parent_id"], row["id"]))
+        for table in ("todo_labels", "stale_judgments", "link_judgments"):
+            con.execute(f"DELETE FROM {table} WHERE todo_id=?", (row["id"],))
+        con.execute("DELETE FROM todos WHERE id=?", (row["id"],))
+
+
+def _move_to_parent(con, step_id, parent_id):
+    """단계 행의 연결선 삭제, 단계(진행 지도)·옛 결과 테이블 행은 상위 할일 뒤로"""
+    con.execute(
+        "DELETE FROM edges WHERE (src_kind='todo' AND src_id=?) OR (dst_kind='todo' AND dst_id=?)",
+        (str(step_id), str(step_id)),
+    )
+    if parent_id is None:
+        return
+    for stage in con.execute("SELECT id FROM todo_stages WHERE todo_id=? ORDER BY seq", (step_id,)).fetchall():
+        con.execute(
+            "UPDATE todo_stages SET todo_id=?, seq=(SELECT COALESCE(MAX(seq), 0) + 1 FROM todo_stages WHERE todo_id=?)"
+            " WHERE id=?",
+            (parent_id, parent_id, stage["id"]),
+        )
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='results'").fetchone():
+        con.execute("UPDATE results SET todo_id=? WHERE todo_id=?", (parent_id, step_id))
+
+
 def _is_legacy_links(con):
     row = con.execute("SELECT type FROM sqlite_master WHERE name='session_todos'").fetchone()
     return bool(row) and row["type"] == "table"
 
 
 def _backup(con, label):
-    """DB 파일 옆 <db>.bak-<label>-<YYYYMMDDHHMMSS>"""
+    """DB 파일 옆 <db>.bak-<label>-<YYYYMMDDHHMMSS>. 따로 연 연결로 커밋된 상태를 복사"""
     path = con.execute("PRAGMA database_list").fetchone()["file"]
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    target = sqlite3.connect(f"{path}.bak-{label}-{stamp}")
+    source, target = sqlite3.connect(path), sqlite3.connect(f"{path}.bak-{label}-{stamp}")
     try:
-        con.backup(target)
+        source.backup(target)
     finally:
+        source.close()
         target.close()
 
 
@@ -789,7 +869,7 @@ MANAGER_TASK_PLAIN = (
     "answered_at", "delivered_at", "notified_at", "plan", "plan_status", "plan_at", "open_target", "due_at",
     "due_unsure", "snooze_until", "hold_until", "hold_session", "handoff", "remind_at", "validated_at", "blocked",
     "options", "recommend", "answer_choice", "answer_feedback", "answer_via", "delivery", "delivery_at",
-    "after_ids", "steps", "await_screen", "await_until", "await_result", "screen_url", "screen_chrome",
+    "after_ids", "await_screen", "await_until", "await_result", "screen_url", "screen_chrome", "ask_id",
 )
 # 매니저 이름 → todos 칸. title·priority 는 대시보드 칸과 나눠 쓴다(아래 뷰 정의)
 MANAGER_TASK_RENAMED = {"status": "mgr_status", "created_at": "mgr_created_at", "updated_at": "mgr_updated_at"}
@@ -815,25 +895,48 @@ def manager_tasks_view_sql():
     )
 
 
-# 할일과 단계(사용자 결정 11-18): 할일은 끝나면 결과가 하나 나오는 일이다. 그 과정의 파생 요청(컬럼 추가·셀 수정·
-# 되돌리기·확인 필요 해소 등)과 결정·확인 질문은 새 할일이 아니라 그 할일의 단계로 쌓는다. 단계는 todos 행이고
-# role='step' 이며 상위 연결(edges parent, src=할일 → dst=단계)과 parent_id 로 그 할일 아래에 붙는다. 순서는 sort_order.
-# 결정·확인은 그 단계 행의 mgr_* 칸에 둔다 — 선택지·버튼·답 흐름이 단계 단위로 그대로 돈다.
-# 새 할일로 나누는 것은 결과물이 다를 때뿐이다. role 이 NULL 이면 할일이다.
-# 단계 행: title=단계 이름, status todo·doing(멈춘·진행 중 단계)·done, step_by=누가(세션 이름·사용자),
-# completed_at=언제 끝났나, step_result=결과 한 줄, step_unblock=사용자가 무엇을 하면 넘어가는지
-ROLE_STEP = "step"
-STEP_COLUMNS = ("step_by", "step_result", "step_unblock")
+ROLE_ASK = "ask"  # 결정·확인 봉투 — 질문은 mgr_ask_id
+# 봉투의 답·닫힘·전달 → item_asks, 닫힌 뒤 다시 열리면 같은 항목에 새 질문
+MANAGER_ASK_SYNC = """CREATE TRIGGER manager_ask_sync AFTER UPDATE OF mgr_status, mgr_answer, mgr_delivered_at ON todos
+WHEN NEW.mgr_ask_id IS NOT NULL BEGIN
+  UPDATE item_asks SET
+    status = CASE WHEN NEW.mgr_answer IS NULL AND NEW.mgr_status = 'invalid' THEN 'cancelled' ELSE 'answered' END,
+    answer_text = COALESCE(NEW.mgr_answer, CASE WHEN NEW.mgr_status = 'open' THEN NEW.mgr_next_step ELSE NEW.mgr_reason END),
+    answered_via = COALESCE(NEW.mgr_answer_via, 'manager'),
+    answered_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'),
+    version = version + 1
+  WHERE id = NEW.mgr_ask_id AND status = 'open'
+    AND ((NEW.mgr_answer IS NOT NULL AND NEW.mgr_answer IS NOT OLD.mgr_answer) OR NEW.mgr_status IN ('done', 'invalid')
+         OR (OLD.mgr_status = 'confirm' AND NEW.mgr_status = 'open'));
+  UPDATE item_asks SET delivered_at = NEW.mgr_delivered_at
+  WHERE id = NEW.mgr_ask_id AND NEW.mgr_delivered_at IS NOT OLD.mgr_delivered_at;
+  UPDATE todos SET mgr_ask_id = (SELECT MAX(id) FROM item_asks) + 1
+  WHERE id = NEW.id AND NEW.mgr_status IN ('open', 'confirm') AND NEW.mgr_status IS NOT OLD.mgr_status
+    AND NOT (OLD.mgr_status = 'confirm' AND NEW.mgr_status = 'open')
+    AND EXISTS (SELECT 1 FROM item_asks a WHERE a.id = NEW.mgr_ask_id AND a.status <> 'open'
+                AND NOT EXISTS (SELECT 1 FROM item_asks o WHERE o.item_id = a.item_id AND o.status = 'open'));
+  INSERT INTO item_asks(id, item_id, run_id, kind, question, created_at)
+  SELECT t.mgr_ask_id, a.item_id, a.run_id,
+         CASE WHEN NEW.mgr_kind = 'decision' AND NEW.mgr_status = 'open' THEN 'decision' ELSE 'confirm' END,
+         a.question, strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')
+  FROM todos t JOIN item_asks a ON a.id = NEW.mgr_ask_id
+  WHERE t.id = NEW.id AND t.mgr_ask_id IS NOT NEW.mgr_ask_id;
+END"""
+# 질문이 지워지면 봉투를 일반 매니저 할일로
+MANAGER_ASK_DELETE = """CREATE TRIGGER manager_ask_delete AFTER DELETE ON item_asks BEGIN
+  UPDATE todos SET role = NULL, mgr_ask_id = NULL WHERE mgr_ask_id = OLD.id;
+END"""
+MANAGER_TRIGGERS = {"manager_ask_sync": MANAGER_ASK_SYNC, "manager_ask_delete": MANAGER_ASK_DELETE}
 
 
 def _add_manager_task_columns(con):
-    """매니저 할일 칸(mgr_*)·출처(origin)·옛 매니저 id(legacy_task_id)·단계 표시(role)와 뷰 manager_tasks.
+    """매니저 할일 칸(mgr_*)·출처(origin)·옛 매니저 id(legacy_task_id)·행 종류(role)와 뷰 manager_tasks·봉투 트리거.
     mgr_title 은 대시보드 일감과 합쳐진 행에서 매니저가 물은 제목이다(일감 제목 title 은 그대로 둔다)"""
     columns = {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
-    wanted = [*manager_task_columns().values(), "mgr_title", "origin", "legacy_task_id", "role", *STEP_COLUMNS]
+    wanted = [*manager_task_columns().values(), "mgr_title", "origin", "legacy_task_id", "role"]
     for name in wanted:
         if name not in columns:
-            kind = "INTEGER" if name == "legacy_task_id" else "TEXT"
+            kind = "INTEGER" if name in ("legacy_task_id", "mgr_ask_id") else "TEXT"
             con.execute(f"ALTER TABLE todos ADD COLUMN {name} {kind}")
     con.execute("CREATE INDEX IF NOT EXISTS todos_mgr_status ON todos(mgr_status)")
     con.execute("CREATE INDEX IF NOT EXISTS todos_mgr_session ON todos(mgr_session_id)")
@@ -841,4 +944,9 @@ def _add_manager_task_columns(con):
     if view is None or view["sql"] != manager_tasks_view_sql():
         con.execute("DROP VIEW IF EXISTS manager_tasks")
         con.execute(manager_tasks_view_sql())
+    for name, sql in MANAGER_TRIGGERS.items():
+        trigger = con.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()
+        if trigger is None or trigger["sql"] != sql:
+            con.execute(f"DROP TRIGGER IF EXISTS {name}")
+            con.execute(sql)
     con.commit()

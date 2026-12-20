@@ -22,8 +22,7 @@ def today_text():
 
 def next_todo(con, workspace_id=None, claude_session_id=None):
     """트리 순서대로 훑는다(lineage.grouped_todos — 안 끝난 트리, 맨 위 우선순위, sort_order).
-    한 트리 안에서는 doing 이 todo 보다 먼저, 그다음 sort_order. 할일(role NULL)만 후보다 — 단계(role='step')는
-    후보가 아니다: 할일 하나를 맡으면 그 단계는 그 세션이 이어서 한다.
+    한 트리 안에서는 doing 이 todo 보다 먼저, 그다음 sort_order. 할일(role NULL)만 후보다.
 
     workspace_id 는 옛 호출(CLI)이 깨지지 않게 받기만 하고 무시한다 — 워크스페이스는 없어졌다.
     돌려주는 것은 {"todo", "root"(트리 맨 위 할일, 없으면 None), "workspace": None(옛 소비자용)}.
@@ -62,7 +61,7 @@ def done_on(con, date_text=None):
     parents = lineage.parent_map(con)
     for todo in todo_repo.list_completed_on(con, target):
         if lineage.is_hidden(todo):
-            continue  # 할일도 단계도 아닌 기록(매니저 보조 피드백 등)은 완료분이 아니다
+            continue  # 할일 아닌 기록(매니저 봉투·보조 피드백)
         item = dict(todo)
         root = lineage.root_todo(con, todo["id"], parents)
         item["root_title"] = root["title"] if root and root["id"] != todo["id"] else UNASSIGNED_LABEL
