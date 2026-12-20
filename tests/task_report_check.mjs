@@ -99,7 +99,6 @@ globalThis.fetch = (url, options) => {
   if (url === "/api/todos/42") payload = { todo: TODO, sessions: [], worktrees: [] };
   else if (url === "/api/decisions?todo_id=42") payload = decisions;
   else if (url === "/api/task-report") [ok, payload] = reportReply;
-  else if (url === "/api/prereq-action") payload = { task: { id: 9, state: "action", prereqs: [] } };
   else if (url.startsWith("/api/task-reports/")) payload = showQueue.length > 1 ? showQueue.shift() : showQueue[0];
   else payload = [];
   return Promise.resolve({ ok, status: ok ? 200 : 400, json: () => Promise.resolve(payload) });
@@ -258,43 +257,6 @@ decisions = { available: true, items: [], reports: [{ ...ACTION, id: 170, sessio
 const second = await open();
 await settle(() => all(second.slot, byClass("report-card")).length === 1);
 assert.match(text(second.slot), /연결된 세션이 없는 일입니다/);
-
-// ── 선행 대기 — 다른 할일이 먼저 끝나야 하는 일은 응답 대기와 따로 묶고, 사전 조건 할일과 상태를 줄로 보인다.
-// 답하는 칸은 없다. 사전 조건을 누르면 그 매니저 할일 팝업을 연다(manager.js openManagerTask)
-const WAITING = {
-  ...ACTION, id: 9, title: "문의 자동화에 KT 로그 붙이기", next_step: "PR #69 머지", prereq_waiting: true,
-  after: [{ id: 168, title: "KT 서버 로그 경로", status: "todo", finished: false },
-    { id: 169, title: "KT 로그 Lambda 배포", status: "done", finished: true }],
-};
-decisions = { available: true, items: [], reports: [ACTION, WAITING] };
-const third = await open();
-await settle(() => all(third.slot, byClass("prereq-card")).length === 1);
-assert.equal(all(third.slot, byClass("report-card")).length, 1, "선행 대기는 응답 카드로 그리지 않는다");
-const labels = all(third.slot, byClass("label")).map(text);
-assert.deepEqual(labels, ["직접 할 일·확인 대기1", "선행 대기1"]);
-const prereqCard = find(third.slot, byClass("prereq-card"));
-assert.equal(prereqCard.children[0].children[0].textContent, "#9 문의 자동화에 KT 로그 붙이기");
-assert.match(prereqCard.children[0].children[1].className, /\bprereq\b/);
-assert.equal(prereqCard.children[0].children[1].textContent, "선행 대기");
-const prereqLines = all(prereqCard, byClass("prereq-item"));
-assert.deepEqual(prereqLines.map((line) => text(find(line, byClass("prereq-open")))),
-  ["#168 KT 서버 로그 경로남음", "#169 KT 로그 Lambda 배포끝남"]);
-assert.ok(byClass("finished")(prereqLines[1]), "끝난 사전 조건은 흐리게");
-assert.equal(buttons(prereqCard).length, 0, "답하는 칸이 없다");
-assert.doesNotMatch(text(prereqCard), /다음 단계/);
-// 사전 조건 줄 상자 안 상태 칩 오른쪽 케밥 — 완료 처리하기는 되물은 뒤 보내고, 처리 뒤 이 할일에 붙은 것을 다시 읽어 선행 대기에서 뺀다
-const menuItems = all(prereqLines[0], byClass("ws-menu-items"))[0].children;
-assert.deepEqual(menuItems.map(text), ["사전 조건 제거하기", "완료 처리하기"]);
-assert.deepEqual(all(prereqLines[1], byClass("ws-menu-items"))[0].children.map(text), ["사전 조건 제거하기"]);
-globalThis.confirm = () => true;
-decisions = { available: true, items: [], reports: [ACTION, { ...WAITING, prereq_waiting: false }] };
-const before = asked.filter((entry) => entry.url === "/api/decisions?todo_id=42").length;
-await menuItems[1].listeners.click({ stopPropagation() {} });
-const posted = asked.filter((entry) => entry.url === "/api/prereq-action");
-assert.deepEqual(posted.map((entry) => JSON.parse(entry.body)), [{ task_id: 9, prereq_id: 168, action: "finish" }]);
-await settle(() => all(third.slot, byClass("prereq-card")).length === 0);
-assert.equal(asked.filter((entry) => entry.url === "/api/decisions?todo_id=42").length, before + 1);
-assert.equal(all(third.slot, byClass("prereq-card")).length, 0, "선행이 풀린 할일은 선행 대기에서 빠진다");
 
 // ── 권한 대기 — 권한·로그인 막힘(blocked=permission)은 직접 할 일·결정 대기와 따로 맨 앞에 묶는다 ─────────────
 decisions = { available: true, items: [], reports: [ACTION, { ...ACTION, id: 224, title: "Confluence 재로그인", blocked: "permission" }] };

@@ -299,70 +299,38 @@ class DescriptionTest(unittest.TestCase):
         self.assertEqual(check["desc"], "훅 24개 제거 효과.")
 
 
-class PrereqWaitsTest(unittest.TestCase):
-    """선행 대기 — 다른 매니저 할일이 끝나야 할 수 있는 할일(after_ids)은 결정 대기가 아니라 따로 보인다"""
+class TaskItemTest(unittest.TestCase):
+    """매니저 할일 한 건 — 상태와 상관없이 읽는다"""
 
     def setUp(self):
         self.home = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.home, "state"))
-        self.db = os.path.join(self.home, "state", "manager.db")
-        con = sqlite3.connect(self.db)
+        con = sqlite3.connect(os.path.join(self.home, "state", "manager.db"))
         con.execute(
             "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, detail TEXT, priority INTEGER,"
-            " status TEXT, created_at TEXT, updated_at TEXT, after_ids TEXT)"
+            " status TEXT, created_at TEXT, updated_at TEXT)"
         )
         stamp = "2026-11-11T10:00:00"
         rows = [
-            (9, "문의 자동화에 KT 로그 붙이기", "action", 3, "todo", "168,169"),
-            (168, "KT 서버 로그 경로", "action", 2, "todo", None),
-            (169, "KT 로그 Lambda 배포", "action", 2, "pending_confirm", None),
-            (20, "선행 남은 결정", "decision", 2, "pending_decision", "168"),
-            (21, "선행 끝난 결정", "decision", 2, "pending_decision", "22"),
-            (22, "끝난 선행", "action", 2, "done", None),
+            (168, "KT 서버 로그 경로", "action", 2, "todo"),
+            (169, "KT 로그 Lambda 배포", "action", 2, "pending_confirm"),
+            (22, "끝난 일", "action", 2, "done"),
         ]
         con.executemany(
-            "INSERT INTO tasks (id, title, kind, priority, status, after_ids, created_at, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks (id, title, kind, priority, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
             [(*row, stamp, stamp) for row in rows],
         )
         con.commit()
         con.close()
 
-    def test_waits_lists_open_tasks_with_unfinished_prereqs(self):
-        items = manager_panel.waits(NOW, manager_home=self.home)
-        self.assertEqual([item["id"] for item in items], [9, 20])
-        self.assertEqual({item["state"] for item in items}, {"prereq"})
-        prereqs = items[0]["prereqs"]
-        self.assertEqual([(p["id"], p["title"], p["status"], p["finished"]) for p in prereqs],
-                         [(168, "KT 서버 로그 경로", "todo", False), (169, "KT 로그 Lambda 배포", "pending_confirm", False)])
-
-    def test_decisions_exclude_prereq_waiting(self):
-        items = manager_panel.decisions(NOW, manager_home=self.home)
-        self.assertEqual([item["id"] for item in items], [21])
-        self.assertEqual(items[0]["state"], "decision")
-        self.assertTrue(items[0]["prereqs"][0]["finished"])
-
     def test_task_item_any_status(self):
         self.assertEqual(manager_panel.task_item(168, NOW, manager_home=self.home)["state"], "action")
         self.assertEqual(manager_panel.task_item(169, NOW, manager_home=self.home)["state"], "confirm")
         self.assertEqual(manager_panel.task_item(22, NOW, manager_home=self.home)["state"], "closed")
-        self.assertEqual(manager_panel.task_item(9, NOW, manager_home=self.home)["state"], "prereq")
         from app.errors import NotFound
 
         with self.assertRaises(NotFound):
             manager_panel.task_item(999, NOW, manager_home=self.home)
-
-    def test_old_manager_db_without_after_column_has_no_waits(self):
-        home = tempfile.mkdtemp()
-        os.makedirs(os.path.join(home, "state"))
-        con = sqlite3.connect(os.path.join(home, "state", "manager.db"))
-        con.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, priority INTEGER,"
-                    " status TEXT, created_at TEXT, updated_at TEXT)")
-        con.execute("INSERT INTO tasks VALUES (1, 'x', 'decision', 2, 'pending_decision', 'a', 'a')")
-        con.commit()
-        con.close()
-        self.assertEqual(manager_panel.waits(NOW, manager_home=home), [])
-        self.assertEqual([i["id"] for i in manager_panel.decisions(NOW, manager_home=home)], [1])
 
 
 class PermissionWaitsTest(unittest.TestCase):
@@ -379,21 +347,20 @@ class PermissionWaitsTest(unittest.TestCase):
         con = sqlite3.connect(os.path.join(self.home, "state", "manager.db"))
         con.execute(
             "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, detail TEXT, priority INTEGER,"
-            " status TEXT, created_at TEXT, updated_at TEXT, after_ids TEXT, blocked TEXT,"
+            " status TEXT, created_at TEXT, updated_at TEXT, blocked TEXT,"
             " session_id TEXT)"
         )
         stamp = "2026-11-18T10:00:00"
         rows = [
-            (223, "에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기", "decision", 2, "pending_decision", None, "permission"),
-            (224, "Confluence 재로그인", "action", 1, "todo", None, "permission"),
-            (225, "배포 방식 고르기", "decision", 2, "pending_decision", None, None),
-            (226, "권한 표시 해제한 결정", "decision", 2, "pending_decision", None, "none"),
-            (227, "선행 남은 막힘", "action", 2, "todo", "225", "permission"),
-            (228, "닫힌 막힘", "decision", 2, "done", None, "permission"),
+            (223, "에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기", "decision", 2, "pending_decision", "permission"),
+            (224, "Confluence 재로그인", "action", 1, "todo", "permission"),
+            (225, "배포 방식 고르기", "decision", 2, "pending_decision", None),
+            (226, "권한 표시 해제한 결정", "decision", 2, "pending_decision", "none"),
+            (228, "닫힌 막힘", "decision", 2, "done", "permission"),
         ]
         con.executemany(
-            "INSERT INTO tasks (id, title, kind, priority, status, after_ids, blocked, created_at, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks (id, title, kind, priority, status, blocked, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?)",
             [(*row, stamp, stamp) for row in rows],
         )
         con.execute("UPDATE tasks SET session_id=? WHERE id=223", (self.SID_TASK,))
@@ -460,8 +427,7 @@ class PermissionWaitsTest(unittest.TestCase):
     def test_decisions_exclude_permission_wait(self):
         self.assertEqual([item["id"] for item in manager_panel.decisions(NOW, manager_home=self.home)], [225, 226])
 
-    def test_prereq_wins_over_permission(self):
-        self.assertEqual([item["id"] for item in manager_panel.waits(NOW, manager_home=self.home)], [227])
+    def test_task_item_states(self):
         self.assertEqual(manager_panel.task_item(223, NOW, manager_home=self.home)["state"], "permission")
         self.assertEqual(manager_panel.task_item(228, NOW, manager_home=self.home)["state"], "closed")
 

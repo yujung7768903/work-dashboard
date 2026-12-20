@@ -736,6 +736,7 @@ function currentPanelWidth() {
 // ── 조각 ─────────────────────────────────────────────────────────────────
 
 function waitingText(kind) {
+  if (kind === "external") return t("tree.waitingExternal");
   return kind === "permission" ? t("tree.waitingPermission") : t("tree.waitingInput");
 }
 

@@ -11,7 +11,6 @@ import { priorityBadge } from "./priority.js";
 import { decisionLoader } from "./decision-answer.js";
 import { reportBar, reportLoader } from "./task-report.js";
 import { rowKebab, todoKebab } from "./task-menu.js";
-import { prereqList, prereqSummary } from "./prereq.js";
 import { feedbackLoader } from "./helper-feedback.js";
 import { permissionCard } from "./permission-answer.js";
 import { renderRetro } from "./retro.js";
@@ -20,7 +19,7 @@ import { renderCleanup } from "./cleanup.js";
 // 하위 탭마다 그 안의 칸 (화면 배치는 static/index.html).
 // 회고·청소는 칸(part) 틀을 쓰지 않음 — 입력·펼침이 있어 retro.js·cleanup.js 가 따로 그림
 const SUBTABS = {
-  work: ["helpers", "dones", "candidates", "confirms", "decisions", "permissions", "waits"],
+  work: ["helpers", "dones", "candidates", "confirms", "decisions", "permissions"],
   setup: ["automations", "tools"],
   retro: [],
   cleanup: [],
@@ -259,7 +258,6 @@ const EMPTY = {
   decisions: () => t("manager.empty.decisions"),
   permissions: () => t("manager.empty.permissions"),
   confirms: () => t("manager.empty.confirms"),
-  waits: () => t("manager.empty.waits"),
 };
 
 const ROW_BUILDERS = {
@@ -271,7 +269,6 @@ const ROW_BUILDERS = {
   decisions: decisionRow,
   permissions: permissionRow,
   confirms: decisionRow,
-  waits: decisionRow,
 };
 
 // ── 줄 하나: 왼쪽 위 이름·아래 설명, 오른쪽 위 주 값·아래 보조 값 ─────────────────
@@ -448,14 +445,13 @@ function clickable(line, open) {
 }
 
 // 매니저 할일 줄 상태(app/services/manager_panel.py STATE_*) → (칩 색, 문구, 트리 카드 상태).
-// 선행 대기는 다른 할일이 끝나야 하는 것이라 사람을 기다리는 결정 대기(waiting)와 다른 색이다
 const TASK_STATES = {
   decision: ["waiting", () => t("manager.stateDecision"), "pending_decision"],
   // 권한 대기 — 사용자가 허용·로그인을 해 줘야 보조 세션이 움직인다. 고를 것이 있는 결정과 다른 색
   permission: ["permission", () => t("manager.statePermission"), "doing"],
   action: ["waiting", () => t("manager.stateAction"), "doing"],
   confirm: ["confirm", () => t("manager.stateConfirm"), "pending_confirm"],
-  prereq: ["prereq", () => t("manager.statePrereq"), "todo"],
+  external: ["prereq", () => t("manager.stateExternal"), "todo"],
   closed: ["", () => t("manager.stateClosed"), "done"],
 };
 
@@ -483,7 +479,7 @@ function decisionRow(item) {
   const ended = item.ended && item.note ? el("span", "mgr-sub mgr-ended", item.note) : null;
   const line = row({
     title: item.card ? cardTitle(item.card) : title,
-    sub: ended || (item.card ? title : (item.state === "prereq" && prereqSummary(item.prereqs)) || item.detail || ""),
+    sub: ended || (item.card ? title : item.detail || ""),
     aside: chip,
     asideSub: el("span", "mgr-sub", extra.join(" · ")),
     tone: `mgr-click${item.held ? " off" : ""}`,
@@ -496,16 +492,16 @@ function decisionRow(item) {
 // 완료·삭제·우선순위는 매니저 안 깨우고 DB 만 변경(app/services/manager_task_action.py)
 // 피드백은 원 세션에 닿아야 함 → 상세 팝업을 열어 입력칸에서 보냄
 // 상태 → 항목. 확인 대기는 사용자 지시대로 완료·피드백만, 결정·직접 할 일은 삭제까지,
-// 권한 대기·선행 대기는 쓸 글이 없어(권한 허용·선행 완료가 답) 완료·삭제만
+// 권한 대기는 쓸 글이 없어(권한 허용이 답) 완료·삭제만
 const TASK_MENUS = {
   confirm: ["done", "feedback"],
   decision: ["done", "feedback", "remove"],
   action: ["done", "feedback", "remove"],
   permission: ["done", "remove"],
-  prereq: ["done", "remove"],
+  external: ["done", "remove"],
 };
 // 할일이 다른 칸으로 옮겨 갈 수 있음(확인 대기 → 닫힘, 고칠 것 → 결정 대기) → 매니저 할일 칸 전부 다시 받음
-const TASK_PARTS = ["confirms", "decisions", "permissions", "waits"];
+const TASK_PARTS = ["confirms", "decisions", "permissions"];
 
 function taskMenu(item) {
   const name = `#${item.id} ${item.title}`;
@@ -753,11 +749,6 @@ function toolRow(item) {
 export function decisionSections(item) {
   const popup = item.popup || {};
   const sections = item.state === "confirm" ? confirmSections(popup) : openSections(popup);
-  // 사전 조건 — 선행 대기면 맨 위에. 이미 풀린 선행도 무엇을 기다렸는지 보이게 남긴다
-  if (item.prereqs?.length) {
-    const node = prereqList(item.prereqs, { owner: item.id, onChange: afterPrereqChange });
-    sections.unshift({ title: t("manager.popupPrereqs"), node });
-  }
   if (popup.session_id) sections.push(sessionSection(popup, item.state === "confirm"));
   if (popup.source_ref) sections.push({ title: t("manager.popupSource"), parts: [{ text: popup.source_ref }] });
   return sections;
@@ -808,7 +799,7 @@ function replyPart(popup) {
 // 확인 대기는 팝업 하단 고정 바에서 완료·피드백(task-report.js reportBar) — 본문을 어디까지 읽든 바로 누르게
 const ANSWER_AT = 2;
 
-// 선행 대기·닫힌 할일은 답하는 칸이 없다 — 선행 대기는 사전 조건 할일을 먼저 끝낸다.
+// 닫힌 할일은 답하는 칸이 없다.
 function openDecision(item, { feedback = false } = {}) {
   const alive = () => document.getElementById("session-modal").open;
   // 확인 대기 — 응답 칸 대신 하단 고정 바(완료·피드백). 완료는 매니저 안 깨우고 DB 만
@@ -820,11 +811,10 @@ function openDecision(item, { feedback = false } = {}) {
   // 권한 대기는 종류대로 받는다 — 예전 ask 가 결정으로 남긴 막힘은 답 칸, 직접 할 일로 남긴 막힘은 완료 칸
   const answerAs = item.state === "permission" ? item.kind : item.state;
   const sections = decisionSections(item);
-  const shift = item.prereqs?.length ? 1 : 0;
   if (answerAs === "decision") {
-    sections.splice(ANSWER_AT + shift, 0, { title: t("decision.answerTitle"), node: decisionLoader(item.id, { alive }) });
+    sections.splice(ANSWER_AT, 0, { title: t("decision.answerTitle"), node: decisionLoader(item.id, { alive }) });
   } else if (answerAs === "action") {
-    sections.splice(ANSWER_AT + shift, 0, { title: t("report.actionTitle"), node: reportLoader(item.id, { alive }) });
+    sections.splice(ANSWER_AT, 0, { title: t("report.actionTitle"), node: reportLoader(item.id, { alive }) });
   }
   openWork(decisionWork(item, sections), { focus: feedback });
 }
@@ -875,7 +865,7 @@ const HELPER_TREE_STATUS = { "작업 중": "doing", "결정 대기": "doing", "�
 const DECISION_WAIT = "input";
 const PERMISSION_WAIT = "permission";
 const HELPER_WAIT = { "결정 대기": DECISION_WAIT, "권한 대기": PERMISSION_WAIT };
-const TASK_WAIT = { decision: DECISION_WAIT, action: DECISION_WAIT, permission: PERMISSION_WAIT };
+const TASK_WAIT = { decision: DECISION_WAIT, action: DECISION_WAIT, permission: PERMISSION_WAIT, external: "external" };
 
 function helperSolo(item) {
   const [, label] = HELPER_STATUS[item.status] ?? ["idle", () => item.status || "-"];
@@ -896,18 +886,6 @@ function decisionSolo(item) {
     label: label(),
     waiting: item.waiting ?? TASK_WAIT[item.state] ?? null,
   };
-}
-
-// 사전 조건을 빼거나 닫은 뒤 — 선행이 모두 풀린 할일은 선행 대기에서 빠져 결정 대기·직접 할 일로 간다.
-// 두 칸을 다시 읽고, 열린 팝업은 갱신된 할일로 다시 그린다(풀렸으면 답하는 칸이 생긴다)
-async function afterPrereqChange(task) {
-  if (task && document.getElementById("session-modal").open) openDecision(task);
-  await Promise.all(["waits", "decisions", "permissions"].map(refreshPart));
-}
-
-/** 매니저 할일 한 건을 받아 그 팝업을 연다 — 사전 조건 할일을 누를 때(prereq.js) */
-export async function openManagerTask(id) {
-  openDecision(await api.getManagerTask(id));
 }
 
 // ── 팝업: 할일 상세의 상세 탭 ───────────────────────────────────────────────
