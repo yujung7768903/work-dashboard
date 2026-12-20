@@ -17,6 +17,7 @@ STATUS_LABELS = {
     "skipped": "건너뜀",
     "waiting_user": "결정 대기",
 }
+PURPOSE_LABELS = {"cross_check": "(교차)", "retry": "(재시도)"}
 OPTION_SEP = "::"  # 선택지 라벨::설명
 
 
@@ -94,12 +95,12 @@ def _add(con, args):
     stages = _read_plan(args.source)
     result = progress.register_plan(con, args.todo_id, stages, session_id=_session_row(con))
     print(f"계획 등록: 단계 {len(result['stage_ids'])} · 항목 {len(result['item_ids'])}")
-    runs = dict(con.execute(
-        f"SELECT item_id, id FROM stage_item_runs WHERE id IN ({','.join('?' * len(result['run_ids']))})",
-        result["run_ids"],
-    ).fetchall()) if result["run_ids"] else {}
+    runs = {}
+    for run_id in result["run_ids"]:
+        run = con.execute("SELECT id, item_id, purpose FROM stage_item_runs WHERE id=?", (run_id,)).fetchone()
+        runs.setdefault(run["item_id"], []).append(run)
     for key, item_id in result["item_ids"].items():
-        print(f"  {key} → 항목 {item_id} · 수행 {runs.get(item_id)}")
+        print(f"  {key} → 항목 {item_id} · 수행 {_run_labels(runs[item_id])}")
 
 
 def _start(con, args):
@@ -176,5 +177,10 @@ def _item_line(item, befores):
     if befores:
         parts.append("선행 " + ",".join(map(str, sorted(befores))))
     if item["runs"]:
-        parts.append("수행 " + ",".join(str(run["id"]) for run in item["runs"]))
+        parts.append("수행 " + _run_labels(item["runs"]))
     return " · ".join(parts)
+
+
+def _run_labels(runs):
+    """수행 id 목록. 주 수행 외에는 목적 표시"""
+    return ",".join(f"{run['id']}{PURPOSE_LABELS.get(run['purpose'], '')}" for run in runs)
