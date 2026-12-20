@@ -93,6 +93,12 @@ CREATE TABLE todo_rankings(
 - 근거를 찾으면 바로 닫고 다음 답에 "N건 닫음"과 근거를 한 줄씩 알림
 - fresh_state·stale_step·jira_done 의 끝남 판정은 tracker 로 모음
 
+## 상태 칸 하나로
+
+- 할일 상태는 할일마다 하나. 매니저 할일·대시보드 할일을 구분하지 않음. 대시보드는 보여주기만 하고, 관리는 사용자와 매니저가 함
+- `status` 하나로: todo · doing · confirm(확인 대기) · done · invalid
+- `mgr_status` 삭제. 매니저는 `status` 를 읽고 씀. 이관은 mgr_status 가 있으면 그 값을 우선(open → todo, 진행 중 세션이 있으면 doing)
+
 ## 선행 할일 삭제
 
 - `mgr_after_ids`, after_list·set_after·released_at, `--after`, "끝나면·뒤" 글 가드의 after 부분 삭제
@@ -107,5 +113,4 @@ CREATE TABLE todo_rankings(
 
 ## 미정
 
-- 상태 칸 둘(`status` todo·doing·done / `mgr_status` open·confirm·done·invalid)을 하나로 합칠지
 - `mgr_next_step`(19건)을 진행 지도 계획으로 대신하고 지울지
