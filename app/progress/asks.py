@@ -6,14 +6,14 @@ from app.db import now
 from app.progress.errors import PlanError, StaleError
 from app.progress.tx import write
 
-ASK_KINDS = ("decision", "confirm")
-PENDING = {"decision": "pending_decision", "confirm": "pending_confirm"}
+ASK_KINDS = ("decision", "confirm", "action")  # action: 사용자가 직접 할 일(완료·진행 상황으로 답함)
+PENDING = {"decision": "pending_decision", "confirm": "pending_confirm", "action": "pending_confirm"}
 SETTABLE = ("todo", "doing", "done", "invalid")  # 질문 없이 정하는 status
 CLOSED = ("done", "invalid")
 
 
 def open_ask(con, todo_id, kind, question, *, item_id=None, run_id=None, session_id=None, options=None, after=None):
-    """열린 질문 하나 → ask id. 할일당 열린 질문은 하나, 할일 status 는 pending_<kind>.
+    """열린 질문 하나 → ask id. 할일당 열린 질문은 하나, 할일 status 는 PENDING[kind].
     after: 질문이 닫히면 돌아갈 status, 없으면 지금 status"""
     if kind not in ASK_KINDS:
         raise PlanError(f"질문 종류는 {ASK_KINDS} 중 하나: {kind!r}")

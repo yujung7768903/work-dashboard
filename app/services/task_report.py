@@ -8,7 +8,8 @@ task-ui 로 넘긴다. 상태 변경(고칠 것 = task reopen)과 원 세션 전
 뒤에서 돌리고(decision_answer.launch) 화면은 show() 를 폴링한다. 글은 --feedback=<글> 한 덩어리 리스트 인자로만
 넘긴다 — 셸·argparse 가 글을 명령·옵션으로 읽지 않게.
 
-- 확인 대기(status=pending_confirm): 세션이 끝냈다고 보고했거나 사용자 조치를 기다리는 일. 확인하거나 고칠 것을 알린다
+- 확인 대기(status=pending_confirm): 세션이 끝냈다고 보고한 일은 확인·고칠 것, 사용자가 직접 할 일(질문 종류 action)은
+  완료·진행 상황을 알린다
 """
 import subprocess
 import sys
@@ -25,6 +26,7 @@ REPORT_VIAS = ACTION_VIAS + CONFIRM_VIAS
 # 화면이 칸 모양·버튼 이름을 고르는 값
 KIND_ACTION = "action"
 KIND_CONFIRM = "confirm"
+ASK_ACTION = "action"  # 사용자가 직접 할 일 질문(todo_asks.kind)
 FIELDS = (
     "id", "title", "status", "detail", "reason", "open_target", "answer", "answer_via",
     "answer_state", "answered_at", "created_at", "priority", "session",
@@ -97,5 +99,5 @@ def view(row):
 def report_kind(row):
     """칸 모양 — 확인 대기(확인·고칠 것)인가 직접 할 일(완료·진행 상황)인가. 닫힌 것은 마지막 응답 종류로 가린다"""
     if row.get("status") == CONFIRM_STATUS:
-        return KIND_CONFIRM
+        return KIND_ACTION if row.get("ask_kind") == ASK_ACTION else KIND_CONFIRM
     return KIND_CONFIRM if row.get("answer_via") in CONFIRM_VIAS else KIND_ACTION

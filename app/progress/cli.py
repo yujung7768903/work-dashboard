@@ -7,6 +7,7 @@ from app import progress
 from app.constants import SESSION_ID_ENV
 from app.errors import Validation
 from app.progress import PlanError
+from app.progress.asks import ASK_KINDS
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 
@@ -62,7 +63,7 @@ def register(sub):
 
     ask = cmds.add_parser("ask", help="세부 할일에 확인·결정 질문")
     ask.add_argument("item_id", type=int)
-    ask.add_argument("--kind", choices=("decision", "confirm"), required=True)
+    ask.add_argument("--kind", choices=ASK_KINDS, required=True)
     ask.add_argument("--question", required=True)
     ask.add_argument("--option", action="append", default=[], help=f"선택지. 라벨{OPTION_SEP}설명")
     ask.add_argument("--recommend", type=int, help="추천 선택지 번호 (1부터)")

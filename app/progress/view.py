@@ -2,6 +2,7 @@
 from collections import defaultdict
 from itertools import combinations
 
+from app.progress.asks import PENDING
 from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
 
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
@@ -104,7 +105,7 @@ def _status(skip_reason, runs, open_ask_kind):
     if skip_reason:
         return "skipped"
     if open_ask_kind:
-        return f"pending_{open_ask_kind}"
+        return PENDING[open_ask_kind]
     if any(run["status"] == "running" for run in runs):
         return "doing"
     tried = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["status"] != "planned"]
