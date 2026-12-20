@@ -12,7 +12,6 @@
 - 목표: 요청 → linker → ranker → 대기열의 한 흐름. 모든 입구(매니저 요청·자동 수집·Jira)가 이 흐름을 거침
 - 목표: 끝난 일은 근거를 찾아 스스로 닫음
 - 비목표: 세부 할일(stage_items) 단위 우선순위. 세부 할일 순서는 진행 지도의 계획이 정함
-- 비목표: 결정·확인 질문을 item_asks 하나로 합치는 일(별도 할일)
 
 ## 흐름
 
@@ -48,7 +47,7 @@ CREATE INDEX todo_contexts_todo ON todo_contexts(todo_id, created_at);
 - "맥락이 바뀐 시각" = `MAX(created_at)`. 저장하지 않음
 - 이관: 열린 할일의 메모(note)·상세(mgr_detail)에서 모델이 핵심만 한두 줄로 옮김. 옮길 목록을 사용자에게 한 번 보여준 뒤 반영
   - note 칸은 삭제
-  - mgr_detail 은 일반 할일 값만 비움. 결정·확인 본문은 매니저가 item_asks.question 을 읽게 바꾼 뒤 칸 삭제
+  - mgr_detail 도 삭제. 질문 본문은 todo_asks.question 으로 옮김
 
 ## ranker (우선순위)
 
@@ -96,8 +95,22 @@ CREATE TABLE todo_rankings(
 ## 상태 칸 하나로
 
 - 할일 상태는 할일마다 하나. 매니저 할일·대시보드 할일을 구분하지 않음. 대시보드는 보여주기만 하고, 관리는 사용자와 매니저가 함
-- `status` 하나로: todo · doing · confirm(확인 대기) · done · invalid
-- `mgr_status` 삭제. 매니저는 `status` 를 읽고 씀. 이관은 mgr_status 가 있으면 그 값을 우선(open → todo, 진행 중 세션이 있으면 doing)
+- `status`: todo · doing · pending_decision · pending_confirm · done · invalid
+- `mgr_status`·`mgr_kind` 삭제. 매니저는 `status` 를 읽고 씀
+- 이관: mgr_status 가 있으면 그 값을 우선
+  - decision + open → pending_decision, confirm → pending_confirm, invalid → invalid, done → done
+  - action + open → 진행 중 수행이 있으면 doing, 없으면 todo
+- 세부 할일 상태(계산값)도 같은 말로: todo · doing · pending_decision · pending_confirm · done · failed · skipped
+
+## 질문 한 테이블로 (todo_asks)
+
+- `item_asks` 를 `todo_asks` 로 넓힘: `todo_id` 필수, `item_id` 는 세부 할일에 걸렸을 때만
+  - kind decision · confirm, question, status open · answered · cancelled, answer, answered_via, answered_at, delivered_at, version
+  - 선택지·추천은 `ask_options` 그대로
+- 할일에 열린 질문은 하나. 열리면 할일 status 가 pending_decision·pending_confirm, 답하거나 취소하면 이전 status 로 돌아감
+  - status 와 질문을 함께 바꾸는 곳은 app.progress.asks 의 함수 하나뿐
+- 지움: todos 의 질문 칸(mgr_detail 중 질문 본문, mgr_options, mgr_recommend, mgr_answer*, mgr_delivered_at, mgr_delivery*, mgr_ask_id), 봉투 행(role='ask'), 트리거 manager_ask_sync·manager_ask_delete
+- 매니저의 알림·상기·재알림·전달은 todo_asks 를 읽음
 
 ## 선행 할일 삭제
 
