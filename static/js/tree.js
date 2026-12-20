@@ -20,7 +20,6 @@ import {
   proposalLabel,
   STATUS_LABEL,
   STATUS_ORDER,
-  stepLines,
 } from "./tree-map.js";
 import { isVisible } from "./tree-layout.js";
 import { helperStatusText } from "./manager.js";
@@ -303,7 +302,7 @@ function rowBlock(tree) {
   toggle.title = t("tree.expand");
   toggle.setAttribute("aria-label", t("tree.expand"));
   toggle.setAttribute("aria-expanded", String(open));
-  toggle.disabled = !(kidsOf(head).length + (head.results ?? []).length + (head.steps ?? []).length);
+  toggle.disabled = !(kidsOf(head).length + (head.results ?? []).length);
   toggle.appendChild(chevron());
   toggle.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -333,7 +332,7 @@ function rowBlock(tree) {
   block.appendChild(row);
   if (open) {
     const kids = kidsOf(head).filter((kid) => isVisible(kid, { hideDone }));
-    block.appendChild(kidsList(tree, kids, 1, head.key, String(id), head.results ?? [], head.steps ?? []));
+    block.appendChild(kidsList(tree, kids, 1, head.key, String(id), head.results ?? []));
   }
   return block;
 }
@@ -347,17 +346,14 @@ function kidsOf(node) {
 // 펼친 줄. 깊이 제한 없이 줄마다 펼친다. 상위가 둘인 할일은 두 상위 밑에 다 나온다 — 그 줄에서
 // 지금 매달린 상위를 뺀 나머지를 '다른 상위 N개' 로 알린다. 이 줄의 연결이 제안이면 점선 + 확인·거절.
 // results 는 바로 위 할일의 세션 결과물 — 하위 할일 다음에 줄로 붙는다(맵과 달리 접지 않는다)
-function kidsList(tree, nodes, depth, parentKey, path, results = [], steps = []) {
+function kidsList(tree, nodes, depth, parentKey, path, results = []) {
   const list = element("ul", "tree-kids");
-  // 바로 위 할일의 단계 — 하위 할일보다 먼저, 순서대로
-  stepLines(steps).forEach((text, index) => list.appendChild(stepRow(steps[index], text, depth)));
   latestFirst(nodes)
     .filter((node) => isVisible(node, { hideDone }))
     .forEach((node) => {
       const here = `${path}>${node.key}`;
       const kids = kidsOf(node).filter((kid) => isVisible(kid, { hideDone }));
       const outputs = node.results ?? [];
-      const steps = node.steps ?? [];
       const via = parentKey ? node.parents.find((parent) => parent.key === parentKey) : null;
       // 주 상위가 아닌 자리(다른 상위 밑)는 같은 가지가 두 번 펼쳐지지 않게 처음엔 닫아 둔다
       const fresh = via && !via.primary ? false : depth < OPEN_DEPTH;
@@ -366,37 +362,17 @@ function kidsList(tree, nodes, depth, parentKey, path, results = [], steps = [])
       const row = element("div", "tree-kid-row");
       row.style.setProperty("--depth", depth);
       if (via?.state === PROPOSED) row.classList.add("proposed");
-      row.append(kidToggle(here, open, kids.length + outputs.length + steps.length), kidLine(node, parentKey));
+      row.append(kidToggle(here, open, kids.length + outputs.length), kidLine(node, parentKey));
       if (via?.state === PROPOSED) row.appendChild(decideBox(via));
       if (node.kind !== CONTEXT) row.appendChild(todoKebab(node, (fields) => updateTodo(node.id, fields)));
       item.appendChild(row);
-      if (open && kids.length + outputs.length + steps.length) {
-        item.appendChild(kidsList(tree, kids, depth + 1, node.key, here, outputs, steps));
+      if (open && kids.length + outputs.length) {
+        item.appendChild(kidsList(tree, kids, depth + 1, node.key, here, outputs));
       }
       list.appendChild(item);
     });
   results.forEach((result) => list.appendChild(resultRow(result, depth)));
   return list;
-}
-
-// 단계 한 줄 — 순번·상태·제목. 결정이 걸려 답을 기다리는 단계는 대기 칩. 단계는 할일이 아니라 누를 곳이 없다
-function stepRow(step, text, depth) {
-  const item = element("li");
-  const row = element("div", "tree-kid-row tree-step-row");
-  row.style.setProperty("--depth", depth);
-  const spacer = element("span", "icon-btn tree-kid-toggle");
-  spacer.setAttribute("aria-hidden", "true");
-  const line = element("span", "tree-step");
-  line.dataset.status = step.status;
-  line.title = text;
-  line.append(
-    element("span", "tree-kid-status", STATUS_LABEL[step.status] ?? step.status),
-    element("span", "tree-kid-title", step.title)
-  );
-  if (step.waiting) line.appendChild(element("span", "tm-waiting", t("tree.stepWaitingOne")));
-  row.append(spacer, line);
-  item.appendChild(row);
-  return item;
 }
 
 // 결과물 한 줄 — 배지(로고 + 종류) · 제목 · 동작. 누르면 새 탭으로 열거나(파일은) 담긴 폴더를 연다

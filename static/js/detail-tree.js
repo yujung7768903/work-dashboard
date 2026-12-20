@@ -1,5 +1,5 @@
 // 할일 상세 팝업의 트리 탭 — 여는 경로(보드·트리·매니저·사용량 레일·워크트리)와 무관하게 같은 판
-// 할일 → 그 카드의 트리, 단계(role=step) → 그 단계를 품은 상위 카드의 트리 + 단계 강조 (tree-todos.locateTodo)
+// 할일 → 그 카드의 트리, 단계(role=step) → 그 단계를 품은 상위 카드의 트리 (tree-todos.locateTodo)
 // 트리 열쇠는 할일 id 하나 → 세션 연결 없어도 그림
 // 트리 없음 → 카드 한 장: 트리에 없는 기록은 그 할일 카드, 대시보드 할일 없는 일은 줄 표기(solo)
 // 맵은 탭을 열 때 그림 — 숨긴 칸에서 그리면 크기 0
@@ -43,7 +43,6 @@ export function treePane() {
       widen(visible);
       const map = createTreeMap(pane, {
         focusId: spot.focusId,
-        focusStepId: spot.stepId,
         onChange: async () => {
           const again = await api.getTodoTrees();
           const next = locateTodo(again.trees, target.todoId);

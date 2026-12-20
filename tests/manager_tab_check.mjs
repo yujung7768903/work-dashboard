@@ -185,14 +185,10 @@ const DECISION_ONE = {
   ], recommend: "A", answer_state: "unanswered", answer: null, answer_choice: null, job: null,
 };
 const decisionFetched = [];
-// 진행 단계가 있는 결정 — 멈춘 단계를 강조하고 그 줄 아래에 답하는 상자가 들어간다
+// 단계 행의 결정 — 답하는 상자는 '결정할 것' 아래 원래 자리
 const STEPPED = {
   id: 181, title: "수정 범위 결정", state: "decision", detail: "필터 무력화", priority: 2, priority_max: 3, prereqs: [],
-  steps: [
-    { name: "조사·선택지 정리", status: "done" },
-    { name: "선택지 결정", status: "current", unblock: "A/B/C 중 하나 고르기 (추천 A)" },
-    { name: "PR 작성", status: "todo" },
-  ],
+  task_id: 42,
   popup: { detail: "필터 무력화", next_step: "A/B/C 중 고르기", session_id: null, request: { status: "no_session" } },
 };
 // 확인 대기 팝업의 '확인하기' 칸이 열 때 받는 한 건(app/services/task_report.py)
@@ -793,43 +789,19 @@ assert.equal(elements["mgr-decisions-count"].textContent, "1");
 await refresh.listeners.click();
 assert.notEqual(elements["mgr-decisions"].children[0].className, "mgr-error");
 
-// 진행 단계 — '사용자 요청' 다음에 단계 목록. 멈춘 단계만 강조되고 그 줄에 '넘어가려면'과 답하는 상자가 붙는다.
-// 따로 '답하기' 칸은 없다
+// 단계 행의 결정 — '답하기' 칸이 '결정할 것' 아래에 그대로 있다
 decisionFetched.length = 0;
 await manager.openManagerTask(181);
 const stepBody = popPane("detail").children;
 assert.deepEqual(stepBody.map((section) => section.children[0].textContent),
-  ["사용자 요청", "진행 단계", "지금까지 한 일", "결정할 것"]);
-const stepItems = stepBody[1].children[1].children;
-assert.deepEqual(stepItems.map((item) => item.className),
-  ["prereq-item step-item step-done", "prereq-item step-item step-current stuck", "prereq-item step-item step-todo"]);
-assert.deepEqual(stepItems[1].children[0].children.map((kid) => kid.textContent), ["2", "선택지 결정"]);
-assert.equal(stepItems[1].children[0].children.length, 2, "멈춘 단계는 칩 없이 주황 강조(stuck)만");
-assert.deepEqual(stepItems[1].children[1].children.map((kid) => kid.textContent), ["넘어가려면", "A/B/C 중 하나 고르기 (추천 A)"]);
-assert.equal(stepItems[1].children[2].className, "dec-loader", "답하는 상자는 멈춘 단계 줄 바로 아래");
+  ["사용자 요청", "지금까지 한 일", "결정할 것", "답하기"]);
+assert.equal(stepBody[3].children[1].className, "dec-loader");
 assert.deepEqual(decisionFetched, ["/api/decisions/181"]);
-assert.equal(stepItems[0].children.length, 1, "지난 단계에는 넘어가는 조건이 없다");
-assert.deepEqual(stepItems[2].children[0].children.map((kid) => kid.textContent), ["3", "PR 작성", "남음"]);
 // 권한 대기 팝업 — 결정으로 남은 막힘(223)은 답 칸, 직접 할 일로 남은 막힘은 완료 칸. 트리 없는 카드의 대기 표시는 '권한 대기'
 elements["mgr-permissions"].children[0].listeners.click();
 assert.equal(headTitle(), "#223 에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기");
 assert.ok(popPane("detail").children.some((section) => section.children[0].textContent === "답하기"));
 
-// 단계 행(할일 통합 뒤)의 진행 단계 — 끝난 단계는 줄 안 완료 시각 + 결과 한 줄, 멈춘 단계는 넘어가는 조건
-const { stepList, stepMeta } = await import("../static/js/steps.js");
-const rowSteps = [
-  { id: 301, name: "자료 조사", status: "done", by: "보조2", at: "2026-11-18T05:05:00Z", result: "후보 3개 정리" },
-  { id: 302, name: "방식 결정", status: "current", unblock: "A·B 중 고르기", ask: "decision" },
-];
-const rowList = stepList(rowSteps).children;
-assert.equal(rowList[0].children[1].className, "step-meta");
-assert.equal(rowList[0].children[1].textContent, "후보 3개 정리", "누가(보조 세션)·시각은 결과 줄에 없다");
-const doneHead = rowList[0].children[0].children;
-assert.equal(doneHead.at(-1).className, "step-at", "끝난 단계는 칩 대신 완료 시각");
-assert.match(doneHead.at(-1).textContent, /^11-18 \d\d:05$/);
-assert.equal(rowList[1].children[0].children.length, 2, "멈춘 단계는 칩 없이 번호·이름만(강조는 CSS)");
-assert.equal(rowList[1].children[1].className, "step-unblock");
-assert.equal(stepMeta({ name: "x", status: "done" }), "", "예전 진행 단계(JSON)에는 줄이 없다");
 // 최근 완료 — 보조 세션 아래 3줄. 제목('보조N | ' 뗀 이름 또는 카드)·결과 한 줄, 오른쪽에 끝난 시각·산출물 링크
 await manager.selectManagerSubtab("work");
 const doneRows = elements["mgr-dones"].children;

@@ -4,7 +4,6 @@ import { t } from "./i18n.js";
 import { linkify } from "./linkify.js";
 import { decisionCard, labelled } from "./decision-answer.js";
 import { prereqChip, prereqList } from "./prereq.js";
-import { stepList } from "./steps.js";
 import { reportCard } from "./task-report.js";
 import { permissionCard } from "./permission-answer.js";
 import { todoActions, todoLabels, todoTags } from "./todo-actions.js";
@@ -293,20 +292,17 @@ function fillPermissions(slot, todoId, items) {
 function loadDecisions(slot, todoId) {
   api
     .getTodoDecisions(todoId)
-    .then((payload) =>
-      fillDecisions(slot, payload?.items, payload?.reports, () => loadDecisions(slot, todoId), payload?.steps)
-    )
+    .then((payload) => fillDecisions(slot, payload?.items, payload?.reports, () => loadDecisions(slot, todoId)))
     .catch((error) => {
       slot.hidden = false;
       slot.replaceChildren(element("p", "muted", t("decision.loadFailed", { error: error.message })));
     });
 }
 
-function fillDecisions(slot, items, reports, reload, steps) {
+function fillDecisions(slot, items, reports, reload) {
   const list = Array.isArray(items) ? items : [];
   const asks = Array.isArray(reports) ? reports : [];
-  const timeline = Array.isArray(steps) ? steps : [];
-  slot.hidden = !list.length && !asks.length && !timeline.length;
+  slot.hidden = !list.length && !asks.length;
   if (slot.hidden) {
     slot.replaceChildren();
     return;
@@ -325,10 +321,6 @@ function fillDecisions(slot, items, reports, reload, steps) {
   const waiting = list.filter((item) => item.status === "open" && !item.prereq_waiting && !blocked(item));
   const answered = list.filter((item) => item.status !== "open");
   const parts = [];
-  // 진행 단계(단계 행) — 어디까지 왔고 어디서 멈췄는지. 멈춘 단계에 답할 결정·확인이 있으면 그 카드가 같은 목록을
-  // 답하는 상자와 함께 그리므로 여기서는 빼고, 답할 것이 없는 동안(보조 세션이 일하는 중 등)에만 따로 둔다
-  const stepAsked = [...list, ...asks].some((item) => item.task_id && ["open", "confirm"].includes(item.status));
-  if (timeline.length && !stepAsked) parts.push(element("p", "label", t("steps.title")), stepList(timeline));
   if (permission.length) {
     const label = element("p", "label", t("permission.waitingTitle"));
     label.append(element("span", "dlg-badge open", String(permission.length)));
@@ -366,7 +358,6 @@ function prereqCard(item, options) {
   const line = element("p", "dec-head");
   line.append(element("span", "dec-title", `#${item.id} ${item.title}`), prereqChip());
   card.append(line, element("p", "dec-label", t("prereq.listTitle")), prereqList(item.after, { owner: item.id, onChange: options.reload }));
-  if (item.steps?.length) card.append(element("p", "dec-label", t("steps.title")), stepList(item.steps));
   if (item.next_step) card.append(labelled(t("decision.nextStep"), item.next_step, options.renderText));
   return card;
 }
@@ -403,7 +394,7 @@ function fillTodoBlock(block, todo) {
     // 붙은 라벨만 제목 바로 아래 한 줄로 — 별도 칸을 두지 않는다(사용자 지시 11-19). 켜고 끄기는 수정 화면에서
     ...todoTags(todo),
     ...(block.permissionSlot ? [block.permissionSlot] : []),
-    // History 는 진행 단계(결정 칸 맨 앞) 위에 둔다(사용자 지시 11-19)
+    // History 는 결정 칸 위에 둔다(사용자 지시 11-19)
     historySection(events(todo, TIME_FIELDS)),
     ...(block.decisionSlot ? [block.decisionSlot] : []),
     conditionSection(todo),

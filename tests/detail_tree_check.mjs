@@ -61,7 +61,6 @@ globalThis.fetch = async (url) => {
 
 await bootKorean();
 const { openDetail } = await import("../static/js/sessions.js");
-const { stepStrip } = await import("../static/js/tree-map.js");
 
 const settle = async () => {
   for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -111,19 +110,5 @@ await openTab("tree");
 assert.deepEqual(fetched, [], "할일 없음 → 아무것도 받지 않음");
 assert.equal(soloNote(), "대시보드 할일과 연결되지 않은 일입니다");
 assert.doesNotMatch(elements["session-modal"].className, /\bwide\b/, "카드 한 장이면 넓히지 않는다");
-
-// 단계 강조 — 그 점에 data-focus, 글자는 지금 단계 대신 그 단계 제목
-const steps = [
-  { id: 1, title: "조사", status: "done" },
-  { id: 2, title: "선택지 결정", status: "doing", waiting: true },
-  { id: 3, title: "PR", status: "todo" },
-];
-const plain = stepStrip(steps);
-assert.equal(plain.children[1].textContent, "선택지 결정");
-assert.ok(plain.children[0].children.every((dot) => !("focus" in dot.dataset)));
-const focused = stepStrip(steps, 3);
-assert.deepEqual(focused.children[0].children.map((dot) => "focus" in dot.dataset), [false, false, true]);
-assert.equal(focused.children[1].textContent, "PR");
-assert.match(focused.children[1].className, /\btm-step-focus\b/);
 
 console.log("detail tree ok");

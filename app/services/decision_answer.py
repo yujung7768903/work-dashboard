@@ -30,7 +30,7 @@ SCRIPT = "manager.py"
 FIELDS = (
     "id", "title", "status", "detail", "next_step", "open_target", "options", "recommend",
     "answer_state", "answer", "answer_choice", "answer_feedback", "answered_at", "created_at", "session",
-    "after", "prereq_waiting", "steps",
+    "after", "prereq_waiting",
     # 권한 막힘 표시(ask --blocked permission) — 할일 상세가 결정 대기·직접 할 일과 따로 '권한 대기'로 모은다
     "blocked",
 )
@@ -92,14 +92,12 @@ def for_todo(con, todo_id, home=None):
         "available": True,
         "items": [task_steps.with_task(con, _view(row)) for row in waiting + answered],
         "reports": [task_steps.with_task(con, row) for row in task_report.ordered([row for row in reports if here(row)])],
-        # 이 할일의 진행 단계(단계 행) — 답할 결정이 없는 동안에도 어디까지 왔고 어디서 멈췄는지 보인다
-        "steps": task_steps.timeline(con, todo_id),
     }
 
 
 def show(task_id, home=None, con=None):
     """결정 한 건 + 뒤에서 도는 답 보내기(job). 화면이 답을 보낸 뒤 이걸 폴링한다.
-    con(대시보드 DB)을 주면 단계 행의 결정은 할일 제목·진행 단계를 붙인다 — 다시 그려도 같은 모양이게"""
+    con(대시보드 DB)을 주면 단계 행의 결정은 할일 제목을 붙인다 — 다시 그려도 같은 모양이게"""
     from app.services import task_steps
 
     item = _view(_task(task_id, home))

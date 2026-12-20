@@ -31,7 +31,7 @@ KIND_CONFIRM = "confirm"
 FIELDS = (
     "id", "title", "kind", "status", "detail", "next_step", "reason", "open_target", "answer", "answer_via",
     "answer_state", "answered_at", "created_at", "priority", "session",
-    "after", "prereq_waiting", "steps",
+    "after", "prereq_waiting",
     # 권한 막힘 표시(ask --blocked permission) — 할일 상세가 결정 대기·직접 할 일과 따로 '권한 대기'로 모은다
     "blocked",
 )
@@ -63,7 +63,7 @@ def ordered(rows):
 
 def show(task_id, home=None, con=None):
     """한 건 + 뒤에서 도는 응답 보내기(job). 매니저 탭 팝업이 열 때, 화면이 보낸 뒤 폴링할 때 읽는다.
-    con(대시보드 DB)을 주면 단계 행은 할일 제목·진행 단계를 붙인다"""
+    con(대시보드 DB)을 주면 단계 행은 할일 제목을 붙인다"""
     from app.services import task_steps
 
     item = view(decision_answer._task(task_id, home))
