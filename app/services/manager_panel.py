@@ -1016,7 +1016,7 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
         wanted = [
             name
             for name in ("id", "title", "kind", "status", "priority", "created_at",
-                         "updated_at", "hold_until", "snooze_until", "after_ids", "steps", "blocked", "role", "parent_id")
+                         "updated_at", "hold_until", "snooze_until", "after_ids", "blocked", "role", "parent_id")
             + POPUP_FIELDS
             if name in columns
         ]
@@ -1057,8 +1057,6 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
             "state": _state(row, prereqs),
             # 선행 할일 [{id, title, status, finished}] — 선행 대기면 팝업이 사전 조건으로 보이고 눌러 그 할일로 간다
             "prereqs": prereqs,
-            # 진행 단계 [{name, status, unblock}] — 팝업이 사전 조건처럼 그리고 멈춘 단계 아래에 답하는 상자를 둔다
-            "steps": _steps(_get(row, "steps")),
             "detail": _first_line(_get(row, "detail")),
             "priority": _get(row, "priority"),
             "priority_max": top,
@@ -1069,10 +1067,7 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
             "popup": popup,
         }
         if task_steps.available(con):
-            # 단계 행이면 '<할일> › <단계>' 와 그 할일의 진행 단계, 단계 행을 가진 할일이면 그 단계 목록(예전 JSON 대신)
             item = task_steps.with_task(con, item)
-            if _get(row, "role") != task_steps.ROLE_STEP:
-                item["steps"] = task_steps.timeline(con, row["id"]) or item["steps"]
         items.append(item)
     return items
 
@@ -1089,17 +1084,6 @@ def _state(row, prereqs):
     if _get(row, "blocked") == BLOCKED_PERMISSION:
         return STATE_PERMISSION
     return STATE_DECISION if _get(row, "kind") == DECISION_KIND else STATE_ACTION
-
-
-def _steps(raw):
-    """매니저 tasks.steps(JSON) → 목록. 없거나 못 읽으면 [] — 매니저 tasks.steps_list 와 같은 규칙"""
-    if not raw:
-        return []
-    try:
-        steps = json.loads(raw)
-    except ValueError:
-        return []
-    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
 
 
 def _task_source(home, con):

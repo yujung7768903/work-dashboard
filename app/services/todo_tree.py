@@ -8,9 +8,9 @@
 
 할일은 role 이 NULL 인 행뿐이다. 그 밖의 role(예: 매니저 보조 피드백 기록 'feedback')은 어디에도 그리지 않는다.
 단계(role='step')는 노드가 아니다. 할일 하나는 결과 하나로 끝나는 일이고 그 과정의 파생 요청·결정은 그
-할일의 단계다 — 할일 카드 안에 순서 목록(steps)으로 싣는다. 단계에 열린 매니저 결정·확인이 있으면 waiting.
+할일의 단계다 — 할일 카드에는 단계 id(step_ids)와 답을 기다리는 단계 수(step_waiting)만 싣는다.
 
-진행률은 상위마다 자기 단계 전부 + 하위 할일 전부를 센다 — 상위가 둘인 할일은 두 상위의 진행률에 다 들어간다.
+진행률은 상위마다 하위 할일 전부를 센다 — 상위가 둘인 할일은 두 상위의 진행률에 다 들어간다.
 같은 상위 아래로 두 길로 닿아도 한 번만 센다. 트리 완료는 그 트리 할일이 전부 done 일 때다(저장하지 않는다)
 
 세션 결과물(세션이 만들거나 고친 Confluence·Jira·PR·아티팩트·사이트·파일)은 그 세션이 맡던 할일의 results 로
@@ -39,7 +39,6 @@ from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.services import lineage
 from app.services import manager_links
-from app.services import task_steps
 
 # updated_at — 트리 목록이 '최근 작업·수정 순' 으로 세울 때 last_session_at 과 함께 본다(static/js/tree-todos.js)
 NODE_FIELDS = ("id", "title", "status", "parent_id", "priority", "sort_order", "category_id", "cwd", "updated_at")
@@ -118,13 +117,7 @@ def _load_nodes(con):
             steps[todo["id"]] = {
                 "id": todo["id"],
                 "title": todo["title"],
-                "status": todo["status"],
-                "sort_order": todo["sort_order"],
-                "created_at": todo["created_at"],
-                "completed_at": todo["completed_at"],
                 "parent_id": todo["parent_id"],
-                # 결정·확인이 걸린 단계 — 매니저 칸(mgr_*)이 아직 답을 기다리면 화면이 '대기' 를 붙인다
-                "decision": todo.get("mgr_kind"),
                 "waiting": bool(todo.get("mgr_kind")) and todo.get("mgr_status") in STEP_WAITING_STATUSES,
             }
             continue
@@ -158,7 +151,7 @@ def _load_nodes(con):
         nodes[node["key"]] = node
     for node in nodes.values():
         node.update(parents=[], docs=[], after=[], before=[], related=[], duplicates=[], children=[], extra_children=[],
-                    results=[], steps=[])
+                    results=[], step_ids=[], step_waiting=0)
     return nodes, steps
 
 
@@ -257,15 +250,15 @@ def _break_primary_cycles(nodes):
 
 
 def _attach_steps(nodes, steps, parents):
-    """단계를 그 할일 카드의 steps 로. 상위는 parent_id, 없으면 그 단계로 가는 주 상위 연결(lineage.parent_map)"""
-    # 할일 상세 진행 단계와 같은 순서 — 보이는 날짜 순(task_steps.time_key). sort_order 순이면 멈춘 단계가 가운데 낀다
-    for step in sorted(steps.values(), key=task_steps.time_key):
+    """단계를 그 할일 카드의 step_ids·step_waiting 으로. 상위는 parent_id, 없으면 그 단계로 가는 주 상위 연결(lineage.parent_map)"""
+    for step in steps.values():
         owner = nodes.get(key_of(NODE_TODO, step["parent_id"])) if step["parent_id"] is not None else None
         if owner is None:
             above = parents.get((NODE_TODO, str(step["id"])))
             owner = nodes.get(key_of(*above)) if above else None
         if owner is not None:
-            owner["steps"].append({key: step[key] for key in ("id", "title", "status", "decision", "waiting")})
+            owner["step_ids"].append(step["id"])
+            owner["step_waiting"] += step["waiting"]
 
 
 def _attach_results(con, nodes, steps=None):
@@ -373,13 +366,13 @@ def _tree(top, nodes, categories):
         "children": [top],
         "progress": {"done": done, "total": total},
         "counts": counts,
-        "waiting": sum(1 for todo in todos if todo["waiting"] or any(step["waiting"] for step in todo["steps"])),
+        "waiting": sum(1 for todo in todos if todo["waiting"] or todo["step_waiting"]),
         "complete": total > 0 and done == total,
     }
 
 
 def _fill_progress(node, nodes):
-    """자기 단계 + 하위 할일 전체(모든 상위 연결을 따라) 중 완료 수. 자기 자신은 세지 않는다.
+    """하위 할일 전체(모든 상위 연결을 따라) 중 완료 수. 자기 자신은 세지 않는다.
     맥락은 아래가 다 끝나면 done"""
     if "progress" in node:
         return
@@ -397,8 +390,7 @@ def _fill_progress(node, nodes):
     found.discard(node["key"])
     todos = [nodes[key] for key in found if nodes[key]["kind"] == NODE_TODO]
     done = sum(1 for todo in todos if todo["status"] == STATUS_DONE)
-    done += sum(1 for step in node["steps"] if step["status"] == STATUS_DONE)
-    total = len(todos) + len(node["steps"])
+    total = len(todos)
     node["progress"] = {"done": done, "total": total}
     if node["kind"] == NODE_CONTEXT and todos and done == total:
         node["status"] = STATUS_DONE

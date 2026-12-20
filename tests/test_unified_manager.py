@@ -74,63 +74,23 @@ class UnifiedPanelTest(Fixture):
         self.assertFalse(manager_links.unified(con))
         self.assertFalse(manager_links.unified(None))
 
-    def test_step_decision_shows_task_title_and_task_steps(self):
+    def test_step_decision_shows_task_title(self):
         task = self.todo("KT 락", 3)
-        done = self.step(task, "조사", status="done", step_by="보조1", step_result="후보 2개",
-                         completed_at="2026-11-18T01:00:00Z")
         ask = self.step(task, "방식 결정", status="doing", kind="decision", step_unblock="A·B 고르기")
         self.con.execute("UPDATE todos SET mgr_status='open' WHERE id=?", (ask,))
         self.con.commit()
         [item] = manager_panel.decisions(NOW, manager_home=self.home, con=self.con)
-        self.assertEqual(item["title"], "KT 락 › 방식 결정")
-        self.assertEqual([(s["id"], s["status"]) for s in item["steps"]], [(done, "done"), (ask, "current")])
-        self.assertEqual((item["steps"][0]["by"], item["steps"][0]["result"]), ("보조1", "후보 2개"))
-        self.assertEqual(item["steps"][1]["unblock"], "A·B 고르기")
+        self.assertEqual((item["title"], item["task_id"]), ("KT 락 › 방식 결정", task))
+        self.assertNotIn("steps", item)
 
 
 class TaskStepsTest(Fixture):
-    def test_timeline_marks_one_current_preferring_the_asking_step(self):
-        task = self.todo("일")
-        doing = self.step(task, "구현", status="doing")
-        asking = self.step(task, "확인", kind="action")
-        self.con.execute("UPDATE todos SET mgr_status='confirm' WHERE id=?", (asking,))
-        self.con.commit()
-        steps = task_steps.timeline(self.con, task)
-        self.assertEqual([(s["id"], s["status"], s["ask"]) for s in steps],
-                         [(doing, "todo", None), (asking, "current", "confirm")])
-
-    def test_timeline_follows_the_shown_dates(self):
-        """끝난 단계는 보이는 날짜(끝난 시각) 순, 안 끝난 단계는 그 아래 생긴 시각 순(사용자 지적 11-19).
-        11-16 에 생겨 11-18 에 끝난 단계가 11-16 줄 사이에 끼지 않고, 멈춘 단계가 가운데 남지 않는다. sort_order 는 믿지 않는다"""
-        task = self.todo("분석")
-        late = self.step(task, "결론 문서", status="done", completed_at="2026-11-18T03:00:00+00:00")
-        # 먼저 생겼지만 늦게 끝난 단계 — 끝난 날짜 자리(11-17)로 간다
-        slow = self.step(task, "오래 걸린 조회", status="done", completed_at="2026-11-17T12:00:00+09:00")
-        asking = self.step(task, "수정 범위 결정", status="doing", kind="decision")
-        early = self.step(task, "조회", status="done", completed_at="2026-11-16T02:00:00+00:00")
-        tie = self.step(task, "조회 결과 정리", status="done", completed_at="2026-11-16T01:30:00+00:00")
-        no_time = self.step(task, "시각 없음")
-        for ident, created, order in ((late, "2026-11-18T01:00:00+00:00", 1), (asking, "2026-11-16T09:00:00+00:00", 2),
-                                      (early, "2026-11-16T01:00:00+00:00", 3), (tie, "2026-11-16T01:00:00+00:00", 4),
-                                      (no_time, "", 5), (slow, "2026-11-15T00:00:00Z", 6)):
-            self.con.execute("UPDATE todos SET created_at=?, sort_order=? WHERE id=?", (created, order, ident))
-        self.con.execute("UPDATE todos SET mgr_status='open' WHERE id=?", (asking,))
-        self.con.commit()
-        steps = task_steps.timeline(self.con, task)
-        self.assertEqual([(s["id"], s["status"]) for s in steps],
-                         [(tie, "done"), (early, "done"), (slow, "done"), (late, "done"), (asking, "current"),
-                          (no_time, "todo")])
-
     def test_step_names_drop_helper_session_numbers(self):
         task = self.todo("통합DB 사진 노출 원인 분석 (11-16 보조2·5·1)")
-        a = self.step(task, "보조2 | 외신 사진 비교")
         b = self.step(task, "필터를 풀면 안 보이는 원인 (보조4)")
-        c = self.step(task, "M365 인증이 보조3 세션에 반영 안 됨")
-        d = self.step(task, "보조 세션 허용 목록에 progress 추가")
-        names = {s["id"]: s["name"] for s in task_steps.timeline(self.con, task)}
-        self.assertEqual([names[a], names[b], names[c], names[d]],
-                         ["외신 사진 비교", "필터를 풀면 안 보이는 원인", "M365 인증이 보조 세션에 반영 안 됨",
-                          "보조 세션 허용 목록에 progress 추가"])
+        names = [task_steps.plain(name) for name in ("보조2 | 외신 사진 비교", "M365 인증이 보조3 세션에 반영 안 됨",
+                                                    "보조 세션 허용 목록에 progress 추가")]
+        self.assertEqual(names, ["외신 사진 비교", "M365 인증이 보조 세션에 반영 안 됨", "보조 세션 허용 목록에 progress 추가"])
         self.assertEqual(task_steps.plain("11-16 보조5 가 팀즈로 결론을 냄 — 보조1 이 확인"),
                          "11-16 보조가 팀즈로 결론을 냄 — 보조가 확인")
         item = task_steps.with_task(self.con, {"id": b, "title": "필터를 풀면 안 보이는 원인 (보조4)"})
@@ -139,10 +99,10 @@ class TaskStepsTest(Fixture):
     def test_no_steps_before_unification(self):
         con = temp_db()
         task = todo_repo.create(con, "일", category_id=category_repo.list_all(con)[0]["id"])
-        self.assertEqual(task_steps.timeline(con, task["id"]), [])
+        self.assertEqual(task_steps.step_ids(con, task["id"]), [])
         self.assertEqual(task_steps.with_task(con, {"id": task["id"], "title": "일"})["title"], "일")
 
-    def test_todo_detail_collects_step_decisions_and_timeline(self):
+    def test_todo_detail_collects_step_decisions(self):
         task = self.todo("KT 락", 3)
         ask = self.step(task, "방식 결정", status="doing", kind="decision")
         self.con.execute("UPDATE todos SET mgr_status='open' WHERE id=?", (ask,))
@@ -153,7 +113,7 @@ class TaskStepsTest(Fixture):
             payload = decision_answer.for_todo(self.con, task)
         [item] = payload["items"]
         self.assertEqual((item["id"], item["title"]), (ask, "KT 락 › 방식 결정"))
-        self.assertEqual([s["status"] for s in payload["steps"]], ["current"])
+        self.assertNotIn("steps", payload)
 
 
 class CandidatesTest(Fixture):
@@ -198,7 +158,7 @@ class CandidatesTest(Fixture):
         again = candidates.snapshot(self.con, limit=20)
         self.assertNotIn(feedback, [item["id"] for item in again["items"]])
         self.assertEqual(again["waiting"], result["waiting"])
-        self.assertNotIn(feedback, [s["id"] for s in task_steps.timeline(self.con, stepped)])
+        self.assertNotIn(feedback, task_steps.step_ids(self.con, stepped))
         self.assertEqual(ids[-3:], [low, before, none])
 
     def test_task_worked_by_live_session_is_not_a_candidate(self):

@@ -270,56 +270,15 @@ assert.equal(gone.children[0].children[1].textContent, "원 세션 없음 — �
 assert.equal(relayed.children[0].children[1].textContent, "매니저에게 넘김");
 assert.match(text(relayed), /매니저가 이어서 전합니다/);
 
-// ── 진행 단계 — 단계 목록을 사전 조건 줄 모양으로, 멈춘 단계 줄 아래에 답하는 상자(선택지·의견)를 넣는다 ──────
-const STEPS = [
-  { name: "조사·선택지 정리", status: "done" },
-  { name: "선택지 결정", status: "current", unblock: "A/B 중 하나 고르기 (추천 A)" },
-  { name: "PR 작성", status: "todo" },
-];
-decisions = { available: true, items: [{ ...OPEN, id: 181, steps: STEPS }, { ...ANSWERED, id: 182, steps: STEPS }] };
-const stepped = await open();
-await settle(() => all(stepped.slot, byClass("dec-card")).length === 2);
-const [stepCard, closedCard] = all(stepped.slot, byClass("dec-card"));
-const stepLines = all(stepCard, byClass("step-item"));
-assert.deepEqual(stepLines.map((line) => text(line.children[0])), ["1조사·선택지 정리", "2선택지 결정", "3PR 작성남음"],
-  "끝남·멈춤 칩은 없다 — 멈춘 단계는 강조만, 시각 없는 예전 단계는 빈 자리");
-assert.ok(byClass("stuck")(stepLines[1]), "멈춘 단계를 강조");
-assert.equal(text(stepLines[1].children[1]), "넘어가려면A/B 중 하나 고르기 (추천 A)");
-assert.equal(stepLines[1].children[2].className, "dec-answer", "답하는 상자는 멈춘 단계 줄 바로 아래");
-assert.equal(all(stepLines[1], byClass("choice")).length, 2);
-assert.equal(stepCard.children.at(-1).className.includes("step-list"), true, "카드 끝에 상자가 따로 붙지 않는다");
-// 닫힌 결정 — 단계는 보이되 멈춘 단계를 강조하지 않고, 다시 답하는 상자는 목록 아래에 그대로
-const closedLines = all(closedCard, byClass("step-item"));
-assert.equal(closedLines.filter(byClass("stuck")).length, 0);
-assert.equal(text(closedLines[1].children[0]), "2선택지 결정", "닫힌 할일의 멈춘 단계엔 칩이 없다");
-assert.equal(text(closedLines[2].children[0]), "3PR 작성", "닫힌 할일의 남은 단계도 칩이 없다");
-assert.equal(text(closedLines[0].children[0]), "1조사·선택지 정리");
-assert.equal(closedCard.children.at(-1).className, "dec-answer");
-
-// ── 단계 행(할일 통합 뒤) — 답할 것이 없는 동안은 진행 단계만 따로, 단계의 결정이 있으면 그 카드가 목록을 그린다 ──
-const ROW_STEPS = [
-  { id: 301, name: "자료 조사", status: "done", by: "보조2", at: "2026-11-18T05:05:00Z", result: "후보 3개 정리" },
-  { id: 302, name: "방식 결정", status: "current", unblock: "A·B 중 고르기", ask: "decision" },
-];
-decisions = { available: true, items: [], reports: [], steps: ROW_STEPS };
-const timelineOnly = await open();
-await settle(() => all(timelineOnly.slot, byClass("step-item")).length === 2);
-assert.equal(timelineOnly.slot.hidden, false, "결정이 없어도 진행 단계가 있으면 칸을 연다");
-assert.equal(text(timelineOnly.slot.children[0]), "진행 단계");
-const metaLine = find(timelineOnly.slot, byClass("step-meta"));
-assert.equal(text(metaLine), "후보 3개 정리", "상자 밖 줄은 결과만 — 누가(보조 세션)·시각은 없다");
-assert.match(text(find(timelineOnly.slot, byClass("step-at"))), /^11-18 \d\d:05$/, "완료 시각은 상자 안 칩 자리");
-assert.equal(text(find(timelineOnly.slot, byClass("step-unblock"))), "넘어가려면A·B 중 고르기");
-
-const STEP_ASK = { ...OPEN, id: 302, title: "결정 버튼 › 방식 결정", task_id: 42, steps: ROW_STEPS };
-decisions = { available: true, items: [STEP_ASK], reports: [], steps: ROW_STEPS };
+// ── 단계 행의 결정 — 할일 제목과 함께, 답하는 상자는 카드 끝 ──────────────────────
+const STEP_ASK = { ...OPEN, id: 302, title: "결정 버튼 › 방식 결정", task_id: 42 };
+decisions = { available: true, items: [STEP_ASK], reports: [] };
 const stepAsk = await open();
 await settle(() => all(stepAsk.slot, byClass("dec-card")).length === 1);
-assert.equal(all(stepAsk.slot, byClass("step-list")).length, 1, "단계의 결정 카드가 목록을 그리면 따로 두지 않는다");
 const askCard = all(stepAsk.slot, byClass("dec-card"))[0];
 assert.equal(askCard.children[0].children[0].textContent, "#302 결정 버튼 › 방식 결정", "단계는 할일 제목과 함께");
-const askLines = all(askCard, byClass("step-item"));
-assert.equal(askLines[1].children.at(-1).className, "dec-answer", "답하는 상자는 멈춘 단계(단계 행) 아래");
+assert.equal(askCard.children.at(-1).className, "dec-answer");
+assert.equal(all(askCard, byClass("choice")).length, 2);
 
 // ── 붙은 결정이 없거나 매니저가 없는 PC — 칸을 숨긴다 ─────────────────────────────
 decisions = { available: false, items: [] };
