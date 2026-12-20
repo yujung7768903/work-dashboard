@@ -14,6 +14,12 @@ DB_PATH_ENV = "WORK_DASHBOARD_DB"
 
 UNASSIGNED_LABEL = "미분류"
 SEED_CATEGORIES = ("개발", "운영", "장애 대응", "개발환경 개선", "스킬 개발", "프로세스 개선")
+# 진행 지도 단계 카테고리 (코드, 이름). 고정 목록
+STAGE_CATEGORIES = (
+    ("plan", "기획"), ("research", "조사"), ("analysis", "분석"),
+    ("architecture", "설계"), ("design", "디자인"), ("build", "제작"),
+    ("debug", "디버깅"), ("qa", "QA"), ("docs", "문서작성"),
+)
 
 # 화면 언어. 문구는 코드가 아니라 static/lang/<코드>.json 에 키-값으로 모여 있고,
 # 네 파일이 서로 같은 자격이다. 코드 목록이 화면과 갈라지거나 번역이 빠지면
