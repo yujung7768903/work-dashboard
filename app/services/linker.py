@@ -49,7 +49,6 @@ KIND_BASIS = {
 }
 DONE_LOOKBACK_DAYS = 14  # 끝난 지 이만큼 안 된 할일은 후보에 남긴다(배포 뒤 확인·버그 수정이 붙는다)
 PAST_LIMIT = 8  # 그보다 오래 끝난 할일 중 '비슷한 옛 일' 후보로 보여줄 수
-RECENT_STEPS = 3
 BODY_CHARS = 1500
 TIMEOUT_SEC = 240
 JSON_OBJECT = re.compile(r"\{.*\}", re.S)
@@ -81,10 +80,6 @@ def facts(con, item, as_of=None, exclude=()):
     todos = {row["id"]: dict(row) for row in con.execute(
         "SELECT id, title, status, role, parent_id, created_at, completed_at FROM todos WHERE created_at < ?", (as_of,))}
     parents = _parent_map(con, as_of)
-    steps = defaultdict(list)
-    for row in todos.values():
-        if row["role"] == "step" and row["parent_id"]:
-            steps[row["parent_id"]].append(row)
     docs, repos, last = _context(con, as_of, todos)
     text = f"{item.get('title', '')}\n{item.get('body', '')}"
     # 아티팩트는 근거 추출(extract)이 아니라 결과물 키로만 만들어지므로 따로 뽑는다 — 도감 같은 시각 일은 이게 유일한 공통 문서다
@@ -99,24 +94,21 @@ def facts(con, item, as_of=None, exclude=()):
         if row["status"] == "done" and row["completed_at"] and row["completed_at"] < cutoff:
             past.append(row)
             continue
-        family = [todo_id] + [s["id"] for s in steps.get(todo_id, [])]
-        shared = sorted(item_refs & set().union(*(docs[x] for x in family)))
+        shared = sorted(item_refs & docs[todo_id])
         signals = []
         if shared:
             signals.append("같은 문서 " + ", ".join(shared[:3]))
-        if item_repo and item_repo in set().union(*(repos[x] for x in family)):
+        if item_repo and item_repo in repos[todo_id]:
             signals.append("같은 레포")
         if origin_task == todo_id:
             signals.append("이 요청을 띄운 세션이 잡고 있던 할일")
-        recent = sorted(steps.get(todo_id, []), key=lambda s: s["created_at"])[-RECENT_STEPS:]
         top = _top(parents, todo_id)
         candidates.append({
             "id": todo_id,
             "title": row["title"],
             "status": _status_at(row, as_of),
             "top": top if top != todo_id else None,
-            "last": max([row["created_at"]] + [last.get(x, "") for x in family])[:10],
-            "steps": [s["title"] for s in recent],
+            "last": max(row["created_at"], last.get(todo_id, ""))[:10],
             "signals": signals,
         })
     tops = {c["top"] for c in candidates if c["top"]}
@@ -146,8 +138,6 @@ def prompt(data):
         lines.append(f"[트리 #{top}] {title}")
         for cand in sorted(groups[top], key=lambda c: c["last"], reverse=True):
             extra = ""
-            if cand["steps"]:
-                extra += " | 최근 단계: " + "; ".join(s[:40] for s in cand["steps"])
             if cand["signals"]:
                 extra += " | 신호: " + "; ".join(cand["signals"])
             lines.append(f"  #{cand['id']} ({cand['status']}, 최근 {cand['last'][5:]}) {cand['title'][:70]}{extra}")
@@ -271,7 +261,7 @@ def _task_of(todos, todo_id):
     row = todos.get(_int(todo_id)) if todo_id else None
     if not row:
         return None
-    return row["parent_id"] if row["role"] == "step" and row["parent_id"] else row["id"]
+    return row["id"]
 
 
 def _context(con, as_of, todos):

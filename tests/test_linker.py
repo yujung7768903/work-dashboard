@@ -46,15 +46,6 @@ class LinkerFactsTest(unittest.TestCase):
         data = linker.facts(self.con, {"title": "도감", "body": "https://claude.ai/artifact/LkV7o6S7QqxztafZW2t3qH"})
         self.assertEqual(data["item"]["refs"], ["artifact:LkV7o6S7QqxztafZW2t3qH"])
 
-    def test_steps_are_shown_under_their_task_not_as_candidates(self):
-        task = self._todo("대나무숲 도감", "2026-11-12T00:00:00+00:00")
-        step = self._todo("엄지공주 머리 2차", "2026-11-25T00:00:00+00:00", parent_id=task)
-        self.con.execute("UPDATE todos SET role='step' WHERE id=?", (step,))
-        self.con.commit()
-        data = linker.facts(self.con, {"title": "엄지공주 머리 3차"})
-        self.assertEqual([c["id"] for c in data["candidates"]], [task])
-        self.assertEqual(data["candidates"][0]["steps"], ["엄지공주 머리 2차"])
-
     def test_spawn_boilerplate_is_cut(self):
         body = "(매니저 spawn) 매니저가 띄운 보조 세션의 일.\n자리: 임시\n본문\n\n큰 단계가 바뀔 때마다 진행률"
         self.assertEqual(linker.clean_body(body), "본문")

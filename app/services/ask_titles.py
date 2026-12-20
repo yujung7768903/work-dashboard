@@ -17,14 +17,12 @@ def plain(text):
     if not text:
         return text
     out = _HELPER_NO.sub("보조", _HELPER_PAREN.sub("", _HELPER_PREFIX.sub("", text)))
-    # '보조5 가'·'보조1 이' 처럼 번호 뒤에 띄어 쓴 조사는 '보조' 에 붙여 맞춘다
     out = _HELPER_PARTICLE.sub(lambda m: "보조" + _PARTICLE[m.group(1)], out)
     return re.sub(r"\s{2,}", " ", out).strip() or text
 
 
 def with_task(con, item):
-    """매니저 결정·확인 줄 한 건이 할일 항목의 질문 봉투면 제목을 '<할일> › <단계> › <항목>' 으로 바꾸고 할일 id 를 붙인다.
-    질문이 항목 제목과 다르면 ' — <질문>' 을 덧붙인다. 봉투가 아니면 그대로"""
+    """봉투 → 제목 '<할일> › <단계> › <항목>[ — <질문>]'·할일 id. 봉투 아니면 그대로"""
     if con is None or not item or item.get("id") is None:
         return item
     path = progress.ask_path(con, item["id"])
