@@ -16,10 +16,10 @@ def attach_ask(con, envelope_id, claude_session_id, kind, question, options=None
         run = _session_run(con, session["id"]) if session else None
         if run is None:
             return None
-        item_id = run["item_id"]
+        item_id, run_id = run["item_id"], run["id"]
         if con.execute("SELECT 1 FROM item_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone():
-            item_id = _insert_item(con, run["stage_id"], question)
-        ask_id = open_ask(con, item_id, kind, question, run_id=run["id"], options=ask_options(options, recommend))
+            item_id, run_id = _insert_item(con, run["stage_id"], question), None
+        ask_id = open_ask(con, item_id, kind, question, run_id=run_id, options=ask_options(options, recommend))
         con.execute(
             "UPDATE todos SET role=?, mgr_ask_id=?, parent_id=(SELECT todo_id FROM todo_stages WHERE id=?) WHERE id=?",
             (ROLE_ASK, ask_id, run["stage_id"], envelope_id),
@@ -73,10 +73,12 @@ def envelope_ids(con, todo_id):
 
 
 def _session_run(con, session_id):
-    """세션의 running 수행, 없으면 최근 연결 할일에 claim 한 수행 → {id, item_id, stage_id}"""
+    """세션의 running 수행, 없으면 끝나지 않은 세션만 최근 연결 할일에 claim 한 수행 → {id, item_id, stage_id}"""
     running = _run(con, "r.session_id=? AND r.status='running' ORDER BY r.started_at DESC, r.id DESC", session_id)
     if running:
         return running
+    if con.execute("SELECT ended_at FROM sessions WHERE id=?", (session_id,)).fetchone()[0]:
+        return None
     linked = con.execute(
         "SELECT s.todo_id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
         " JOIN todo_stages s ON s.id = i.stage_id WHERE r.session_id=? ORDER BY r.created_at DESC, r.id DESC LIMIT 1",

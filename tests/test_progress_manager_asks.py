@@ -65,6 +65,13 @@ class AttachTest(unittest.TestCase):
         item = self.con.execute("SELECT item_id FROM item_asks WHERE id=?", (ask,)).fetchone()[0]
         self.assertEqual(item, out["item_ids"]["i"])
 
+    def test_ended_session_does_not_claim_new_run(self):
+        self.con.execute("UPDATE stage_item_runs SET status='done', completed_at=? WHERE id=?", (T, self.run["id"]))
+        self.con.execute("UPDATE sessions SET ended_at=? WHERE claude_session_id='s1'", (T,))
+        envelope = make_envelope(self.con)
+        self.assertIsNone(attach_ask(self.con, envelope, "s1", "decision", "q"))
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM stage_item_runs WHERE status='running'").fetchone()[0], 0)
+
     def test_path_and_envelopes_of_todo(self):
         envelope = make_envelope(self.con)
         attach_ask(self.con, envelope, "s1", "decision", "고를 것")
@@ -117,6 +124,41 @@ class SyncTriggerTest(unittest.TestCase):
         envelope, ask = self.attached(kind="action", status="confirm")
         self.update(envelope, "mgr_status='open', mgr_next_step='사용자 수정 요청: 색'")
         self.assertEqual(self.ask(ask)["answer_text"], "사용자 수정 요청: 색")
+
+    def test_reopened_after_answer_gets_new_question(self):
+        envelope, ask = self.attached()
+        self.update(envelope, "mgr_answer='A', mgr_status='done'")
+        self.update(envelope, "mgr_status='open'")
+        new = self.con.execute("SELECT mgr_ask_id FROM todos WHERE id=?", (envelope,)).fetchone()[0]
+        self.assertNotEqual(new, ask)
+        row = self.ask(new)
+        self.assertEqual((row["status"], row["kind"], row["item_id"], row["question"]),
+                         ("open", "decision", self.ask(ask)["item_id"], "q"))
+        self.assertEqual(self.ask(ask)["status"], "answered")
+        self.update(envelope, "mgr_delivered_at=?", T)
+        self.assertEqual(self.ask(new)["status"], "open")
+
+    def test_report_after_fix_gets_new_question(self):
+        envelope, ask = self.attached(kind="action", status="confirm")
+        self.update(envelope, "mgr_status='open', mgr_next_step='고칠 것'")
+        self.assertEqual(self.con.execute("SELECT mgr_ask_id FROM todos WHERE id=?", (envelope,)).fetchone()[0], ask)
+        self.update(envelope, "mgr_status='confirm'")
+        new = self.con.execute("SELECT mgr_ask_id FROM todos WHERE id=?", (envelope,)).fetchone()[0]
+        self.assertEqual((self.ask(new)["status"], self.ask(new)["kind"]), ("open", "confirm"))
+
+    def test_reopen_skips_item_with_other_open_question(self):
+        envelope, ask = self.attached()
+        self.update(envelope, "mgr_answer='A', mgr_status='done'")
+        self.con.execute("INSERT INTO item_asks(item_id, kind, question, created_at) VALUES(?, 'confirm', '딴 질문', ?)",
+                         (self.ask(ask)["item_id"], T))
+        self.update(envelope, "mgr_status='open'")
+        self.assertEqual(self.con.execute("SELECT mgr_ask_id FROM todos WHERE id=?", (envelope,)).fetchone()[0], ask)
+
+    def test_deleted_question_frees_envelope(self):
+        envelope, ask = self.attached()
+        self.con.execute("DELETE FROM item_asks WHERE id=?", (ask,))
+        row = self.con.execute("SELECT role, mgr_ask_id FROM todos WHERE id=?", (envelope,)).fetchone()
+        self.assertEqual(tuple(row), (None, None))
 
     def test_invalid_without_answer_cancels(self):
         envelope, ask = self.attached()
