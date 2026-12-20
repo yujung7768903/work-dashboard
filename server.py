@@ -19,6 +19,7 @@ from app.constants import (
     NODE_TODO,
     REL_PARENT,
 )
+from app import progress
 from app.db import connect
 from app.errors import (
     Conflict,
@@ -127,6 +128,8 @@ def route(con, method, path, query, body):
         raise UnknownEndpoint("알 수 없는 엔드포인트")
     head = segments[0]
     item_id = int(segments[1]) if len(segments) > 1 else None
+    if len(segments) > 2:
+        head = f"{head}/{segments[2]}"
     routers = {
         "GET": lambda: _route_get(con, head, item_id, query),
         "POST": lambda: _route_post(con, head, body),
@@ -157,6 +160,10 @@ def _route_get(con, head, item_id, query):
         if not item_id:
             raise Validation("id 가 필요함")
         return session_link.todo_detail(con, item_id)
+    if head == "todos/progress-map":
+        # 할일 상세 개요 탭 맨 위 진행 지도
+        todo_repo.get(con, item_id)
+        return progress.map_payload(con, item_id)
     if head == "sessions":
         if item_id:
             return session_link.detail(con, item_id)

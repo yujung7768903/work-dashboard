@@ -13,7 +13,15 @@ def open_ask(con, item_id, kind, question, *, run_id=None, options=None):
     """열린 질문 하나 → ask id. 항목당 열린 질문은 하나"""
     if kind not in ASK_KINDS:
         raise PlanError(f"질문 종류는 {ASK_KINDS} 중 하나: {kind!r}")
+    if any(not (option.get("label") or "").strip() for option in options or []):
+        raise PlanError("선택지 라벨이 비었음")
     with write(con):
+        if not con.execute("SELECT 1 FROM stage_items WHERE id=?", (item_id,)).fetchone():
+            raise PlanError(f"없는 세부 할일: {item_id}")
+        if run_id is not None and not con.execute(
+            "SELECT 1 FROM stage_item_runs WHERE id=? AND item_id=?", (run_id, item_id)
+        ).fetchone():
+            raise PlanError(f"이 항목의 수행이 아님: {run_id}")
         try:
             ask_id = con.execute(
                 "INSERT INTO item_asks(item_id, run_id, kind, question, created_at) VALUES(?,?,?,?,?)",
@@ -21,7 +29,7 @@ def open_ask(con, item_id, kind, question, *, run_id=None, options=None):
             ).lastrowid
         except sqlite3.IntegrityError as error:
             if "item_asks.item_id" in str(error):
-                raise PlanError("open ask exists") from error
+                raise PlanError("이 항목에 열린 질문이 이미 있음") from error
             raise
         con.executemany(
             "INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)",

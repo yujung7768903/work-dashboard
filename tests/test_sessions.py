@@ -270,6 +270,21 @@ class SessionLinkTest(unittest.TestCase):
         self.assertIn("KT 동시성", text)
         self.assertIn("/home/ujung/work", text)
 
+    def test_linked_session_is_told_to_register_a_plan_first(self):
+        session_repo.register(self.con, SID)
+        session_repo.link_todo(self.con, SID, self.workspace["id"])
+        text = session_link.render_context(self.con, SID)
+        self.assertIn("plan 스킬대로 계획을 등록", text)
+        self.assertIn(f"plan show {self.workspace['id']}", text)
+
+    def test_unlinked_context_has_no_plan_or_session_category(self):
+        session_repo.register(self.con, SID, git_branch="KT-1530")
+        for text in (session_link.render_context(self.con, SID),
+                     session_link.render_context(self.con, session_repo.register(self.con, "other")["claude_session_id"])):
+            self.assertNotIn("plan 스킬", text)
+            self.assertNotIn("분류", text)
+            self.assertNotIn("카테고리:", text)
+
     def test_context_does_not_ask_the_session_to_file_itself(self):
         """분류는 대시보드가, 할일 연결은 매니저가 한다 — 세션에게 classify·add-todo 를 시키지 않는다"""
         session_repo.register(self.con, SID, cwd="/home/ujung/work")

@@ -1,9 +1,15 @@
-"""할일 연관성 판정 반영 — 자리 판정(linker) 결과를 연결로 남긴다(사용자 결정 12-12 A안).
+"""할일 연관성 판정 — 할일을 만들기 전 판정(check)과 만든 뒤 반영(run).
 
-새 할일이 상위 없이 혼자 섰을 때 한 번 돈다(매니저 task add 가 뒤에서 부른다). 판정 셋을 이렇게 남긴다.
+흐름:
+- 만들기 전: check 로 판정만. chat(할일 아님)이면 만들지 않고, 확신이 낮으면 사용자에게 묻는다
+- 만든 뒤: run 에 그 판정을 넘겨 반영. 판정이 없으면 linker 를 다시 부른다
+- 자동으로 부르는 곳은 없음 — 매니저·세션이 dash.py link-judge 로 부른다
+
+반영 규칙:
 - 상위 목표의 하위(step·task + target): 확신이 LINK_JUDGE_MIN_CONFIDENCE 이상이면 상위로 확정(parent_id 까지),
   밑이면 제안 — 트리에서 확인·거절
 - 비슷한 옛 일(similar): 관련 연결. 같은 기준으로 확정·제안
+- 할일 아님(chat): check 단계에서 걸러져 오지 않는 것이 정상. 오면 연결 없이 끝
 - 같은 일(same + target): 합치기 제안(duplicate). 확신과 무관하게 사람이 확인한다 — 합치기는 단계·세션·연결을
   옮기는 일이라 틀리면 되돌리기가 번거롭다. 확인하면 todo_merge 가 합친다
 
@@ -31,13 +37,31 @@ from app.repositories import todos as todo_repo
 from app.services import linker
 
 
-def run(con, todo_id, ask=linker.ask, dry_run=False):
-    """{todo_id, skipped|verdict, applied: [한 줄]}"""
+CHECK_TASK = 0  # check 종료 코드 — 할일
+CHECK_CHAT = 3  # 할일 아님, 확신 높음
+CHECK_ASK = 4  # 할일 아님, 확신 낮음 — 사용자 확인
+
+
+def check(con, title, detail=None, ask=None):
+    """할일을 만들기 전 판정 → (판정, 종료 코드)"""
+    verdict = (ask or linker.ask)(linker.facts(con, {"title": title, "body": detail or ""}))
+    return verdict, check_code(verdict)
+
+
+def check_code(verdict):
+    if verdict.get("action") != linker.CHAT:
+        return CHECK_TASK
+    return CHECK_CHAT if (verdict.get("confidence") or 0.0) >= LINK_JUDGE_MIN_CONFIDENCE else CHECK_ASK
+
+
+def run(con, todo_id, ask=None, dry_run=False, verdict=None):
+    """{todo_id, skipped|verdict, applied: [한 줄]}. verdict 를 주면 linker 를 부르지 않음"""
     todo = todo_repo.get(con, todo_id)
     if reason := _skip_reason(con, todo):
         return {"todo_id": todo_id, "skipped": reason, "applied": []}
-    item = {"title": todo["title"], "body": "\n".join(x for x in (todo.get("mgr_detail"), todo.get("note")) if x)}
-    verdict = ask(linker.facts(con, item, exclude=[todo_id]))
+    if verdict is None:
+        item = {"title": todo["title"], "body": "\n".join(x for x in (todo.get("mgr_detail"), todo.get("note")) if x)}
+        verdict = (ask or linker.ask)(linker.facts(con, item, exclude=[todo_id]))
     applied = [] if dry_run else apply(con, todo_id, verdict)
     if not dry_run:
         with transaction(con):
@@ -60,6 +84,8 @@ def apply(con, todo_id, verdict):
     target, confidence = verdict.get("target"), verdict.get("confidence") or 0.0
     sure = confidence >= LINK_JUDGE_MIN_CONFIDENCE
     note = f"자동 판정 {confidence:.2f} — {verdict.get('reason') or ''}".rstrip(" —")
+    if verdict.get("action") == linker.CHAT:
+        return []
     if target and target != todo_id and _exists(con, target):
         if verdict.get("action") == "same":
             _edge(con, target, todo_id, REL_DUPLICATE, None, f"같은 일로 보임 — {note}", EDGE_PROPOSED)

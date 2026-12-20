@@ -9,7 +9,7 @@ from app.constants import NODE_DOC, NODE_TODO, PARENT_BASES, REL_EVIDENCE
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
-from app.services import linker
+from app.services import linker, linker_eval
 from tests.support import temp_db
 
 
@@ -76,6 +76,59 @@ class LinkerParseTest(unittest.TestCase):
 
     def test_null_target_for_new_tree(self):
         self.assertIsNone(linker.parse('{"action": "task", "target": null, "confidence": 0.7}')["target"])
+
+    def test_chat_is_not_a_task_and_has_no_target(self):
+        verdict = linker.parse('{"action": "chat", "target": 12, "similar": [3], "confidence": 0.8}')
+        self.assertEqual((verdict["action"], verdict["target"], verdict["similar"]), ("chat", None, []))
+        self.assertIsNone(linker.parent_basis(verdict))
+
+    def test_prompt_offers_chat(self):
+        data = {"item": {"title": "t", "body": "", "repo": None, "refs": []}, "candidates": [], "past": [],
+                "top_titles": {}}
+        self.assertIn("chat", linker.prompt(data))
+
+
+class LinkerEvalScoreTest(unittest.TestCase):
+    def test_chat_gold_counts_when_judged_chat(self):
+        gold = [{"id": 1, "action": ["chat"], "accept": set(), "sure": True}]
+        results = [{"id": 1, "live": None, "verdict": linker.parse('{"action": "chat", "confidence": 0.9}')}]
+        [row] = linker_eval.score(gold, results)
+        self.assertTrue(row["both"])
+
+    def test_gold_has_chat_and_question_like_tasks(self):
+        gold = linker_eval.load_gold()
+        self.assertGreaterEqual(sum(item["action"] == ["chat"] for item in gold), 3)
+        self.assertTrue(any("request" in item and "chat" not in item["action"] for item in gold))
+
+    def test_request_item_is_judged_from_its_text_without_db_todo(self):
+        from tests.support import temp_db_path, temp_db
+
+        path = temp_db_path()
+        temp_db(path).close()
+        seen = {}
+
+        def ask(data):
+            seen.update(data["item"])
+            return linker.parse('{"action": "chat", "confidence": 0.9}')
+
+        gold = {"id": "chat-x", "request": {"title": "WAL 이 뭐야?", "body": ""}, "at": "2026-12-01T00:00:00+00:00"}
+        result = linker_eval.judge_one(path, gold, ask=ask)
+        self.assertEqual((seen["title"], result["live"], result["verdict"]["action"]), ("WAL 이 뭐야?", None, "chat"))
+
+    def test_summary_counts_tasks_misjudged_as_chat(self):
+        gold = [{"id": 1, "action": ["chat"], "accept": set(), "sure": True},
+                {"id": 2, "action": ["task"], "accept": {None}, "sure": True},
+                {"id": 3, "action": ["task"], "accept": {None}, "sure": True}]
+        results = [{"id": i, "live": None, "verdict": linker.parse(f'{{"action": "{a}", "confidence": 0.9}}')}
+                   for i, a in ((1, "chat"), (2, "chat"), (3, "task"))]
+        summary = linker_eval.summary(linker_eval.score(gold, results))
+        self.assertEqual(summary["할일 아님"], {"할일 아님 맞힘": "1/1", "할일을 할일 아님으로 오판": "1/2"})
+
+    def test_task_without_parent_is_not_chat(self):
+        gold = [{"id": 1, "action": ["chat"], "accept": set(), "sure": True}]
+        results = [{"id": 1, "live": None, "verdict": linker.parse('{"action": "task", "confidence": 0.9}')}]
+        [row] = linker_eval.score(gold, results)
+        self.assertFalse(row["both"])
 
 
 class LinkerBasisTest(unittest.TestCase):

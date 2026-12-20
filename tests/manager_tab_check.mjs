@@ -242,6 +242,7 @@ globalThis.fetch = async (url, options) => {
         answer_via: null, answer_state: "unanswered", session: null, job: null }),
     };
   }
+  if (url.endsWith("/progress-map")) return { ok: true, status: 200, json: async () => ({ stages: [] }) };
   // 할일 상세 — 매니저 줄도 같은 팝업이라 개요·트리 탭이 할일 한 건과 트리를 받는다
   if (url.startsWith("/api/todos/")) {
     const id = Number(url.split("/").at(-1));

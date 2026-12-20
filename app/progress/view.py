@@ -52,9 +52,11 @@ def map_payload(con, todo_id):
     cols = _columns(snap)
     overall = _progress([snap.status[i] for i in snap.items])
     todo = con.execute("SELECT status FROM todos WHERE id=?", (todo_id,)).fetchone()
+    stages = [_stage_payload(snap, stage, cols) for stage in snap.stages]
+    _attach_session_keys(con, [card for stage in stages for card in stage["cards"]])
     return {
         "progress": overall,
-        "stages": [_stage_payload(snap, stage, cols) for stage in snap.stages],
+        "stages": stages,
         "edges": [[before, after] for after, befores in sorted(snap.after.items()) for before in sorted(befores)],
         "missed_parallel": _missed_parallel(snap),
         "needs_close": bool(overall["total"]) and overall["done"] == overall["total"]
@@ -154,19 +156,38 @@ def _stage_payload(snap, stage, cols):
         "started_at": started,
         "completed_at": completed,
         "cards": [
-            {"executor": key[0], "session_id": key[1], "agent_ref": key[2], "items": items}
+            {"executor": key[0], "session_id": key[1], "agent_ref": key[2], "provider": key[3],
+             "model": _card_model(snap, items), "items": items}
             for key, items in cards.items()
         ],
     }
 
 
+def _attach_session_keys(con, cards):
+    """카드 claude_session_id — 세션 라벨용"""
+    ids = {card["session_id"] for card in cards if card["session_id"]}
+    keys = {}
+    if ids:
+        marks = ",".join("?" * len(ids))
+        keys = dict(con.execute(f"SELECT id, claude_session_id FROM sessions WHERE id IN ({marks})", tuple(ids)).fetchall())
+    for card in cards:
+        card["claude_session_id"] = keys.get(card["session_id"])
+
+
 def _executor_key(runs):
-    """카드 구분 — 마지막 primary/retry 수행의 실행 주체, 없으면 미정"""
+    """카드 구분 — 마지막 primary/retry 수행의 실행 주체(외부 도구는 provider 까지), 없으면 미정"""
     attempts = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES]
     if not attempts:
-        return (None, None, None)
+        return (None, None, None, None)
     last = attempts[-1]
-    return (last["executor"], last["session_id"], last["agent_ref"])
+    provider = last["provider"] if last["executor"] == "external" else None
+    return (last["executor"], last["session_id"], last["agent_ref"], provider)
+
+
+def _card_model(snap, items):
+    """카드 첫 항목 마지막 primary/retry 수행의 모델"""
+    attempts = [run for run in snap.runs[items[0]["id"]] if run["purpose"] in ATTEMPT_PURPOSES]
+    return attempts[-1]["model"] if attempts else None
 
 
 def _item_payload(snap, item_id, cols):

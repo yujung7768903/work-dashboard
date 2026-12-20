@@ -39,6 +39,7 @@ from app.constants import (
 from app import evidence as evidence_refs
 from app.db import connect
 from app.errors import DomainError, Validation
+from app.progress import cli as plan_cli
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
@@ -52,6 +53,7 @@ from app.services import (
     history,
     lineage,
     link_judge,
+    linker,
     merge,
     release,
     session_link,
@@ -97,11 +99,11 @@ def main(argv=None):
     try:
         if getattr(args, "session", None) is SELF_SESSION:
             args.session = _self_session()
-        args.handler(con, args)
+        code = args.handler(con, args)
     except DomainError as error:
         print(str(error), file=sys.stderr)
         return EXIT_ERROR
-    return EXIT_OK
+    return code or EXIT_OK
 
 
 def _build_parser():
@@ -292,9 +294,16 @@ def _build_parser():
     judge_stale.set_defaults(handler=_cmd_judge_stale)
 
     judge_link = sub.add_parser(
-        "link-judge", help="할일 연관성 판정 — 상위 목표·비슷한 옛 일 연결, 같은 일 합치기 제안 (매니저 task add 가 뒤에서 부름)"
+        "link-judge", help="할일 연관성 판정 — 만들기 전 할일 여부(--check), 만든 뒤 상위·비슷한 옛 일 연결·합치기 제안"
     )
     judge_link.add_argument("todo_id", type=int, nargs="?", help="판정할 할일. 없으면 --pending")
+    judge_link.add_argument(
+        "--check", action="store_true",
+        help="할일을 만들지 않고 판정만 JSON 으로. 종료 코드 0 할일 · 3 할일 아님 · 4 할일 아님(확신 낮음, 사용자 확인)",
+    )
+    judge_link.add_argument("--title", help="--check 의 요청 제목")
+    judge_link.add_argument("--detail", help="--check 의 요청 본문")
+    judge_link.add_argument("--verdict", help="--check 가 낸 판정 JSON. 주면 linker 를 다시 부르지 않고 반영")
     judge_link.add_argument("--pending", action="store_true", help="판정 기록·상위 없는 최근 열린 할일 전부")
     judge_link.add_argument("--dry-run", action="store_true", dest="dry_run", help="판정만 보고 연결·기록은 안 바꿈")
     _add_json_flag(judge_link)
@@ -315,6 +324,8 @@ def _build_parser():
     )
     _add_json_flag(auto_cls)
     auto_cls.set_defaults(handler=_cmd_auto_classify)
+
+    plan_cli.register(sub)
 
     return parser
 
@@ -821,10 +832,21 @@ def _cmd_judge_stale(con, args):
 
 
 def _cmd_link_judge(con, args):
+    if args.check:
+        if not args.title:
+            raise Validation("--check 에는 --title 이 필요함")
+        verdict, code = link_judge.check(con, args.title, args.detail)
+        _emit_json(verdict)
+        return code
     if args.todo_id is None and not args.pending:
         raise Validation("할일 id 나 --pending 을 주세요")
+    if args.verdict and args.todo_id is None:
+        raise Validation("--verdict 는 할일 id 와 함께")
+    verdict = linker.parse(args.verdict) if args.verdict else None
+    if verdict is not None and verdict["action"] is None:
+        raise Validation(f"판정 JSON 오류: {verdict['reason']}")
     ids = [args.todo_id] if args.todo_id is not None else link_judge.pending(con)
-    reports = [link_judge.run(con, todo_id, dry_run=args.dry_run) for todo_id in ids]
+    reports = [link_judge.run(con, todo_id, dry_run=args.dry_run, verdict=verdict) for todo_id in ids]
     if args.as_json:
         _emit_json(reports)
         return

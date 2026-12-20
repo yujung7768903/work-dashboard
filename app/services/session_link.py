@@ -38,12 +38,8 @@ RELEASE_GUIDE = (
     "충돌은 사람에게 넘기지 않고 직접 해결한다 — 양쪽 기능이 모두 동작하게, 최신 코드 기준으로. "
     "다만 하나를 버려야 하거나 동작이 달라지는 선택이면 추측하지 않고 사용자에게 확인한다."
 )
-# 분류·할일 연결은 세션 몫이 아니다(사용자 결정 11-18) — 대시보드가 세션 카테고리를 판정하고 매니저가 세션을 할일
-# (그 할일의 단계)에 잇는다. 세션에게 맡기면 같은 일이 매니저 할일·세션 할일 두 장으로 갈라졌다
-NO_FILING_RULE = (
-    " 이 세션은 카테고리 분류도 할일 등록·연결도 하지 않는다 — 분류는 대시보드가, "
-    "할일 연결은 매니저가 한다."
-)
+# 할일 등록·연결은 매니저 몫
+NO_FILING_RULE = " 이 세션은 할일 등록·연결을 하지 않는다 — 할일 연결은 매니저가 한다."
 # 해제 뒤 같은 세션이 이어질 때. 끝난 할일에 새 작업을 얹으면 무엇이 끝났는지 알 수 없어진다
 RELEASED_GUIDE = (
     "지침: 이 세션이 잡았던 할일은 모두 끝났다(done). "
@@ -60,6 +56,10 @@ CLASSIFIED_GUIDE = (
     "미충족이면 착수하지 않고 사용자에게 알린다."
 )
 UNCLASSIFIED_GUIDE = "지침:" + NO_FILING_RULE + " 위 목록은 참고용이다."
+PLAN_GUIDE = (
+    "계획: 첫 행동으로 plan 스킬대로 계획을 등록한다. "
+    "이미 있으면 plan show {todo_id} 로 보고 수행 기록을 갱신한다."
+)
 SCOPE_GUIDE = (
     "지침: 이 브랜치 작업은 위 하위단계 범위 내에서만 진행한다. "
     "범위를 벗어나는 작업은 착수 전 사용자에게 안내하고 확인받는다."
@@ -212,8 +212,7 @@ def _classified_block(con, session, todo_id, linked=True):
         "할일:",
     ]
     lines.extend(_todo_lines(con, root["id"]))
-    if not linked:
-        lines.append(UNLINKED_GUIDE)
+    lines.append(PLAN_GUIDE.format(todo_id=todo_id) if linked else UNLINKED_GUIDE)
     lines.append(CLASSIFIED_GUIDE)
     lines.append(RELEASE_GUIDE)
     lines.append(FRESHNESS_GUIDE)
@@ -228,7 +227,6 @@ def _unclassified_block(con, session):
         BLOCK_OPEN.format(session=session["claude_session_id"], state=STATE_UNCLASSIFIED),
         f"현재 위치: {session['cwd'] or '(알 수 없음)'}"
         f" (브랜치 {session['git_branch'] or '없음'})",
-        "카테고리: " + " / ".join(row["name"] for row in categories),
         "진행 중 트리(맨 위 할일):",
     ]
     active = lineage.open_roots(con, UNCLASSIFIED_TREE_LIMIT)

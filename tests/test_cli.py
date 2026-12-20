@@ -181,6 +181,34 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("연결", out)
 
+    def test_link_judge_check_prints_verdict_and_exit_code(self):
+        from app.services import linker
+
+        cases = (('{"action": "task", "confidence": 0.9}', 0), ('{"action": "chat", "confidence": 0.9}', 3),
+                 ('{"action": "chat", "confidence": 0.4}', 4))
+        for raw, expected in cases:
+            with mock.patch.object(linker, "ask", lambda data, raw=raw: linker.parse(raw)):
+                code, out, _ = self.run_cli("link-judge", "--check", "--title", "질문", "--detail", "본문")
+            self.assertEqual(code, expected, raw)
+            self.assertEqual(json.loads(out)["action"], json.loads(raw)["action"])
+        self.assertEqual(connect().execute("SELECT COUNT(*) FROM todos").fetchone()[0], 0)
+
+    def test_link_judge_applies_given_verdict_without_model(self):
+        from app.services import linker
+
+        goal, new = self.add_todo("토스 지원"), self.add_todo("이력서")
+        verdict = json.dumps({"action": "task", "target": goal, "kind": "part", "confidence": 0.9})
+        with mock.patch.object(linker, "ask", side_effect=AssertionError("다시 부름")):
+            code, out, err = self.run_cli("link-judge", str(new), "--verdict", verdict)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(todo_repo.get(connect(), new)["parent_id"], goal)
+
+    def test_link_judge_rejects_broken_verdict(self):
+        new = self.add_todo("이력서")
+        code, _, err = self.run_cli("link-judge", str(new), "--verdict", "{깨짐")
+        self.assertEqual(code, 1)
+        self.assertIn("판정 JSON", err)
+
     def test_removed_commands_are_gone(self):
         """세션이 분류·할일 추가를 하지 않는다 — 분류는 대시보드가, 할일 연결은 매니저가 한다"""
         for command in ("classify", "add-todo", "next", "set-status", "done-today", "add-workspace", "show",
