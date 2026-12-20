@@ -1235,6 +1235,8 @@ SHOWN_ASK = (
     " LIMIT 1), (SELECT MAX(id) FROM todo_asks WHERE todo_id = {0}))"
 )
 
+ASKED_AT = "COALESCE((SELECT MAX(created_at) FROM todo_asks WHERE todo_id = t.id AND status = 'open'), a.created_at)"
+
 
 def manager_tasks_view_sql():
     plain = ", ".join(f"t.mgr_{name} AS {name}" for name in MANAGER_TASK_PLAIN)
@@ -1246,7 +1248,7 @@ def manager_tasks_view_sql():
         "CREATE VIEW manager_tasks AS SELECT t.id, COALESCE(t.mgr_title, t.title) AS title, "
         f"t.priority, t.status, {plain}, "
         f"COALESCE(t.mgr_created_at, {_LOCAL.format('t.created_at')}) AS created_at, "
-        f"MAX(COALESCE(t.mgr_updated_at, {_LOCAL.format('t.updated_at')}), COALESCE({_LOCAL.format('a.created_at')}, '')) "
+        f"MAX(COALESCE(t.mgr_updated_at, {_LOCAL.format('t.updated_at')}), COALESCE({_LOCAL.format(ASKED_AT)}, '')) "
         "AS updated_at, "
         "a.id AS ask_id, a.kind AS ask_kind, a.status AS ask_status, a.session_id AS ask_session_id, "
         "a.question AS detail, "

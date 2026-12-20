@@ -92,7 +92,7 @@ class AsksTest(unittest.TestCase):
         answer_ask(self.con, decision, 0, text="A", via="dashboard", status="todo")
         self.assertEqual(self.status()["status"], "pending_confirm", "남은 질문이 있으면 status 인자는 미룸")
         cancel_ask(self.con, confirm, 0)
-        self.assertEqual(self.status()["status"], "doing")
+        self.assertEqual(self.status()["status"], "todo")
 
     def test_closing_answer_cancels_other_open_asks(self):
         first = open_ask(self.con, self.todo, "decision", "결정?")

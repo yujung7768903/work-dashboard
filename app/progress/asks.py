@@ -161,8 +161,8 @@ _CANCEL_OPEN = "UPDATE todo_asks SET status='cancelled', version=version+1 WHERE
 
 
 def _close(con, ask_id, version, status, assignments, params):
-    """할일 status — 다른 열린 질문이 남으면 그것들로(status 는 끝내는 값일 때만 — 남은 질문 취소),
-    마지막이면 status, 없으면 질문 열기 전 값"""
+    """할일 status — 다른 열린 질문이 남으면 그것들로(끝내는 status 면 남은 질문 취소, 그 밖 status 는 남은 질문이
+    닫힌 뒤 돌아갈 값), 마지막이면 status, 없으면 질문 열기 전 값"""
     if status is not None and status not in SETTABLE:
         raise PlanError(f"답한 뒤 status 는 {SETTABLE} 중 하나: {status!r}")
     ask = con.execute("SELECT todo_id, prev_status FROM todo_asks WHERE id=?", (ask_id,)).fetchone()
@@ -170,6 +170,9 @@ def _close(con, ask_id, version, status, assignments, params):
         raise PlanError(f"없는 질문: {ask_id}")
     if status in CLOSED:
         con.execute(_CANCEL_OPEN + " AND id<>?", (ask["todo_id"], ask_id))
+    elif status:
+        con.execute("UPDATE todo_asks SET prev_status=? WHERE todo_id=? AND status='open' AND id<>?",
+                    (status, ask["todo_id"], ask_id))
     _change(
         con, ask["todo_id"], status or ask["prev_status"] or "todo",
         f"UPDATE todo_asks SET {assignments}, version=version+1 WHERE id=? AND status='open' AND version=?",

@@ -112,6 +112,16 @@ class ViewTest(unittest.TestCase):
         rows = self.con.execute("SELECT ask_id FROM manager_tasks WHERE id=?", (self.todo,)).fetchall()
         self.assertEqual([r[0] for r in rows], [decision])
 
+    def test_new_open_ask_moves_updated_at(self):
+        _, decision = attach_ask(self.con, "s1", "decision", "고를 것")
+        _, confirm = attach_ask(self.con, "s1", "confirm", "확인할 것")
+        self.con.execute("UPDATE todos SET mgr_updated_at='2000-01-01T00:00:00' WHERE id=?", (self.todo,))
+        self.con.execute("UPDATE todo_asks SET created_at='2001-01-01T00:00:00+00:00' WHERE id=?", (decision,))
+        self.con.execute("UPDATE todo_asks SET created_at='2030-01-01T00:00:00+00:00' WHERE id=?", (confirm,))
+        row = self.row()
+        self.assertEqual(row["ask_id"], decision)
+        self.assertGreater(row["updated_at"], "2029")
+
     def test_open_ask_wins_over_later_record(self):
         from app.progress import record_answer
 

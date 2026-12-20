@@ -62,16 +62,21 @@ def migrate(con):
 
 def close(con, todo_id, kind, evidence):
     """열린 할일을 done 으로 닫고 근거를 남김(closure·reason). 열린 확인 질문은 근거로 답하고 결정 질문은 취소
-    → closure id, 이미 닫혔으면 None"""
+    - 확인 질문과 결정 질문이 함께 열려 있으면 확인 질문만 답하고 할일은 그대로
+    → closure id, 이미 닫혔거나 닫지 않았으면 None"""
     if kind not in KINDS:
         raise progress.PlanError(f"근거 종류는 {KINDS} 중 하나: {kind!r}")
     with progress.write(con):
         if not con.execute(f"SELECT 1 FROM todos WHERE id=? AND {OPEN}", (todo_id,)).fetchone():
             return None
-        asks = [ask for ask in progress.open_asks_of(con, todo_id) if ask["kind"] in ANSWER_KINDS]
+        opened = progress.open_asks_of(con, todo_id)
+        asks = [ask for ask in opened if ask["kind"] in ANSWER_KINDS]
+        keep = bool(asks) and len(asks) < len(opened)
         for ask in asks:
             progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA,
-                                status="done" if ask is asks[-1] else None)
+                                status="done" if ask is asks[-1] and not keep else None)
+        if keep:
+            return None
         if not asks:
             progress.set_status(con, todo_id, "done")
         note = f"{VIA}: {evidence}"
