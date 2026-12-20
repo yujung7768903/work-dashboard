@@ -122,6 +122,17 @@ class ViewTest(unittest.TestCase):
         open_ask(self.con, self.todo, "confirm", "확인?", item_id=item)
         self.assertEqual(item_status(self.con, item), "pending_confirm")
 
+    def test_question_item_follows_last_closed_ask(self):
+        from app.progress import answer_ask, cancel_ask, question_item
+        answered, cancelled = question_item(self.con, self.todo, "고르기"), question_item(self.con, self.todo, "확인")
+        ask = open_ask(self.con, self.todo, "decision", "고르기?", item_id=answered)
+        answer_ask(self.con, ask, 0, text="A", via="test")
+        ask = open_ask(self.con, self.todo, "confirm", "확인?", item_id=cancelled)
+        cancel_ask(self.con, ask, 0)
+        self.assertEqual(item_status(self.con, answered), "done")
+        self.assertEqual(item_status(self.con, cancelled), "skipped")
+        self.assertEqual(progress(self.con, self.todo)["done"], 2)
+
     def test_stage_times_end_only_when_all_finished(self):
         out = register_plan(self.con, self.todo, build({"title": "A"}, {"title": "B"}))
         stage = out["stage_ids"][0]

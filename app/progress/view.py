@@ -16,8 +16,8 @@ def item_status(con, item_id):
     """skipped | pending_decision | pending_confirm | doing | done | failed | todo"""
     skip = con.execute("SELECT skip_reason FROM stage_items WHERE id=?", (item_id,)).fetchone()
     runs = [dict(r) for r in con.execute("SELECT * FROM stage_item_runs WHERE item_id=? ORDER BY id", (item_id,))]
-    open_ask = con.execute("SELECT kind FROM todo_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone()
-    return _status(skip[0] if skip else None, runs, open_ask[0] if open_ask else None)
+    asks = [dict(r) for r in con.execute("SELECT kind, status FROM todo_asks WHERE item_id=? ORDER BY id", (item_id,))]
+    return _status(skip[0] if skip else None, runs, asks)
 
 
 def has_open_runs(con, session_id):
@@ -96,21 +96,27 @@ def _load(con, todo_id, include_records=False):
         for row in con.execute(f"SELECT * FROM todo_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
             snap.asks[row["item_id"]].append(_ask_payload(con, row))
     for item_id, item in snap.items.items():
-        open_kind = next((ask["kind"] for ask in snap.asks[item_id] if ask["status"] == "open"), None)
-        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], open_kind)
+        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], snap.asks[item_id])
     return snap
 
 
-def _status(skip_reason, runs, open_ask_kind):
+ASK_ITEM_STATUS = {"answered": "done", "cancelled": "skipped"}  # 수행 없는 질문 항목의 마지막 질문 → 항목 status
+
+
+def _status(skip_reason, runs, asks):
+    """asks: 항목에 걸린 질문(id 순, kind·status)"""
     if skip_reason:
         return "skipped"
-    if open_ask_kind:
-        return PENDING[open_ask_kind]
+    open_kind = next((ask["kind"] for ask in asks if ask["status"] == "open"), None)
+    if open_kind:
+        return PENDING[open_kind]
     if any(run["status"] == "running" for run in runs):
         return "doing"
     tried = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["status"] != "planned"]
     if tried and tried[-1]["status"] in ("done", "failed"):
         return tried[-1]["status"]
+    if not tried and asks:
+        return ASK_ITEM_STATUS.get(asks[-1]["status"], "todo")
     return "todo"
 
 
