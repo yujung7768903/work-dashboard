@@ -230,7 +230,7 @@ CREATE TABLE IF NOT EXISTS todo_asks(
     item_id INTEGER REFERENCES stage_items(id) ON DELETE SET NULL, -- 세부 할일에 걸렸을 때만
     run_id INTEGER REFERENCES stage_item_runs(id), -- 답을 돌려보낼 수행
     session_id TEXT, -- 물은 세션(claude_session_id), 답을 돌려보낼 곳
-    kind TEXT NOT NULL CHECK(kind IN ('decision','confirm')),
+    kind TEXT NOT NULL CHECK(kind IN ('decision','confirm','action')),
     question TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','answered','cancelled')),
     prev_status TEXT, -- 질문 열기 전 할일 status, 닫으면 돌아갈 값
@@ -318,6 +318,11 @@ LEGACY_TODO_COLUMNS = (
     "mgr_delivered_at", "mgr_delivery", "mgr_delivery_at",
 )
 LEGACY_TEXT_COLUMNS = ("mgr_detail", "note", "mgr_next_step")  # 이관 직전 덤프
+# 봉투 → 질문 받은 할일, 비었을 때만(전한 시각은 늦은 쪽)
+ENVELOPE_CARRY = (
+    "mgr_open_target", "mgr_reason", "mgr_handoff", "mgr_notified_at", "mgr_after_ids", "mgr_blocked",
+    "mgr_await_screen", "mgr_await_until", "mgr_remind_at", "mgr_hold_until", "mgr_hold_session", "mgr_snooze_until",
+)
 LEGACY_TRIGGERS = ("manager_ask_sync", "manager_ask_delete")
 
 
@@ -555,14 +560,14 @@ def _status_asks_cutover(con):
     """옛 칸(mgr_status 등)·봉투 행·item_asks 가 남아 있으면 → status 하나와 todo_asks 로. 백업 → 덤프 → 잠금 → 옮기기 → 검증"""
     if not _has_legacy_asks(con):
         return
-    backup = _backup(con, "status-asks")
-    _dump_legacy_text(con, f"{backup}-legacy-text.json")
     con.commit()
     con.execute("PRAGMA foreign_keys=OFF")  # 테이블 재구성 중 ask_options 가 CASCADE 로 지워지지 않게
     try:
         con.execute("BEGIN IMMEDIATE")
         try:
             if _has_legacy_asks(con):
+                backup = _backup(con, "status-asks")
+                _dump_legacy_text(con, f"{backup}-legacy-text.json")
                 counts = _move_status_asks(con)
                 _verify_status_asks(con, counts)
             con.commit()
@@ -590,15 +595,19 @@ def _has_legacy_asks(con):
 
 
 def _dump_legacy_text(con, path):
-    """버리는 옛 글(mgr_detail·note·mgr_next_step) → JSON 파일"""
+    """버리는 옛 글(mgr_detail·note·mgr_next_step)과 봉투 행의 옮기는 칸 → JSON 파일"""
     import json
 
-    columns = [c for c in LEGACY_TEXT_COLUMNS if c in _todo_columns(con)]
+    present = _todo_columns(con)
+    columns = [c for c in LEGACY_TEXT_COLUMNS + ENVELOPE_CARRY if c in present]
     rows = []
     if columns:
-        filled = " OR ".join(f"COALESCE({c}, '') <> ''" for c in columns)
+        filled = " OR ".join(f"COALESCE({c}, '') <> ''" for c in columns if c in LEGACY_TEXT_COLUMNS)
+        if "role" in present:
+            filled = f"({filled or '0'}) OR role = '{LEGACY_ASK_ROLE}'"
+        role = ", role, parent_id" if "role" in present else ""
         rows = [dict(row) for row in con.execute(
-            f"SELECT id, title, status, {', '.join(columns)} FROM todos WHERE {filled} ORDER BY id")]
+            f"SELECT id, title, status{role}, {', '.join(columns)} FROM todos WHERE {filled or '0'} ORDER BY id")]
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(rows, handle, ensure_ascii=False, indent=1)
 
@@ -628,14 +637,15 @@ def _move_status_asks(con):
         " WHERE status='open' AND prev_status IS NULL"
     )
     con.execute(
-        "UPDATE todos SET status='pending_' || (SELECT kind FROM todo_asks a WHERE a.todo_id=todos.id AND a.status='open')"
-        " WHERE id IN (SELECT todo_id FROM todo_asks WHERE status='open')"
+        f"UPDATE todos SET status=(SELECT {PENDING_OF.format('a')} FROM todo_asks a WHERE a.todo_id=todos.id"
+        " AND a.status='open') WHERE id IN (SELECT todo_id FROM todo_asks WHERE status='open')"
     )
     for column in _todo_columns(con) & set(LEGACY_TODO_COLUMNS):
         con.execute(f"ALTER TABLE todos DROP COLUMN {column}")
     return {"asks": expected}
 
 
+PENDING_OF = "CASE {0}.kind WHEN 'decision' THEN 'pending_decision' ELSE 'pending_confirm' END"
 _RUNNING = (
     "EXISTS (SELECT 1 FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
     " JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id = todos.id AND r.status = 'running')"
@@ -655,17 +665,45 @@ def _map_manager_status(con):
 
 
 def _direct_asks(con):
-    """할일에 직접 걸린 열린 결정·확인 → todo_asks(mgr_detail·mgr_options). 옮긴 수"""
+    """할일에 직접 걸린 열린 결정·확인·사용자 직접 할 일 → todo_asks(mgr_detail·mgr_options). 옮긴 수
+    - 사용자 직접 할 일: 열린 action 중 막힘·화면 조치가 있거나 맡은 세션이 없는 것"""
     rows = con.execute(
-        "SELECT * FROM todos WHERE COALESCE(role, '') NOT IN (?,?)"
-        " AND ((mgr_kind='decision' AND mgr_status='open') OR mgr_status='confirm') ORDER BY id",
+        "SELECT * FROM todos WHERE COALESCE(role, '') NOT IN (?,?) AND (mgr_status='confirm' OR (mgr_status='open'"
+        " AND (mgr_kind='decision' OR mgr_blocked IS NOT NULL OR mgr_await_screen IS NOT NULL OR mgr_session_id IS NULL)))"
+        " ORDER BY id",
         (LEGACY_ASK_ROLE, LEGACY_STEP_ROLE),
     ).fetchall()
     for row in rows:
-        kind = "decision" if row["mgr_status"] == "open" else "confirm"
+        kind = row["mgr_kind"] if row["mgr_status"] == "open" else "confirm"
         question = row["mgr_detail"] or row["mgr_title"] or row["title"]
         _insert_legacy_ask(con, row["id"], kind, question, row, session_id=row["mgr_session_id"])
     return len(rows)
+
+
+def _local_to_utc(stamp):
+    """매니저 시각(로컬, 초) → 대시보드 시각(UTC ISO). 못 읽으면 None"""
+    try:
+        return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S").astimezone(timezone.utc).isoformat(timespec="seconds")
+    except (TypeError, ValueError):
+        return None
+
+
+def _asked_at(row, fallback):
+    """옮기는 질문의 created_at — 그 행의 mgr_updated_at(전한 뒤 바뀐 것으로 보이지 않게), 없으면 fallback"""
+    keys = row.keys()
+    return (_local_to_utc(row["mgr_updated_at"]) if "mgr_updated_at" in keys else None) or fallback
+
+
+def _carry_envelope(con, src_id, dst_id):
+    """봉투·단계 행의 알림 칸 → 질문을 받은 할일, 그쪽이 비었을 때만"""
+    if src_id is None or src_id == dst_id:
+        return
+    columns = [c for c in ENVELOPE_CARRY if c in _todo_columns(con)]
+    if columns:
+        sets = ", ".join(
+            f"{c}=NULLIF(MAX(COALESCE({c}, ''), COALESCE((SELECT {c} FROM todos WHERE id=?), '')), '')" if c == "mgr_notified_at"
+            else f"{c}=COALESCE(NULLIF({c}, ''), (SELECT {c} FROM todos WHERE id=?))" for c in columns)
+        con.execute(f"UPDATE todos SET {sets} WHERE id=?", (*[src_id] * len(columns), dst_id))
 
 
 def _step_asks(con):
@@ -680,25 +718,31 @@ def _step_asks(con):
     for row in rows:
         question = row["mgr_title"] or row["title"]
         kind = "decision" if row["mgr_kind"] == "decision" and row["mgr_status"] == "open" else "confirm"
+        if _closed(con, row["parent_id"]):
+            _insert_legacy_ask(con, row["parent_id"], kind, question, row, session_id=row["mgr_session_id"],
+                               status="cancelled")
+            continue
         if _has_open_ask(con, row["parent_id"]):
             _spill(con, row["parent_id"], question, row["id"])
             _insert_legacy_ask(con, row["id"], kind, question, row, session_id=row["mgr_session_id"], prev_status="done")
             continue
         item = question_item(con, row["parent_id"], question)
         _insert_legacy_ask(con, row["parent_id"], kind, question, row, item_id=item, session_id=row["mgr_session_id"])
+        _carry_envelope(con, row["id"], row["parent_id"])
     return len(rows)
 
 
-def _insert_legacy_ask(con, todo_id, kind, question, row, item_id=None, session_id=None, prev_status=None):
+def _insert_legacy_ask(con, todo_id, kind, question, row, item_id=None, session_id=None, prev_status=None,
+                       status="open"):
     from app.progress.manager_asks import ask_options
 
     # 옛 item_asks id 는 그대로 옮기므로 그 뒤 번호부터
     taken = [f"SELECT MAX(id) FROM {table}" for table in ("todo_asks", LEGACY_ASK_TABLE) if _has_table(con, table)]
     ask_id = 1 + max(con.execute(sql).fetchone()[0] or 0 for sql in taken)
     con.execute(
-        "INSERT INTO todo_asks(id, todo_id, item_id, session_id, kind, question, prev_status, created_at)"
-        " VALUES(?,?,?,?,?,?,?,?)",
-        (ask_id, todo_id, item_id, session_id, kind, question, prev_status, now()),
+        "INSERT INTO todo_asks(id, todo_id, item_id, session_id, kind, question, status, prev_status, created_at)"
+        " VALUES(?,?,?,?,?,?,?,?,?)",
+        (ask_id, todo_id, item_id, session_id, kind, question, status, prev_status, _asked_at(row, now())),
     )
     options = ask_options(row["mgr_options"], row["mgr_recommend"]) if kind == "decision" else []
     con.executemany(
@@ -716,23 +760,30 @@ def _copy_item_asks(con, has_envelopes):
 
     rows = con.execute(
         f"SELECT a.*, s.todo_id, {envelope('id')} AS envelope_id, {envelope('mgr_session_id')} AS asker,"
-        f" {envelope('mgr_detail')} AS body FROM {LEGACY_ASK_TABLE} a"
+        f" {envelope('mgr_detail')} AS body, {envelope('mgr_updated_at')} AS mgr_updated_at FROM {LEGACY_ASK_TABLE} a"
         " JOIN stage_items i ON i.id = a.item_id JOIN todo_stages s ON s.id = i.stage_id ORDER BY a.id"
     ).fetchall()
     for row in rows:
-        todo_id, item_id, run_id, prev = row["todo_id"], row["item_id"], row["run_id"], None
-        if row["status"] == "open" and _has_open_ask(con, todo_id):
+        todo_id, item_id, run_id, prev, status = row["todo_id"], row["item_id"], row["run_id"], None, row["status"]
+        if status == "open" and _closed(con, todo_id):
+            status = "cancelled"  # 끝낸 할일은 다시 열지 않음
+        elif status == "open" and _has_open_ask(con, todo_id):
             todo_id, item_id, run_id, prev = _spill(con, todo_id, row["question"], row["envelope_id"]), None, None, "done"
+        _carry_envelope(con, row["envelope_id"], todo_id)
         con.execute(
             "INSERT INTO todo_asks(id, todo_id, item_id, run_id, session_id, kind, question, status, prev_status,"
             " answer_option_id, answer, answered_via, answered_at, delivered_at, version, created_at)"
             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (row["id"], todo_id, item_id, run_id, row["asker"], row["kind"],
-             "\n\n".join(dict.fromkeys(text for text in (row["question"], row["body"]) if text)), row["status"], prev,
+             "\n\n".join(dict.fromkeys(text for text in (row["question"], row["body"]) if text)), status, prev,
              row["answer_option_id"], row["answer_text"], row["answered_via"], row["answered_at"], row["delivered_at"],
-             row["version"], row["created_at"]),
+             row["version"], _asked_at(row, row["created_at"]) if status == "open" else row["created_at"]),
         )
     return len(rows)
+
+
+def _closed(con, todo_id):
+    return bool(con.execute("SELECT 1 FROM todos WHERE id=? AND status IN ('done','invalid')", (todo_id,)).fetchone())
 
 
 def _has_open_ask(con, todo_id):
@@ -765,7 +816,7 @@ def _verify_status_asks(con, counts):
         problems.append(f"질문 수 {found} ≠ {counts['asks']}")
     mismatch = con.execute(
         "SELECT COUNT(*) FROM todos t WHERE (t.status LIKE 'pending_%') <> EXISTS"
-        " (SELECT 1 FROM todo_asks a WHERE a.todo_id = t.id AND a.status = 'open' AND t.status = 'pending_' || a.kind)"
+        f" (SELECT 1 FROM todo_asks a WHERE a.todo_id = t.id AND a.status = 'open' AND t.status = {PENDING_OF.format('a')})"
     ).fetchone()[0]
     if mismatch:
         problems.append(f"열린 질문과 status 가 어긋난 할일 {mismatch}건")
