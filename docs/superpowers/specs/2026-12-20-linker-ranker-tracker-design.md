@@ -62,7 +62,10 @@ CREATE TABLE todo_rankings(
 ```
 
 - 입력: 제목, context 전체, 상위 목표(제목·우선순위·context), 관련 할일, 마감, 지금 진행 중·막힌 일
-- 출력: 1 낮음 · 2 보통 · 3 급함 · 4 매우 급함 + 이유 한 줄. `todos.priority` 를 바꾸고 todo_rankings 에 한 줄 남김
+- 출력: 단계 1 낮음 · 2 보통 · 3 급함(마감 영업일 2일 안·장애·운영 영향) · 4 매우 급함(지금 장애) + 그 단계 안에서 끼울 자리(`before` 할일 id, 없으면 맨 뒤) + 이유 한 줄
+  - 단계는 1~4 를 벗어나지 않음. 기존 할일과의 비교는 끼울 자리로 표현
+  - 같은 단계 열린 할일 목록(제목·이유)을 함께 넘김
+  - `todos.priority`·`queue_pos` 를 바꾸고 todo_rankings 에 한 줄 남김
 - 도는 때(그 할일 한 건만)
   - 할일을 만들 때
   - 자기 또는 상위 목표의 맥락 시각 > 마지막 판정 시각 (tracker 가 골라 넘김)
@@ -74,12 +77,12 @@ CREATE TABLE todo_rankings(
 
 ## 대기열
 
-- 정렬: `유효 우선순위 DESC, queued_at, id`
+- 정렬: `유효 우선순위 DESC, queue_pos, id`
 - 유효 우선순위 = max(priority, 마감 하한). 계산값이라 저장하지 않음
   - 마감까지 영업일 2일 이내 → 최소 3
   - 마감 지남 → 4
-- `queued_at`: 들어온 시각. 기본은 created_at
-- "미뤄도 돼"(`task defer`): queued_at 을 지금으로 → 같은 우선순위 줄의 맨 뒤
+- `queue_pos` REAL: 줄 위치. 새 할일 기본은 맨 뒤(최댓값+1), ranker 가 끼울 자리를 주면 앞뒤 값의 중간
+- "미뤄도 돼"(`task defer`): queue_pos 를 같은 단계 최댓값+1 → 같은 단계 줄의 맨 뒤
 - 권한 막힘이 맨 앞, 확인만인 건 한 단계 위로 치는 기존 규칙은 유지
 
 ## tracker (상태 갱신)
@@ -120,10 +123,10 @@ CREATE TABLE todo_rankings(
 
 ## 정한 것 (판단)
 
+- tracker 의 할일 ↔ PR·배포 연결: 할일의 수행 기록 → 세션 cwd·브랜치 → PR. 산출물 주소(PR 링크)가 있으면 그것도 봄
+- 구현 단계: ① 상태 하나로 + todo_asks ② context + ranker + 대기열 ③ tracker ④ 선행 할일 삭제. 단계마다 리뷰·병합
+- `mgr_next_step` 삭제. 다음 단계 = 진행 지도에서 끝나지 않은 첫 세부 할일. 남은 값은 핵심만 context 로 옮김
+
 - 외부 조건(`--prereq`)은 선행 할일 대신 `blocked` 값과 조건 글로 붙잡아 둠. tracker 가 조건을 확인해 풀림
 - 운영 배포 여부는 저장소에 prd 배포 워크플로가 있는지로 가름
 - 이력 테이블 두 개(todo_contexts·todo_rankings)는 쌓기만 하고 고치지 않음
-
-## 미정
-
-- `mgr_next_step`(19건)을 진행 지도 계획으로 대신하고 지울지
