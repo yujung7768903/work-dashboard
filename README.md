@@ -182,10 +182,12 @@ opens its tree as a map in a right-hand panel whose width you drag at the
 boundary. **Map** puts every tree in progress on one pannable, zoomable canvas:
 each card is drawn once under its main parent, other parents get extra curves
 and precedes links get dashed arrows. Colors carry the state: in progress is the
-accent blue, review (work done, waiting for your check) is amber, todo is
-neutral and done is faded grey; a card whose session is waiting for your reply
-or permission gets a red ring. From a card you change the status, add a
-sub-todo, or — on a review card — mark it done. A tree counts as complete when
+accent blue, waiting for your check (`pending_confirm`) is amber, waiting for
+your decision (`pending_decision`) is marked too, todo is neutral and done or
+invalid is faded grey; a card whose session is waiting for your reply or
+permission gets a red ring. From a card you change the status or add a
+sub-todo; the two waiting statuses are set only by opening a question and end
+when it is answered. A tree counts as complete when
 every todo in it is done; nothing is stored for that.
 
 To the right of each todo hang **result** cards — what the sessions working on
@@ -236,8 +238,9 @@ python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # backf
 (Korean names 상위·선행·근거·관련 and 계기·목적·배경·에러수정·고도화·확인·짝 work as well;
 the last four — fix · enhance · verify · port — mark work born from the parent's result). A todo can never
 sit under itself or its own sub-todo; deleting a todo lifts its sub-todos one
-level. `review` means the work is done
-and only your check remains — it stays open, but `next` skips it.
+level. A todo's `status` is one of `todo`, `doing`, `pending_decision`,
+`pending_confirm`, `done`, `invalid`. The two `pending_*` values mean an open
+question in `todo_asks` is waiting for you — it stays open, but `next` skips it.
 
 ### Sessions
 
@@ -639,7 +642,7 @@ that it runs "every 10 minutes" would be a lie.
 - Only todos directly under a workspace are exported — Google nests one level.
   A todo that already had a Google task and is moved under a parent todo has
   that task removed and its link cleared; it goes back up if it returns to the
-  workspace root. `review` is exported as not completed.
+  workspace root. `pending_*` is exported as not completed.
 
 ### Deletion
 
@@ -689,14 +692,14 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 | --- | --- |
 | `categories` | Top-level grouping. Does not affect priority. `google_list_id` links the Google list, `gtasks_enabled` is the per-category sync switch (off by default) |
 | `workspaces` | Legacy, empty after migration — a workspace became the top todo of its tree (background and goal moved into its note) |
-| `todos` | A todo (`role` NULL) or a hidden record: a manager decision/confirmation envelope (`role='ask'`, `mgr_ask_id` → `item_asks`) or helper feedback (`role='feedback'`). `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's notification and answer state; the view `manager_tasks` shows them under the manager's names, and the trigger `manager_ask_sync` copies an envelope's answer, close and delivery to its `item_asks` row. `google_task_id` links the Google task |
+| `todos` | A todo (`role` NULL) or a hidden helper-feedback record (`role='feedback'`). `status` is the single state column. `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's notification state; the view `manager_tasks` shows them under the manager's names together with the todo's open (else latest) question. `google_task_id` links the Google task |
 | `labels`, `todo_labels` | Labels describe a todo's nature; a todo can carry several |
 | `sessions` | Claude Code sessions, registered and updated by the hooks |
 | `stage_categories` | The nine fixed stage categories (plan, research, analysis, architecture, design, build, debug, qa, docs) |
 | `todo_stages`, `stage_items` | A todo's plan: stages, each classified by one category, holding items. `is_record=1` marks the "이전 기록" stage kept out of the map and progress |
 | `item_dependencies` | Which item has to finish before another; both items must belong to the same todo, and cycles are rejected |
 | `stage_item_runs` | One execution of an item — who (session, subagent, external tool), when, result or failure reason. Planned runs exist before they start |
-| `item_asks`, `ask_options` | A confirmation or decision on an item; at most one open per item |
+| `todo_asks`, `ask_options` | A confirmation or decision on a todo, with its answer and delivery time; at most one open per todo. Opening or closing one changes the todo's `status` in the same step (`app.progress.asks`) |
 | `session_todos` | View over `stage_item_runs`: which todo a session worked on and when it first did. A session's tree is derived from here |
 | `worktrees` | Worktree history, kept after the directory is merged away or deleted |
 | `transcript_scans` | How far result collection has read each transcript (subagent transcripts included), so a hook reads only the new tail |
