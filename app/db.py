@@ -458,6 +458,8 @@ def _migrate(con):
     _add_todo_cwd_column(con)
     _add_todo_priority_column(con)
     _add_todo_parent_column(con)
+    from app import ranking
+    ranking.migrate(con)
     _add_manager_task_columns(con)
     _add_gtasks_columns(con)
     _rename_paused_status(con)
@@ -874,7 +876,6 @@ MANAGER_TASK_PLAIN = (
 # 매니저 이름 → todos 칸. title·priority 는 대시보드 칸과 나눠 쓴다(아래 뷰 정의)
 MANAGER_TASK_RENAMED = {"status": "mgr_status", "created_at": "mgr_created_at", "updated_at": "mgr_updated_at"}
 MANAGER_ORIGIN = "manager"  # 매니저가 만든 행 — 대시보드 일감과 합쳐진 행은 origin 이 NULL(대시보드)이다
-MANAGER_DEFAULT_PRIORITY = 2
 UNIFIED_FLAG = "unified_todos"  # 이관(매니저 tasks → todos)이 끝났다 — 매니저가 이 표시를 보고 통합 테이블로 바꾼다
 
 
@@ -889,8 +890,8 @@ def manager_tasks_view_sql():
     mapped = ", ".join(f"{todo_col} AS {name}" for name, todo_col in manager_task_columns().items())
     return (
         "CREATE VIEW manager_tasks AS SELECT id, COALESCE(mgr_title, title) AS title, "
-        f"COALESCE(priority, {MANAGER_DEFAULT_PRIORITY}) AS priority, {mapped}, "
-        "id AS todo_id, status AS todo_status, origin, legacy_task_id, role, parent_id "
+        f"priority, {mapped}, "
+        "id AS todo_id, status AS todo_status, origin, legacy_task_id, role, parent_id, queue_pos "
         "FROM todos WHERE mgr_kind IS NOT NULL"
     )
 
