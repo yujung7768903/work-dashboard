@@ -1,7 +1,5 @@
-"""매니저 결정·확인 줄 제목 — 봉투가 걸린 할일 항목 경로"""
+"""매니저 결정·확인 줄 제목 — 질문이 걸린 세부 할일 경로"""
 import re
-
-from app import progress
 
 SEPARATOR = " › "
 # 보조 세션 번호 — '보조2 | ' 접두어·'(보조4)' 괄호는 통째로, 문장 속 '보조3' 은 '보조' 로
@@ -22,15 +20,26 @@ def plain(text):
 
 
 def with_task(con, item):
-    """봉투 → 제목 '<할일> › <단계> › <항목>[ — <질문>]'·할일 id. 봉투 아니면 그대로"""
+    """할일 → 제목 '<할일> › <단계> › <항목>[ — <질문>]'·할일 id. 마지막 질문이 세부 할일에 걸리지 않았으면 그대로"""
     if con is None or not item or item.get("id") is None:
         return item
-    path = progress.ask_path(con, item["id"])
+    path = _ask_path(con, item["id"])
     if not path:
         return item
-    question = plain(item.get("title") or path["question"])
+    question = plain(path["question"].split("\n", 1)[0])
     task_title = plain(path["todo_title"])
     title = SEPARATOR.join(part for part in (task_title, path["stage_title"], path["item_title"]) if part)
     if question and question != path["item_title"]:
         title = f"{title} — {question}"
     return {**item, "title": title, "question": question, "task_id": path["todo_id"], "task_title": task_title}
+
+
+def _ask_path(con, todo_id):
+    """할일의 마지막 질문 → {todo_id, todo_title, stage_title, item_title, question}. 세부 할일에 안 걸렸으면 None"""
+    row = con.execute(
+        "SELECT t.id AS todo_id, t.title AS todo_title, s.title AS stage_title, i.title AS item_title, a.question"
+        " FROM todo_asks a JOIN stage_items i ON i.id = a.item_id JOIN todo_stages s ON s.id = i.stage_id"
+        " JOIN todos t ON t.id = a.todo_id WHERE a.id = (SELECT MAX(id) FROM todo_asks WHERE todo_id=?)",
+        (todo_id,),
+    ).fetchone()
+    return dict(row) if row else None

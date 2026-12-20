@@ -35,6 +35,7 @@ from app.constants import (
     GTASKS_STATUS_DONE,
     GTASKS_STATUS_TODO,
     GTASKS_UNTITLED,
+    CLOSED_STATUSES,
     STATUS_DONE,
     STATUS_TODO,
 )
@@ -159,7 +160,7 @@ def _merge_todo(con, client, list_id, todo, task, report, dry_run):
     내용 비교를 먼저 두면 시계 오차와 메아리를 한 번에 피한다
     """
     desired = _todo_body(todo)
-    done = todo["status"] == STATUS_DONE
+    done = todo["status"] in CLOSED_STATUSES
     if _same(task, desired, done):
         return
     if _notes_only(task, desired, done):
@@ -190,7 +191,7 @@ def _pull_todo(con, todo, task, report, dry_run):
     if title and title != todo["title"]:
         fields["title"] = title
     remote_done = _remote_done(task)
-    if remote_done != (todo["status"] == STATUS_DONE):
+    if remote_done != (todo["status"] in CLOSED_STATUSES):
         # 폰에는 doing 이 없다. 완료를 풀면 doing 이었어도 todo 로 내려온다
         fields["status"] = STATUS_DONE if remote_done else STATUS_TODO
     _apply_pull(con, todo_repo, todo["id"], fields, f"#{todo['id']} {todo['title']}", report, dry_run)
@@ -253,7 +254,7 @@ def _push_todo(con, client, list_id, todo, remote, linked_space, parent_of, prev
     if task_id and task_id in remote:
         return
     if task_id and task_id in previous:
-        _drop_local(con, todo_repo, todo["id"], todo["status"] == STATUS_DONE,
+        _drop_local(con, todo_repo, todo["id"], todo["status"] in CLOSED_STATUSES,
                     f"#{todo['id']} {todo['title']}", report, dry_run)
         return
     # 링크는 있는데 지난 회차에 본 적이 없다 = 목록이나 계정이 바뀐 것.
@@ -352,7 +353,7 @@ def _parents_in(con, members):
 
 def _wanted(todo):
     """미완료 전부 + 이미 붙어 있는 완료분. 오래된 완료 이력까지 폰에 밀어넣지 않는다"""
-    return todo["status"] != STATUS_DONE or bool(todo["google_task_id"])
+    return todo["status"] not in CLOSED_STATUSES or bool(todo["google_task_id"])
 
 
 def _scoped_spaces(members, parent_of):
@@ -369,7 +370,7 @@ def _todo_body(todo):
     return {
         "title": todo["title"],
         "notes": _todo_notes(todo),
-        "status": GTASKS_STATUS_DONE if todo["status"] == STATUS_DONE else GTASKS_STATUS_TODO,
+        "status": GTASKS_STATUS_DONE if todo["status"] in CLOSED_STATUSES else GTASKS_STATUS_TODO,
     }
 
 

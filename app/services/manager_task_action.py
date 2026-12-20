@@ -1,7 +1,7 @@
 """매니저 할일 바로 처리 — 매니저 탭 케밥·할일 상세 하단 바의 완료·삭제·우선순위
 
 - 매니저를 깨우지 않음 → DB 만 바꾸는 매니저 CLI 명령만 호출
-- 완료: 확인 대기 = task confirm, 열린 할일 = task done --by-user (task-ui --done 은 살아 있는 원 세션이면 매니저 inbox 신호 → 매니저 턴 소모)
+- 완료: 확인 대기 = task confirm, 그 밖의 열린 할일 = task done --by-user (task-ui --done 은 살아 있는 원 세션이면 매니저 inbox 신호 → 매니저 턴 소모)
 - 삭제: task invalid (무효로 닫음, 행은 남음)
 - 우선순위: task update --priority
 - 피드백은 여기 없음 → 원 세션 전달 필요, task_report·decision_answer 경로
@@ -13,9 +13,8 @@ import sys
 from app.errors import Validation
 from app.services import decision_answer, manager_panel
 
-OPEN_STATUS = "open"
-CONFIRM_STATUS = "confirm"
-ACTIVE = (OPEN_STATUS, CONFIRM_STATUS)
+CONFIRM_STATUS = "pending_confirm"
+CLOSED = ("done", "invalid")
 DONE_TEXT = "작업 대시보드에서 완료 처리를 눌렀다"
 REMOVE_TEXT = "작업 대시보드에서 삭제를 눌렀다"
 PRIORITY_MIN = 1
@@ -77,7 +76,7 @@ def apply(task_id, action, body=None, con=None):
 
 def _active(task_id, home):
     row = decision_answer._task(task_id, home)
-    if row.get("status") not in ACTIVE:
+    if row.get("status") in CLOSED:
         raise Validation(f"이미 닫힌 할일입니다: #{task_id}")
     return row
 

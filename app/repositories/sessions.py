@@ -12,7 +12,6 @@ from app.constants import (
     STATE_WORKING,
     STATUS_DOING,
     STATUS_DONE,
-    STATUS_REVIEW,
     STATUS_TODO,
 )
 from app.db import now, transaction
@@ -147,7 +146,7 @@ def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
     뒤늦게 연결하는 것이면 done 을 넘긴다 — 무엇이 끝난 것인지는 작업 내용을 본
     쪽만 알 수 있으므로 여기서 추측하지 않고 받은 값을 쓴다.
 
-    doing 은 status=todo·review 인 것만 바꾼다. 이미 done 인 할일이 연결만으로 되살아나면 안 된다.
+    doing 은 status=todo 인 것만 바꾼다. 이미 done 인 할일이 연결만으로 되살아나면 안 된다.
 
     claim=False 는 끝난 히스토리 세션을 소급 연결할 때 쓴다 — 그건 착수 선언이 아니라
     기록이므로 상태를 건드리면 안 된다 (온보딩이 추정해 넣은 상태가 뒤집힌다).
@@ -175,15 +174,11 @@ def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
 def _claim(con, todo_id, target, stamp):
     """연결하며 할일 상태를 정한다. 트랜잭션은 부르는 쪽"""
     if target == STATUS_DONE:
-        con.execute(
-            "UPDATE todos SET status=?, completed_at=?, updated_at=? WHERE id=?",
-            (STATUS_DONE, stamp, stamp, todo_id),
-        )
+        progress.set_status(con, todo_id, STATUS_DONE)
     else:
-        # 확인 대기(review)도 되살린다 — 확인 중에 다시 손대러 들어온 세션이다
         con.execute(
-            "UPDATE todos SET status=?, updated_at=? WHERE id=? AND status IN (?,?)",
-            (STATUS_DOING, stamp, todo_id, STATUS_TODO, STATUS_REVIEW),
+            "UPDATE todos SET status=?, updated_at=? WHERE id=? AND status=?",
+            (STATUS_DOING, stamp, todo_id, STATUS_TODO),
         )
 
 

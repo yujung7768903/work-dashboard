@@ -6,7 +6,7 @@
 """
 import os
 
-from app.constants import EDGE_PROPOSED, EDGE_REJECTED, NODE_CONTEXT, NODE_TODO, REL_PARENT, STATUS_DONE
+from app.constants import EDGE_PROPOSED, EDGE_REJECTED, NODE_CONTEXT, NODE_TODO, REL_PARENT, CLOSED_STATUSES
 from app.repositories import graph as graph_repo
 
 # role 이 NULL 이면 할일, 그 밖(매니저 결정·확인 봉투 'ask', 보조 피드백 기록 'feedback')은 숨김
@@ -124,8 +124,8 @@ def open_roots(con, limit=None):
     rows = [
         dict(row)
         for row in con.execute(
-            "SELECT * FROM todos WHERE status<>? AND role IS NULL ORDER BY sort_order, id",
-            (STATUS_DONE,),
+            "SELECT * FROM todos WHERE status NOT IN (?, ?) AND role IS NULL ORDER BY sort_order, id",
+            CLOSED_STATUSES,
         )
         if (NODE_TODO, str(row["id"])) not in parents and (NODE_TODO, str(row["id"])) in owners
     ]
@@ -165,7 +165,7 @@ def grouped_todos(con, todos, parents=None):
     rows = []
     for node, members in groups.items():
         head = _todo(con, node[1]) if node[0] == NODE_TODO else None
-        complete = all(member["status"] == STATUS_DONE for member in members)
+        complete = all(member["status"] in CLOSED_STATUSES for member in members)
         rows.append((rank(complete, head), node, head, members))
     rows.sort(key=lambda row: row[0])
     return [(node, head, members) for _, node, head, members in rows]

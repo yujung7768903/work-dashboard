@@ -22,14 +22,12 @@ from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
 
 DECISION_KIND = "decision"
-OPEN_STATUS = "open"
-# 매니저가 답을 받는 상태. 이 밖이면 답이 있을 때만(다시 답하기) 받는다 — 매니저 answer-ui 와 같은 규칙
-ACTIVE_STATUSES = ("open", "confirm")
+OPEN_STATUS = "pending_decision"
 SCRIPT = "manager.py"
 # 화면이 쓰는 칸만 옮긴다. task list --json 은 매니저 내부 칸(보류·재알림·검증 시각)까지 준다
 FIELDS = (
-    "id", "title", "status", "detail", "next_step", "open_target", "options", "recommend",
-    "answer_state", "answer", "answer_choice", "answer_feedback", "answered_at", "created_at", "session",
+    "id", "title", "status", "detail", "open_target", "options", "recommend",
+    "answer_state", "answer", "answer_choice", "answered_at", "created_at", "session",
     "after", "prereq_waiting",
     # 권한 막힘 표시(ask --blocked permission) — 할일 상세가 결정 대기·직접 할 일과 따로 '권한 대기'로 모은다
     "blocked",
@@ -60,7 +58,6 @@ def for_todo(con, todo_id, home=None):
     열린 결정(답 대기)이 먼저, 이미 답한 결정(다시 답할 수 있다)은 최근 답 순으로 뒤에.
     같은 규칙으로 고른 직접 할 일·확인 대기(task_report)도 reports 로 함께 준다 — 매니저 목록을 한 번만 읽는다.
     → {"available": 매니저가 있나, "items": [...], "reports": [...]}"""
-    from app import progress
     from app.services import ask_titles, task_report
 
     try:
@@ -72,11 +69,8 @@ def for_todo(con, todo_id, home=None):
     session_ids = sorted({row.get("session_id") for row in decisions + reports} - {None, ""})
     cards = session_repo.current_cards(con, session_ids)
 
-    # 그 할일 자신과 그 할일 항목에 질문을 건 봉투
-    own = {todo_id, *progress.envelope_ids(con, todo_id)}
-
     def here(row):
-        return row.get("id") in own or (cards.get(row.get("session_id")) or {}).get("todo_id") == todo_id
+        return row.get("id") == todo_id or (cards.get(row.get("session_id")) or {}).get("todo_id") == todo_id
 
     mine = [row for row in decisions if here(row)]
     waiting = sorted(
@@ -112,9 +106,9 @@ def start(task_id, choice=None, feedback=None, home=None, popen=subprocess.Popen
         raise Validation("고를 선택지나 의견 중 하나는 있어야 합니다")
     home = home or manager_home()
     row = _task(task_id, home)
-    if row.get("kind") != DECISION_KIND:
+    if row.get("ask_kind") != DECISION_KIND:
         raise Validation(f"결정이 아니라 답할 수 없습니다: #{task_id}")
-    if row.get("status") not in ACTIVE_STATUSES and not row.get("answer"):
+    if row.get("status") != OPEN_STATUS and not row.get("answer"):
         raise Validation(f"답 없이 닫힌 결정이라 답할 수 없습니다: #{task_id}")
     keys = [str(option.get("key", "")) for option in row.get("options") or []]
     if choice and choice.casefold() not in {key.casefold() for key in keys}:
@@ -190,7 +184,7 @@ def _answerable(row):
     확인 대기로 갔다가 화면에서 확인·고칠 것을 받은 결정(answer_via 가 task-ui 종류)은 답이 아니라 task_report 몫이다"""
     from app.services import task_report
 
-    if row.get("kind") != DECISION_KIND:
+    if row.get("ask_kind") != DECISION_KIND:
         return False
     if row.get("status") == OPEN_STATUS:
         return True

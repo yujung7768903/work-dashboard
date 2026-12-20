@@ -16,7 +16,7 @@ from app.constants import (
     SPAWN_TODO_MARK,
 )
 from app import progress
-from app.db import ROLE_ASK, UNIFIED_FLAG, meta_get
+from app.db import UNIFIED_FLAG, meta_get
 from app.errors import NotFound, Validation
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
@@ -56,20 +56,15 @@ def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task
 
 
 def _manager_task(con, manager_task_id):
-    """할일 통합 뒤(meta unified_todos) 매니저 할일 id 는 대시보드 todos id 다 → 그 일의 할일(봉투면 질문이 걸린 할일).
+    """할일 통합 뒤(meta unified_todos) 매니저 할일 id 는 대시보드 todos id 다 → 그 할일.
     통합 전이거나 그 행이 없으면 None — 새 할일을 만든다"""
     if not manager_task_id or not meta_get(con, UNIFIED_FLAG):
         return None
     try:
-        row = con.execute("SELECT id, role FROM todos WHERE id=?", (int(manager_task_id),)).fetchone()
+        row = con.execute("SELECT id FROM todos WHERE id=?", (int(manager_task_id),)).fetchone()
     except (TypeError, ValueError):
         return None
-    if not row:
-        return None
-    if row["role"] == ROLE_ASK:
-        path = progress.ask_path(con, row["id"])
-        return todo_repo.get(con, path["todo_id"]) if path else None
-    return todo_repo.get(con, row["id"])
+    return todo_repo.get(con, row["id"]) if row else None
 
 
 def _spawn_item(con, claude_session_id, item_id):

@@ -204,7 +204,7 @@ def plan_provisional_todos(con, model=None):
     """spawn 이 임시 카테고리로 만든 할일(아직 안 끝난 것)의 판정 → [(할일, 판정)]"""
     model = model or train(con)
     rows = con.execute(
-        "SELECT * FROM todos WHERE status <> 'done'"
+        "SELECT * FROM todos WHERE status NOT IN ('done', 'invalid')"
         " AND note LIKE ? AND note LIKE ? ORDER BY id",
         (f"{SPAWN_TODO_MARK}%", f"%{PROVISIONAL_MARK}%"),
     ).fetchall()

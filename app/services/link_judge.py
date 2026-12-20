@@ -60,7 +60,7 @@ def run(con, todo_id, ask=None, dry_run=False, verdict=None):
     if reason := _skip_reason(con, todo):
         return {"todo_id": todo_id, "skipped": reason, "applied": []}
     if verdict is None:
-        item = {"title": todo["title"], "body": "\n".join(x for x in (todo.get("mgr_detail"), todo.get("note")) if x)}
+        item = {"title": todo["title"], "body": todo.get("note") or ""}
         verdict = (ask or linker.ask)(linker.facts(con, item, exclude=[todo_id]))
     applied = [] if dry_run else apply(con, todo_id, verdict)
     if not dry_run:
@@ -74,7 +74,7 @@ def pending(con, days=LINK_JUDGE_PENDING_DAYS):
     """판정 기록도 상위도 없는 최근 열린 할일 id — 뒤에서 부른 판정이 실패했을 때 다시 훑는다"""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     rows = con.execute(
-        "SELECT id FROM todos WHERE role IS NULL AND status<>'done' AND parent_id IS NULL AND created_at>=?"
+        "SELECT id FROM todos WHERE role IS NULL AND status NOT IN ('done', 'invalid') AND parent_id IS NULL AND created_at>=?"
         " AND id NOT IN (SELECT todo_id FROM link_judgments) ORDER BY id", (since,))
     return [row["id"] for row in rows if not _skip_reason(con, todo_repo.get(con, row["id"]))]
 

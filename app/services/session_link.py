@@ -4,7 +4,7 @@ import re
 from app.constants import (
     JIRA_PATTERN,
     ONBOARDING_DECLINED_FLAG,
-    STATUS_DONE,
+    CLOSED_STATUSES,
 )
 from app import progress
 from app.db import meta_get, meta_set
@@ -97,7 +97,7 @@ def released_context(con, claude_session_id):
     todo_ids = session_repo.linked_todo_ids(con, claude_session_id)
     if not todo_ids:
         return ""
-    all_done = all(todo_repo.get(con, todo_id)["status"] == STATUS_DONE for todo_id in todo_ids)
+    all_done = all(todo_repo.get(con, todo_id)["status"] in CLOSED_STATUSES for todo_id in todo_ids)
     if not all_done and progress.has_open_runs(con, session["id"]):
         return ""
     return "\n".join(

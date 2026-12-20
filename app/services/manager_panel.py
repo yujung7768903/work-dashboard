@@ -42,11 +42,10 @@ COMMENTED_ENTRY = re.compile(r"(^|:\s*)(@\w+|[\d*/,-]+(\s+[\d*/,-]+){4})\s+\S")
 # 프로젝트 이름으로 쓰지 않는 디렉터리. 그 아래 칸이 사람이 지은 이름이다
 CONTAINER_DIRS = {"work", "skills", "scripts", "bin", "backend", "src", "app", "home", ".claude"}
 INTERPRETERS = re.compile(r"(^|/)(python3?|bash|sh|node|flock)$")
-DECISION_KIND = "decision"
-OPEN_STATUS = "open"
-CONFIRM_STATUS = "confirm"
-ACTION_KIND = "action"
-# 선행 할일이 끝난 것으로 치는 상태 — 매니저 tasks.PREREQ_FINISHED 와 같은 값. 확인 대기(confirm)는 아직이다
+DECISION_STATUS = "pending_decision"
+CONFIRM_STATUS = "pending_confirm"
+OPEN_STATUSES = ("todo", "doing", DECISION_STATUS)  # 확인 대기 밖의 끝나지 않은 상태
+# 선행 할일이 끝난 것으로 치는 상태 — 매니저 tasks.PREREQ_FINISHED 와 같은 값. 확인 대기는 아직이다
 PREREQ_FINISHED = ("done", "invalid")
 # 매니저 tasks.BLOCKED_PERMISSION — ask --blocked permission 으로 남긴 권한·인증·로그인 막힘
 BLOCKED_PERMISSION = "permission"
@@ -873,7 +872,7 @@ def _run_manager_json(home, command):
 
 # 팝업에 그대로 싣는 매니저 DB 칸. 요약·추천을 여기서 지어내지 않는다 — 기록된 것만 보여 준다
 POPUP_FIELDS = (
-    "detail", "next_step", "plan", "plan_status", "reason", "source", "source_ref", "open_target", "session_id",
+    "detail", "plan", "plan_status", "reason", "source", "source_ref", "open_target", "session_id",
 )
 # 연결 세션의 마지막 답에서 보여 줄 끝부분. 결정 사항은 보통 답 끝에 있다
 REPLY_TAIL_CHARS = 1500
@@ -883,7 +882,7 @@ REPLY_SCAN_BYTES = 512 * 1024
 
 def decisions(now, manager_home=None, con=None):
     """열린 결정(decision). 확인 대기는 confirms 칸이, 선행이 남은 결정은 waits 칸이, 권한 막힘은 permissions 칸이 따로 든다"""
-    rows = _tasks(now, "status=? AND kind=?", (OPEN_STATUS, DECISION_KIND), manager_home, con)
+    rows = _tasks(now, "status=?", (DECISION_STATUS,), manager_home, con)
     return [row for row in rows if row["state"] == STATE_DECISION]
 
 
@@ -979,7 +978,8 @@ def _request_row(wait, home, con, now, root=None):
 def waits(now, manager_home=None, con=None):
     """선행 대기 — 다른 할일이 먼저 끝나야 할 수 있는 열린 할일(종류 무관). 사용자 결정을 기다리는 것이 아니라
     결정 대기와 따로 보인다. 매니저도 선행이 끝나기 전에는 알리지 않는다(task update --after)"""
-    rows = _tasks(now, "status=? AND after_ids IS NOT NULL", (OPEN_STATUS,), manager_home, con, need="after_ids")
+    rows = _tasks(now, "status IN (?, ?, ?) AND after_ids IS NOT NULL", OPEN_STATUSES, manager_home, con,
+                  need="after_ids")
     return [row for row in rows if row["state"] == STATE_PREREQ]
 
 
@@ -1015,7 +1015,7 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
             return []
         wanted = [
             name
-            for name in ("id", "title", "kind", "status", "priority", "created_at",
+            for name in ("id", "title", "ask_kind", "status", "priority", "created_at",
                          "updated_at", "hold_until", "snooze_until", "after_ids", "blocked")
             + POPUP_FIELDS
             if name in columns
@@ -1027,7 +1027,7 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
         # 우선순위 '2/3' 의 분모. 보드처럼 열린 할일 전체 기준 — 어느 칸에도 안 뜨는 직접 할 일(action)도 센다
         top = (
             source.execute(
-                f"SELECT MAX(priority) FROM {table} WHERE status IN (?, ?)", (OPEN_STATUS, CONFIRM_STATUS)
+                f"SELECT MAX(priority) FROM {table} WHERE status IN (?, ?, ?, ?)", (*OPEN_STATUSES, CONFIRM_STATUS)
             ).fetchone()[0]
             if "priority" in columns
             else None
@@ -1052,8 +1052,8 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
         item = {
             "id": row["id"],
             "title": row["title"],
-            # 권한 대기 팝업이 답 칸(결정 답·직접 할 일 완료)을 고른다
-            "kind": _get(row, "kind"),
+            # 권한 대기 팝업이 답 칸(결정 답·확인)을 고른다
+            "kind": "decision" if row["status"] == DECISION_STATUS else "action",
             "state": _state(row, prereqs),
             # 선행 할일 [{id, title, status, finished}] — 선행 대기면 팝업이 사전 조건으로 보이고 눌러 그 할일로 간다
             "prereqs": prereqs,
@@ -1073,15 +1073,15 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
 def _state(row, prereqs):
     """줄 상태. 열린 할일에 끝나지 않은 선행이 있으면 종류와 상관없이 선행 대기, 그다음 권한 막힘 표시가 있으면 권한 대기다"""
     status = row["status"]
-    if status == CONFIRM_STATUS:
+    if status == CONFIRM_STATUS and _get(row, "blocked") != BLOCKED_PERMISSION:
         return STATE_CONFIRM
-    if status != OPEN_STATUS:
+    if status not in (*OPEN_STATUSES, CONFIRM_STATUS):
         return STATE_CLOSED
     if any(not item["finished"] for item in prereqs):
         return STATE_PREREQ
     if _get(row, "blocked") == BLOCKED_PERMISSION:
         return STATE_PERMISSION
-    return STATE_DECISION if _get(row, "kind") == DECISION_KIND else STATE_ACTION
+    return STATE_DECISION if status == DECISION_STATUS else STATE_ACTION
 
 
 def _task_source(home, con):

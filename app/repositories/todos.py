@@ -1,5 +1,6 @@
 """할일 저장·조회. 워크스페이스 배정 시 카테고리 동기화가 여기서 강제됨"""
-from app import ordering
+from app import ordering, progress
+from app.progress.asks import SETTABLE as SETTABLE_STATUSES
 from app.constants import (
     AUTO_TODO_NOTE_RAW_TITLE,
     PARENT_CYCLE_MSG,
@@ -9,9 +10,7 @@ from app.constants import (
     STATE_IDLE,
     STATE_WORKING,
     STATUS_DOING,
-    STATUS_DONE,
     STATUS_TODO,
-    TODO_STATUSES,
 )
 from app.db import now, transaction
 from app.errors import NotFound, Validation
@@ -108,6 +107,9 @@ def update(con, todo_id, **fields):
     if LABEL_FIELD in fields:
         label_repo.set_for_todo(con, todo_id, fields.pop(LABEL_FIELD))
     assignments = _validated_assignments(con, current, fields)
+    status = assignments.pop("status", None)
+    if status is not None and status != current["status"]:
+        progress.set_status(con, todo_id, status)
     if not assignments:
         return get(con, todo_id)
     assignments["updated_at"] = now()
@@ -254,9 +256,6 @@ def _validated_assignments(con, current, fields):
         assignments["priority"] = clean_priority(assignments["priority"])
     if "status" in assignments:
         _validate_status(assignments["status"])
-        assignments["completed_at"] = (
-            now() if assignments["status"] == STATUS_DONE else None
-        )
     if "workspace_id" in assignments:
         target = assignments["workspace_id"]
         assignments["category_id"] = _resolve_category(con, current["category_id"], target)
@@ -388,5 +387,5 @@ def _clean_title(title):
 
 
 def _validate_status(status):
-    if status not in TODO_STATUSES:
-        raise Validation(f"할일 상태는 {TODO_STATUSES} 중 하나여야 함")
+    if status not in SETTABLE_STATUSES:
+        raise Validation(f"할일 상태는 {SETTABLE_STATUSES} 중 하나여야 함 (결정·확인 대기는 질문으로만)")
