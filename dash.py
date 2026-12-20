@@ -39,6 +39,7 @@ from app.constants import (
 from app import evidence as evidence_refs
 from app.db import connect
 from app.errors import DomainError, Validation
+from app.progress import cli as plan_cli
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
@@ -315,6 +316,8 @@ def _build_parser():
     )
     _add_json_flag(auto_cls)
     auto_cls.set_defaults(handler=_cmd_auto_classify)
+
+    plan_cli.register(sub)
 
     return parser
 
