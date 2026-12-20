@@ -1,6 +1,10 @@
 """맥락·ranker·대기열 — 모델은 가짜로 바꿔 반영 규칙만 본다"""
+import contextlib
+import io
+import json
 import unittest
 from datetime import date
+from unittest import mock
 
 from app import ranking
 from app.errors import Validation
@@ -81,6 +85,10 @@ class RankingTest(unittest.TestCase):
         self.assertIsNone(ranker.parse('{"level": 5, "before": null, "reason": "x"}'))
         self.assertIsNone(ranker.parse('{"level": 2, "before": null, "reason": ""}'))
         self.assertIsNone(ranker.parse("판정 못 함"))
+        self.assertIsNone(ranker.parse('{"level": true, "before": null, "reason": "x"}'))
+        self.assertIsNone(ranker.parse('{"level": 2.5, "before": null, "reason": "x"}'))
+        self.assertIsNone(ranker.parse('{"level": 2, "before": true, "reason": "x"}'))
+        self.assertIsNone(ranker.parse('{"level": 2, "before": 1.5, "reason": "x"}'))
 
     def test_prompt_carries_context_and_parent(self):
         top = self._todo("상위 목표", 3)
@@ -99,20 +107,74 @@ class RankingTest(unittest.TestCase):
         with self.assertRaises(Validation):
             ranking.contexts.add(self.con, a, "user", "  ")
 
+    def _ranked(self, tid, at, priority=2):
+        self.con.execute("UPDATE todos SET priority=? WHERE id=?", (priority, tid))
+        self.con.execute("INSERT INTO todo_rankings(todo_id, priority, reason, created_at) VALUES (?, ?, 'r', ?)",
+                         (tid, priority, at))
+        self.con.commit()
+
     def test_stale_ids_follow_own_and_parent_context(self):
         top = self._todo("top")
         child = self._todo("child", parent_id=top)
         other = self._todo("other")
+        for tid in (top, child, other):
+            self._ranked(tid, "2026-12-01T00:00:00+00:00")
         self.assertEqual(ranking.stale_ids(self.con), [])
-        self.con.execute("INSERT INTO todo_rankings(todo_id, priority, reason, created_at) VALUES (?, 2, 'r', ?)",
-                         (child, "2026-12-01T00:00:00+00:00"))
         self.con.execute("INSERT INTO todo_contexts(todo_id, body, source, created_at) VALUES (?, 'x', 'user', ?)",
                          (top, "2026-12-02T00:00:00+00:00"))
         self.assertEqual(ranking.stale_ids(self.con), [top, child])
-        self.con.execute("INSERT INTO todo_rankings(todo_id, priority, reason, created_at) VALUES (?, 2, 'r', ?)",
-                         (child, "2026-12-03T00:00:00+00:00"))
+        self._ranked(child, "2026-12-03T00:00:00+00:00")
         self.assertEqual(ranking.stale_ids(self.con), [top])
-        self.assertNotIn(other, ranking.stale_ids(self.con))
+
+    def test_stale_ids_include_never_ranked_and_unset(self):
+        never = self._todo("판정 없음", 2)
+        unset = self._todo("미정")
+        self._ranked(unset, "2026-12-01T00:00:00+00:00")
+        self.con.execute("UPDATE todos SET priority=NULL WHERE id=?", (unset,))
+        self.assertEqual(ranking.stale_ids(self.con), [never, unset])
+
+    def test_rank_stale_cli_ranks_every_target(self):
+        import dash
+        a, b = self._todo("a"), self._todo("b")
+        with mock.patch.object(ranker, "ask", fixed(1)), mock.patch.object(dash, "connect", return_value=self.con), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(dash.main(["rank", "--stale"]), 0)
+        self.assertEqual([r["todo_id"] for r in json.loads(out.getvalue())], [a, b])
+        self.assertEqual(ranking.stale_ids(self.con), [])
+
+    def test_before_between_equal_values_renumbers(self):
+        a, b, c = self._todo("a", 2), self._todo("b", 2), self._todo("c", 2)
+        self.con.execute("UPDATE todos SET queue_pos=5 WHERE id IN (?, ?, ?)", (a, b, c))
+        self.con.commit()
+        d = self._todo("d")
+        ranking.rank(self.con, d, ask_fn=fixed(2, before=b))
+        order = [r[0] for r in queue.level_rows(self.con, 2)]
+        self.assertEqual(order, [a, d, b, c])
+        self.assertEqual(len({self._pos(t) for t in order}), 4)
+
+    def test_sixty_insertions_before_same_todo_keep_order(self):
+        first, last = self._todo("first", 2), self._todo("last", 2)
+        made = []
+        for i in range(60):
+            t = self._todo(f"t{i}")
+            ranking.rank(self.con, t, ask_fn=fixed(2, before=last))
+            made.append(t)
+        self.assertEqual([r[0] for r in queue.level_rows(self.con, 2)], [first, *made, last])
+
+    def test_same_level_without_before_keeps_place(self):
+        a, b = self._todo("a", 2), self._todo("b", 2)
+        pos = self._pos(a)
+        ranking.rank(self.con, a, ask_fn=fixed(2))
+        self.assertEqual(self._pos(a), pos)
+        ranking.rank(self.con, a, ask_fn=fixed(3))
+        ranking.rank(self.con, b, ask_fn=fixed(3))
+        self.assertLess(self._pos(a), self._pos(b))
+
+    def test_prompt_shows_current_place(self):
+        a, b = self._todo("a", 2), self._todo("b", 2)
+        seen = {}
+        ranking.rank(self.con, a, ask_fn=lambda text: seen.setdefault("t", text) and None)
+        self.assertIn(f"단계 2 줄 1/2번째, 바로 뒤 #{b}", seen["t"])
 
     def test_defer_moves_to_level_tail(self):
         a, b = self._todo("a", 2), self._todo("b", 2)

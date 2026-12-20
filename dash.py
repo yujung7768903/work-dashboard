@@ -335,7 +335,8 @@ def _build_parser():
     context_add.set_defaults(handler=_cmd_context_add)
 
     rank_cmd = sub.add_parser("rank", help="ranker — 할일 단계(1~4)·줄 자리를 모델이 정함. 실패하면 바꾸지 않고 종료 코드 1")
-    rank_cmd.add_argument("todo_id", type=int)
+    rank_cmd.add_argument("todo_id", type=int, nargs="?")
+    rank_cmd.add_argument("--stale", action="store_true", help="다시 판정할 열린 할일 전부를 차례로")
     rank_cmd.add_argument("--hint", help="이번 판정에 함께 넘길 메모(예: 사용자가 급하다고 함)")
     rank_cmd.set_defaults(handler=_cmd_rank)
 
@@ -850,11 +851,19 @@ def _cmd_context_add(con, args):
 
 
 def _cmd_rank(con, args):
-    result = ranking.rank(con, args.todo_id, args.hint)
-    if result is None:
-        print(f"할일 {args.todo_id} 판정 실패 — 바꾸지 않음", file=sys.stderr)
-        return EXIT_ERROR
-    _emit_json(result)
+    if (args.todo_id is None) == (not args.stale):
+        raise Validation("할일 id 나 --stale 중 하나")
+    ids = ranking.stale_ids(con) if args.stale else [args.todo_id]
+    results, failed = [], []
+    for todo_id in ids:
+        result = ranking.rank(con, todo_id, args.hint)
+        if result is None:
+            failed.append(todo_id)
+            print(f"할일 {todo_id} 판정 실패 — 바꾸지 않음", file=sys.stderr)
+        else:
+            results.append(result)
+    _emit_json(results if args.stale else (results[0] if results else None))
+    return EXIT_ERROR if failed else None
 
 
 def _cmd_link_judge(con, args):

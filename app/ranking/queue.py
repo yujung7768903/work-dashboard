@@ -49,15 +49,41 @@ def tail_pos(con, level, todo_id):
 
 
 def before_pos(con, level, todo_id, before):
-    """before 바로 앞 자리 — 앞 할일과의 중간값. before 가 그 단계에 없으면 맨 뒤"""
-    rows = level_rows(con, level, todo_id)
-    ids = [r[0] for r in rows]
-    if before not in ids or rows[ids.index(before)][1] is None:
+    """before 바로 앞 자리 — 앞 할일과의 중간값. before 가 그 단계에 없으면 맨 뒤. 틈이 없으면 그 단계를 다시 번호 매김"""
+    ids = [r[0] for r in level_rows(con, level, todo_id)]
+    if before not in ids:
         return tail_pos(con, level, todo_id)
-    i = ids.index(before)
+    pos = _between(level_rows(con, level, todo_id), ids.index(before))
+    if pos is None:
+        renumber(con, level, todo_id)
+        pos = _between(level_rows(con, level, todo_id), ids.index(before))
+    return pos
+
+
+def _between(rows, i):
     nxt = rows[i][1]
-    prev = rows[i - 1][1] if i > 0 and rows[i - 1][1] is not None else nxt - 2
-    return (prev + nxt) / 2
+    prev = rows[i - 1][1] if i > 0 else (nxt - 2 if nxt is not None else None)
+    if nxt is None or prev is None or prev >= nxt:
+        return None
+    mid = (prev + nxt) / 2
+    return None if mid in (prev, nxt) else mid
+
+
+def renumber(con, level, exclude=None):
+    """그 단계 줄을 지금 순서대로 1,2,3…"""
+    for n, (tid, _) in enumerate(level_rows(con, level, exclude), 1):
+        con.execute("UPDATE todos SET queue_pos=? WHERE id=?", (n, tid))
+
+
+def position(con, todo_id):
+    """자기 단계 줄에서의 자리 → (단계, 몇 번째, 줄 길이, 바로 뒤 할일 id)"""
+    row = con.execute("SELECT priority, mgr_due_at FROM todos WHERE id=?", (todo_id,)).fetchone()
+    level = effective_priority(row[0], row[1])
+    ids = [r[0] for r in level_rows(con, level)]
+    if todo_id not in ids:
+        return level, None, len(ids), None
+    i = ids.index(todo_id)
+    return level, i + 1, len(ids), ids[i + 1] if i + 1 < len(ids) else None
 
 
 def defer(con, todo_id):
