@@ -48,7 +48,7 @@ token and cost trends.
 - **Worktree lifecycle** — see each git worktree's state and commits, and start,
   restart or stop its dev server from the worktree tab.
 - **One-command merge** — status check → pull the target branch in → run tests →
-  merge → release the session's runs, the server and the branch, in that order.
+  merge → release the todo, the session's runs, the server and the branch, in that order.
 - **Manager view** — read-only list of what runs without you (crontab, the
   manager's periodic check, SRE checks) with next run and last result, plus the
   manager's helper sessions and the decisions waiting for you, and a daily
@@ -250,8 +250,9 @@ python3 dash.py show-note <todo-id>                  # the full context note
 
 `link-todo` declares that the session has started that todo and moves it to
 `doing`, and records a running run for that session on the todo's progress map
-(a "계획 세우기" item when there is no plan yet). `merge` finishes the session's
-running runs and leaves the todo's status alone. `--past` links a finished
+(a "계획 세우기" item when there is no plan yet). `merge` closes every todo
+linked to the session and finishes its running runs; `finish` only finishes the
+runs and leaves the todo's status alone. `--past` links a finished
 history session as a done run under the todo's "이전 기록" stage and leaves the
 status alone.
 

@@ -46,8 +46,16 @@ class FinishTest(unittest.TestCase):
     def test_session_runs_finish_and_todo_stays_open(self):
         todo_id = self._linked_todo()
         result = release.finish(self.con, SID)
+        self.assertEqual([], result["todos"])
         self.assertEqual(1, len(result["runs"]))
+        self.assertEqual("done", self.con.execute("SELECT status FROM stage_item_runs").fetchone()[0])
         self.assertEqual("doing", todo_repo.get(self.con, todo_id)["status"])
+
+    def test_close_todos_marks_linked_todo_done(self):
+        todo_id = self._linked_todo()
+        result = release.finish(self.con, SID, close_todos=True)
+        self.assertEqual([todo_id], result["todos"])
+        self.assertEqual("done", todo_repo.get(self.con, todo_id)["status"])
 
     def test_finished_runs_are_not_reported_again(self):
         self._linked_todo()
@@ -323,6 +331,7 @@ class CliTest(unittest.TestCase):
         todo = todo_repo.create(con, "할일", category_id=category_repo.get_by_name(con, "개발")["id"])
         session_repo.link_todo(con, SID, todo["id"])
         out = self._dash(path, "finish", SID)
+        self.assertIn("완료한 할일: (없음)", out)
         self.assertIn("끝낸 수행: 1건", out)
         self.assertIn("종료한 프로세스: (없음)", out)
 
