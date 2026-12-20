@@ -526,7 +526,7 @@ def _progress_cutover(con):
         return
     if _is_legacy_links(con):
         _backup(con, "progress")
-    from app.progress import record_past_run, write  # app.progress 가 app.db 를 import
+    from app.progress import record_past_run, write
 
     with write(con):
         if meta_get(con, PROGRESS_FLAG):
@@ -537,21 +537,19 @@ def _progress_cutover(con):
 
 
 def _progress_manager_cutover(con):
-    """단계 행 → 열린 결정·확인은 질문 봉투, 나머지는 삭제. 단계 칸 삭제. 백업 후 한 트랜잭션으로, 한 번만"""
-    if meta_get(con, PROGRESS_MANAGER_FLAG):
+    """단계 칸·단계 행이 남아 있으면 → 열린 결정·확인은 질문 봉투, 나머지는 삭제, 단계 칸 삭제. 쓰기 잠금 안에서 백업 후"""
+    if not _has_legacy_steps(con):
         return
-    if _has_legacy_steps(con):
-        _backup(con, "progress-manager")
-    from app.progress import write  # app.progress 가 app.db 를 import
+    from app.progress import write
 
     with write(con):
-        if meta_get(con, PROGRESS_MANAGER_FLAG):
+        if not _has_legacy_steps(con):
             return
-        if _has_legacy_steps(con):
-            _steps_to_asks(con)
-            _drop_step_rows(con)
-            for column in _todo_columns(con) & set(LEGACY_TODO_COLUMNS):
-                con.execute(f"ALTER TABLE todos DROP COLUMN {column}")
+        _backup(con, "progress-manager")
+        _steps_to_asks(con)
+        _drop_step_rows(con)
+        for column in _todo_columns(con) & set(LEGACY_TODO_COLUMNS):
+            con.execute(f"ALTER TABLE todos DROP COLUMN {column}")
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_MANAGER_FLAG, now()))
 
 
@@ -619,13 +617,14 @@ def _is_legacy_links(con):
 
 
 def _backup(con, label):
-    """DB 파일 옆 <db>.bak-<label>-<YYYYMMDDHHMMSS>"""
+    """DB 파일 옆 <db>.bak-<label>-<YYYYMMDDHHMMSS>. 따로 연 연결로 커밋된 상태를 복사"""
     path = con.execute("PRAGMA database_list").fetchone()["file"]
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    target = sqlite3.connect(f"{path}.bak-{label}-{stamp}")
+    source, target = sqlite3.connect(path), sqlite3.connect(f"{path}.bak-{label}-{stamp}")
     try:
-        con.backup(target)
+        source.backup(target)
     finally:
+        source.close()
         target.close()
 
 
@@ -896,8 +895,8 @@ def manager_tasks_view_sql():
     )
 
 
-ROLE_ASK = "ask"  # 세션 할일의 결정·확인 봉투 — 질문은 item_asks(mgr_ask_id), parent_id 는 그 할일, 트리·후보에서 숨김
-# 봉투의 답·닫힘·전달 → item_asks. 매니저의 모든 쓰기 경로를 덮는 지점
+ROLE_ASK = "ask"  # 결정·확인 봉투 — 질문은 mgr_ask_id
+# 봉투의 답·닫힘·전달 → item_asks, 닫힌 뒤 다시 열리면 같은 항목에 새 질문
 MANAGER_ASK_SYNC = """CREATE TRIGGER manager_ask_sync AFTER UPDATE OF mgr_status, mgr_answer, mgr_delivered_at ON todos
 WHEN NEW.mgr_ask_id IS NOT NULL BEGIN
   UPDATE item_asks SET
@@ -907,11 +906,27 @@ WHEN NEW.mgr_ask_id IS NOT NULL BEGIN
     answered_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'),
     version = version + 1
   WHERE id = NEW.mgr_ask_id AND status = 'open'
-    AND (NEW.mgr_answer IS NOT NULL OR NEW.mgr_status IN ('done', 'invalid')
+    AND ((NEW.mgr_answer IS NOT NULL AND NEW.mgr_answer IS NOT OLD.mgr_answer) OR NEW.mgr_status IN ('done', 'invalid')
          OR (OLD.mgr_status = 'confirm' AND NEW.mgr_status = 'open'));
   UPDATE item_asks SET delivered_at = NEW.mgr_delivered_at
   WHERE id = NEW.mgr_ask_id AND NEW.mgr_delivered_at IS NOT OLD.mgr_delivered_at;
+  UPDATE todos SET mgr_ask_id = (SELECT MAX(id) FROM item_asks) + 1
+  WHERE id = NEW.id AND NEW.mgr_status IN ('open', 'confirm') AND NEW.mgr_status IS NOT OLD.mgr_status
+    AND NOT (OLD.mgr_status = 'confirm' AND NEW.mgr_status = 'open')
+    AND EXISTS (SELECT 1 FROM item_asks a WHERE a.id = NEW.mgr_ask_id AND a.status <> 'open'
+                AND NOT EXISTS (SELECT 1 FROM item_asks o WHERE o.item_id = a.item_id AND o.status = 'open'));
+  INSERT INTO item_asks(id, item_id, run_id, kind, question, created_at)
+  SELECT t.mgr_ask_id, a.item_id, a.run_id,
+         CASE WHEN NEW.mgr_kind = 'decision' AND NEW.mgr_status = 'open' THEN 'decision' ELSE 'confirm' END,
+         a.question, strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')
+  FROM todos t JOIN item_asks a ON a.id = NEW.mgr_ask_id
+  WHERE t.id = NEW.id AND t.mgr_ask_id IS NOT NEW.mgr_ask_id;
 END"""
+# 질문이 지워지면 봉투를 일반 매니저 할일로
+MANAGER_ASK_DELETE = """CREATE TRIGGER manager_ask_delete AFTER DELETE ON item_asks BEGIN
+  UPDATE todos SET role = NULL, mgr_ask_id = NULL WHERE mgr_ask_id = OLD.id;
+END"""
+MANAGER_TRIGGERS = {"manager_ask_sync": MANAGER_ASK_SYNC, "manager_ask_delete": MANAGER_ASK_DELETE}
 
 
 def _add_manager_task_columns(con):
@@ -929,8 +944,9 @@ def _add_manager_task_columns(con):
     if view is None or view["sql"] != manager_tasks_view_sql():
         con.execute("DROP VIEW IF EXISTS manager_tasks")
         con.execute(manager_tasks_view_sql())
-    trigger = con.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='manager_ask_sync'").fetchone()
-    if trigger is None or trigger["sql"] != MANAGER_ASK_SYNC:
-        con.execute("DROP TRIGGER IF EXISTS manager_ask_sync")
-        con.execute(MANAGER_ASK_SYNC)
+    for name, sql in MANAGER_TRIGGERS.items():
+        trigger = con.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()
+        if trigger is None or trigger["sql"] != sql:
+            con.execute(f"DROP TRIGGER IF EXISTS {name}")
+            con.execute(sql)
     con.commit()

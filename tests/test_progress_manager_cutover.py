@@ -97,12 +97,20 @@ class ManagerCutoverTest(unittest.TestCase):
         self.assertEqual(self.row(self.ids["task"])["mgr_after_ids"], "9")
         self.assertEqual(len(glob.glob(self.path + ".bak-progress-manager-*")), 1)
 
-    def test_runs_once(self):
+    def test_clean_db_is_left_alone(self):
         self.con.close()
         db._MIGRATED.clear()
         self.con = db.connect(self.path)
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM item_asks").fetchone()[0], 2)
         self.assertEqual(len(glob.glob(self.path + ".bak-progress-manager-*")), 1)
+
+    def test_revived_step_rows_are_cleaned_again(self):
+        step = _todo(self.con, "되살아난 단계", role="step", parent_id=self.ids["task"])
+        self.con.commit()
+        self.con.close()
+        db._MIGRATED.clear()
+        self.con = db.connect(self.path)
+        self.assertIsNone(self.row(step))
 
 
 class FreshDbTest(unittest.TestCase):
