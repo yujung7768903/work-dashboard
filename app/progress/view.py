@@ -52,9 +52,11 @@ def map_payload(con, todo_id):
     cols = _columns(snap)
     overall = _progress([snap.status[i] for i in snap.items])
     todo = con.execute("SELECT status FROM todos WHERE id=?", (todo_id,)).fetchone()
+    stages = [_stage_payload(snap, stage, cols) for stage in snap.stages]
+    _attach_session_keys(con, [card for stage in stages for card in stage["cards"]])
     return {
         "progress": overall,
-        "stages": [_stage_payload(snap, stage, cols) for stage in snap.stages],
+        "stages": stages,
         "edges": [[before, after] for after, befores in sorted(snap.after.items()) for before in sorted(befores)],
         "missed_parallel": _missed_parallel(snap),
         "needs_close": bool(overall["total"]) and overall["done"] == overall["total"]
@@ -158,6 +160,17 @@ def _stage_payload(snap, stage, cols):
             for key, items in cards.items()
         ],
     }
+
+
+def _attach_session_keys(con, cards):
+    """카드 claude_session_id — 세션 라벨용"""
+    ids = {card["session_id"] for card in cards if card["session_id"]}
+    keys = {}
+    if ids:
+        marks = ",".join("?" * len(ids))
+        keys = dict(con.execute(f"SELECT id, claude_session_id FROM sessions WHERE id IN ({marks})", tuple(ids)).fetchall())
+    for card in cards:
+        card["claude_session_id"] = keys.get(card["session_id"])
 
 
 def _executor_key(runs):

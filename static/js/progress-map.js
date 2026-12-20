@@ -1,0 +1,202 @@
+// 진행 지도 그리기 — 할일 상세 개요 탭 맨 위. 배치는 progress-map-layout.js
+import * as api from "./api.js";
+import { t } from "./i18n.js";
+import { HEAD_H, ROW_GAP, ROW_H, layoutMap } from "./progress-map-layout.js";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SESSION_KEY_CHARS = 8;
+const CATEGORIES = {
+  plan: t("progressMap.catPlan"),
+  research: t("progressMap.catResearch"),
+  analysis: t("progressMap.catAnalysis"),
+  architecture: t("progressMap.catArchitecture"),
+  design: t("progressMap.catDesign"),
+  build: t("progressMap.catBuild"),
+  debug: t("progressMap.catDebug"),
+  qa: t("progressMap.catQa"),
+  docs: t("progressMap.catDocs"),
+};
+const STATUSES = {
+  pending: t("progressMap.pending"),
+  running: t("progressMap.running"),
+  done: t("progressMap.done"),
+  failed: t("progressMap.failed"),
+  skipped: t("progressMap.skipped"),
+  waiting_user: t("progressMap.waitingUser"),
+};
+const PURPOSES = {
+  primary: t("progressMap.purposePrimary"),
+  cross_check: t("progressMap.purposeCrossCheck"),
+  retry: t("progressMap.purposeRetry"),
+};
+
+// 받은 뒤 지도가 있으면 place(칸)로 넘김. 계획이 없거나 못 받으면 아무것도 안 함
+export function loadProgressMap(todoId, place) {
+  api
+    .getProgressMap(todoId)
+    .then((payload) => {
+      const map = renderProgressMap(payload, todoId);
+      if (!map) return;
+      const section = element("div", "pm-section");
+      section.append(...map);
+      place(section);
+    })
+    .catch(() => {});
+}
+
+// 머리(진행률·전환 버튼) + 지도. 단계가 없으면 null
+export function renderProgressMap(payload, todoId) {
+  if (!payload?.stages?.length) return null;
+  const layout = layoutMap(payload);
+  const missed = new Set((payload.missed_parallel ?? []).flat());
+  const canvas = element("div", "pm-canvas");
+  canvas.style.width = `${layout.width}px`;
+  canvas.style.height = `${layout.height}px`;
+  const svg = edgeLayer(layout, `pm-arrow-${todoId}`);
+  canvas.append(svg, ...layout.cards.map((c) => cardNode(c, missed)));
+  const scroller = element("div", "pm-scroll");
+  scroller.append(canvas);
+  return [head(payload, svg), scroller];
+}
+
+function head(payload, svg) {
+  const { done, total, percent } = payload.progress;
+  const row = element("div", "pm-head");
+  const label = element("p", "label", t("progressMap.title"));
+  const count = element("span", "pm-progress", t("progressMap.progress", { done, total, percent: percent ?? 0 }));
+  const bar = element("span", "pm-bar");
+  const fill = element("span", "pm-bar-fill");
+  fill.style.width = `${percent ?? 0}%`;
+  bar.append(fill);
+  row.append(label, count, bar);
+  if (payload.needs_close) row.append(element("span", "pm-chip warn", t("progressMap.needsClose")));
+  const toggle = element("button", "pm-toggle", t("progressMap.itemLinks"));
+  toggle.type = "button";
+  toggle.addEventListener("click", () => {
+    const items = svg.classList.toggle("pm-items");
+    toggle.textContent = items ? t("progressMap.cardLinks") : t("progressMap.itemLinks");
+  });
+  row.append(toggle);
+  return row;
+}
+
+function edgeLayer(layout, markerId) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "pm-edges");
+  svg.setAttribute("width", layout.width);
+  svg.setAttribute("height", layout.height);
+  const defs = document.createElementNS(SVG_NS, "defs");
+  const marker = document.createElementNS(SVG_NS, "marker");
+  Object.entries({ id: markerId, viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto" })
+    .forEach(([key, value]) => marker.setAttribute(key, value));
+  const tip = document.createElementNS(SVG_NS, "path");
+  tip.setAttribute("d", "M0 0 8 4 0 8z");
+  tip.setAttribute("class", "pm-arrow");
+  marker.append(tip);
+  defs.append(marker);
+  svg.append(defs);
+  const draw = (list, className) =>
+    list.forEach((edge) => {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", edge.d);
+      path.setAttribute("class", className);
+      path.setAttribute("marker-end", `url(#${markerId})`);
+      svg.append(path);
+    });
+  draw(layout.cardEdges, "pm-edge pm-edge-card");
+  draw(layout.itemEdges, "pm-edge pm-edge-item");
+  return svg;
+}
+
+function cardNode(c, missed) {
+  const node = element("div", "pm-card");
+  Object.assign(node.style, { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w}px`, height: `${c.h}px` });
+  const top = element("div", "pm-card-head");
+  top.style.height = `${HEAD_H}px`;
+  const category = CATEGORIES[c.stage.category] ?? c.stage.category;
+  const name = element("span", "pm-cat", category);
+  if (c.stage.title && c.stage.title !== category) name.title = c.stage.title;
+  top.append(stageIcon(c.stage.progress), name, element("span", `pm-who ${c.card.executor ?? "none"}`, executorLabel(c.card)));
+  node.append(top);
+  c.items.forEach((item, index) => {
+    const row = itemNode(itemView(item, missed));
+    row.style.height = `${ROW_H}px`;
+    if (index) row.style.marginTop = `${ROW_GAP}px`;
+    node.append(row);
+  });
+  return node;
+}
+
+// 단계 상태 점 — 다 끝남·진행 중·그 밖
+function stageIcon(progress) {
+  const finished = progress.total && progress.done === progress.total;
+  return element("span", `pm-stage-dot${finished ? " done" : progress.done ? " started" : ""}`);
+}
+
+function itemNode(view) {
+  const row = element("div", `pm-item ${view.status}`);
+  const line = element("div", "pm-item-line");
+  const title = element("span", "pm-item-title", view.title);
+  title.title = view.title;
+  line.append(title, element("span", `pm-badge ${view.status}`, view.badge));
+  const sub = element("div", "pm-item-sub");
+  view.marks.forEach((mark) => sub.append(element("span", "pm-chip warn", mark)));
+  view.runs.forEach((run) => sub.append(element("span", `pm-run ${run.status}`, run.label)));
+  if (view.sub) {
+    const text = element("span", "pm-item-note", view.sub);
+    text.title = view.sub;
+    sub.append(text);
+  }
+  row.append(line, sub);
+  return row;
+}
+
+// 카드 머리 실행 주체 — 세션 id 앞부분 / 서브에이전트 / 외부 도구·모델 / 미정
+export function executorLabel(card) {
+  if (card.executor === "session") {
+    const key = card.claude_session_id ?? String(card.session_id ?? "");
+    return t("progressMap.session", { id: key.slice(0, SESSION_KEY_CHARS) });
+  }
+  if (card.executor === "subagent") return t("progressMap.subagent");
+  if (card.executor === "external") {
+    const run = lastAttempt(card.items[0]?.runs ?? []);
+    const tool = [run?.provider, run?.model].filter(Boolean).join(" ");
+    return tool || t("progressMap.external");
+  }
+  return t("progressMap.unassigned");
+}
+
+// 항목 줄 내용 — 배지·보조 줄·표시·수행 칩
+export function itemView(item, missed = new Set()) {
+  const count = item.target_count != null
+    ? t("progressMap.count", { done: item.done_count ?? 0, target: item.target_count })
+    : null;
+  const ask = (item.asks ?? []).find((a) => a.status === "open");
+  const sub = [count, item.reason ?? ask?.question].filter(Boolean).join(" · ");
+  const runs = (item.runs ?? []).filter((run) => run.status !== "cancelled");
+  const multi = runs.length > 1 || runs.some((run) => run.purpose === "cross_check");
+  return {
+    title: item.title,
+    status: item.status,
+    badge: STATUSES[item.status] ?? item.status,
+    sub,
+    marks: missed.has(item.id) ? [t("progressMap.missedParallel")] : [],
+    runs: multi ? runs.map((run) => ({ status: run.status, label: runLabel(run) })) : [],
+  };
+}
+
+function runLabel(run) {
+  const who = run.model || run.provider || (run.executor === "subagent" ? run.agent_ref : null);
+  return [PURPOSES[run.purpose] ?? run.purpose, who].filter(Boolean).join(" · ");
+}
+
+function lastAttempt(runs) {
+  return runs.filter((run) => run.purpose !== "cross_check").at(-1);
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}

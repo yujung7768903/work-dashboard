@@ -1,0 +1,81 @@
+/* 진행 지도 — 할일 상세 개요 탭 맨 위 (static/js/progress-map.js). 카드·줄 치수는 progress-map-layout.js 가 정함 */
+.pm-section { margin-bottom: var(--sp-16); }
+.pm-head { display: flex; align-items: center; gap: var(--sp-8); margin-bottom: var(--sp-8); }
+.pm-head .label { margin: 0; }
+.pm-progress { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pm-bar { flex: 0 1 120px; height: 4px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
+.pm-bar-fill { display: block; height: 100%; background: var(--good); }
+#session-modal button.pm-toggle {
+  margin-left: auto; padding: var(--sp-2) var(--sp-8); font-size: var(--fs-sm); font-weight: 400; color: var(--muted);
+}
+
+.pm-scroll {
+  overflow-x: auto; border-radius: var(--r-card); border: 1px solid var(--line);
+  background-color: var(--surface);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+.pm-canvas { position: relative; }
+.pm-edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.pm-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.7; }
+.pm-arrow { fill: var(--muted); }
+.pm-edge-item { display: none; }
+.pm-edges.pm-items .pm-edge-item { display: inline; }
+.pm-edges.pm-items .pm-edge-card { display: none; }
+
+/* 카테고리 컨테이너 — 연회색 판, 머리에 상태 점·대문자 라벨·실행 주체 */
+.pm-card {
+  position: absolute; display: flex; flex-direction: column;
+  padding: 0 var(--sp-8) var(--sp-8);
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+.pm-card-head { display: flex; align-items: center; gap: var(--sp-8); flex: none; min-width: 0; }
+.pm-cat {
+  font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pm-stage-dot {
+  flex: none; width: 10px; height: 10px; border-radius: var(--r-pill);
+  border: 2px solid var(--muted);
+}
+.pm-stage-dot.started { border-color: var(--accent); }
+.pm-stage-dot.done { border-color: var(--good); background: var(--good); }
+.pm-who {
+  margin-left: auto; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0 var(--sp-8); border-radius: var(--r-pill);
+  font-size: var(--fs-micro); font-weight: 600; line-height: var(--lh-heading);
+  background: var(--softer); color: var(--accent);
+}
+.pm-who.subagent { background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
+.pm-who.external { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
+.pm-who.none { background: var(--line); color: var(--muted); }
+
+/* 항목 줄 — 흰 줄, 오른쪽 작은 배지. 진행 중은 강조 테두리 */
+.pm-item {
+  flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-2);
+  padding: 0 var(--sp-8); min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl);
+}
+.pm-item.running { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pm-item.failed { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.pm-item.waiting_user { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.pm-item.skipped .pm-item-title { color: var(--muted); text-decoration: line-through; }
+.pm-item-line, .pm-item-sub { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.pm-item-title {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-sm); font-weight: 600; line-height: var(--lh-heading);
+}
+.pm-item-sub { font-size: var(--fs-micro); line-height: var(--lh-heading); color: var(--muted); }
+.pm-item-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-item-sub:empty { display: none; }
+
+.pm-badge, .pm-chip, .pm-run {
+  flex: none; padding: 0 var(--sp-4); border-radius: var(--r-ctl);
+  font-size: var(--fs-micro); font-weight: 600; line-height: var(--lh-heading); white-space: nowrap;
+  background: var(--line); color: var(--muted);
+}
+.pm-badge.running, .pm-run.running { background: var(--softer); color: var(--accent); }
+.pm-badge.done, .pm-run.done { background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
+.pm-badge.failed, .pm-run.failed { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
+.pm-badge.waiting_user, .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
+.pm-chip.warn { font-weight: 500; }

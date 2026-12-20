@@ -126,6 +126,8 @@ export const deleteLabel = (id, force = false) =>
 
 
 export const getTodo = (id) => request("GET", `/todos/${id}`);
+// 할일 상세 개요 탭 맨 위 진행 지도
+export const getProgressMap = (id) => request("GET", `/todos/${id}/progress-map`);
 export const createTodo = (fields) => request("POST", "/todos", fields);
 export const updateTodo = (id, fields) => request("PATCH", `/todos/${id}`, fields);
 export const deleteTodo = (id) => request("DELETE", `/todos/${id}`);

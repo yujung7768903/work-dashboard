@@ -1,0 +1,83 @@
+// 진행 지도 배치·표시 검사 — 레인·열·충돌 줄·카드 화살표 중복 제거·상태 배지·병렬 가능 표시
+// 실행: node tests/progress_map_check.mjs (tests/test_progress_map_ui.py 가 부른다)
+import assert from "node:assert/strict";
+import { bootKorean } from "./i18n_boot.mjs";
+
+await bootKorean();
+const { layoutMap, cardHeight, CARD_W, COL_GAP, MARGIN } = await import("../static/js/progress-map-layout.js");
+const { executorLabel, itemView } = await import("../static/js/progress-map.js");
+
+const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "pending", col, runs: [], asks: [], ...extra });
+const card = (executor, session_id, items, extra = {}) => ({ executor, session_id, agent_ref: null, items, ...extra });
+const payload = {
+  progress: { done: 1, total: 5, percent: 20 },
+  stages: [
+    { id: 1, category: "research", title: "조사", progress: {}, cards: [card("session", 7, [item(1, 0), item(2, 0)])] },
+    { id: 2, category: "build", title: "제작", progress: {}, cards: [card("session", 7, [item(3, 1)])] },
+    { id: 3, category: "qa", title: "QA", progress: {}, cards: [
+      card("session", 7, [item(4, 2)]),
+      card("subagent", null, [item(5, 2)], { agent_ref: "a1" }),
+    ] },
+    { id: 4, category: "docs", title: "문서", progress: {}, cards: [card("session", 7, [item(6, 0)])] },
+  ],
+  edges: [[1, 3], [2, 3], [3, 4], [3, 5]],
+  missed_parallel: [[1, 2]],
+  needs_close: false,
+};
+
+{
+  const layout = layoutMap(payload);
+  const at = (key) => layout.cards.find((c) => c.key === key);
+  // 열 = 카드 col 순위, 같은 실행 주체는 위 레인
+  assert.equal(at("1:0").x, MARGIN);
+  assert.equal(at("2:0").x, MARGIN + CARD_W + COL_GAP);
+  assert.equal(at("1:0").y, MARGIN);
+  assert.equal(at("2:0").y, MARGIN);
+  assert.equal(at("1:0").h, cardHeight(2));
+  // 같은 레인·같은 열 충돌 → 레인 안 아래 줄
+  assert.ok(at("4:0").y > at("1:0").y);
+  assert.equal(at("4:0").x, at("1:0").x);
+  // 독립 실행 주체 → 세션 레인 아래
+  assert.ok(at("3:1").y > at("4:0").y, "서브에이전트 레인은 세션 레인 전부 아래");
+  // 카드 화살표: 1·2 → 3 은 카드 하나로
+  assert.equal(layout.cardEdges.length, 3);
+  assert.equal(layout.itemEdges.length, 4);
+  assert.equal(layout.width, MARGIN * 2 + 3 * CARD_W + 2 * COL_GAP);
+}
+
+{
+  // 같은 카드 안 선행은 항목 화살표만
+  const layout = layoutMap({ stages: [{ id: 1, category: "build", progress: {}, cards: [card(null, null, [item(1, 0), item(2, 1)])] }], edges: [[1, 2]] });
+  assert.equal(layout.cardEdges.length, 0);
+  assert.equal(layout.itemEdges.length, 1);
+  assert.equal(layoutMap({ stages: [], edges: [] }).height, 0);
+}
+
+{
+  assert.equal(executorLabel(card("session", 7, [], { claude_session_id: "abcdef0123456789" })), "세션 abcdef01");
+  assert.equal(executorLabel(card("subagent", null, [])), "서브에이전트");
+  assert.equal(executorLabel(card(null, null, [])), "미정");
+  const external = card("external", null, [item(1, 0, { runs: [{ purpose: "primary", provider: "codex", model: "gpt-5" }] })]);
+  assert.equal(executorLabel(external), "codex gpt-5");
+  assert.equal(executorLabel(card("external", null, [item(1, 0)])), "외부 도구");
+}
+
+{
+  const failed = itemView(item(1, 0, { status: "failed", reason: "403 차단", target_count: 3, done_count: 1 }), new Set([1]));
+  assert.equal(failed.badge, "실패");
+  assert.equal(failed.sub, "1/3건 · 403 차단");
+  assert.deepEqual(failed.marks, ["병렬 가능했음"]);
+  const waiting = itemView(item(2, 0, { status: "waiting_user", asks: [{ status: "open", question: "어느 쪽?" }] }));
+  assert.equal(waiting.badge, "결정 대기");
+  assert.equal(waiting.sub, "어느 쪽?");
+  assert.equal(itemView(item(3, 0, { status: "skipped", reason: "불필요" })).badge, "건너뜀");
+  // 교차 검증 — 수행마다 칩
+  const cross = itemView(item(4, 0, { status: "done", runs: [
+    { purpose: "primary", status: "done", executor: "session" },
+    { purpose: "cross_check", status: "running", executor: "external", model: "gpt-5" },
+  ] }));
+  assert.deepEqual(cross.runs.map((run) => run.label), ["수행", "교차 검증 · gpt-5"]);
+  assert.deepEqual(itemView(item(5, 0, { runs: [{ purpose: "primary", status: "planned" }] })).runs, []);
+}
+
+console.log("progress map ok");
