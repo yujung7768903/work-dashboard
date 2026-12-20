@@ -42,9 +42,7 @@ def _on_session_start(con, session_id, payload):
 
 
 def _on_prompt_submit(con, session_id, payload):
-    """할일을 끝낸(finish 한) 세션에만 다시 알린다 — 끝난 할일에 새 요청을 얹지 않게.
-    분류 전 세션에 분류 지시를 매 턴 다시 넣던 것은 뺐다 — 분류·할일 연결은 세션 몫이 아니다(session_link NO_FILING_RULE).
-    """
+    """할일을 끝낸(finish 한) 세션에만 다시 알림 — 끝난 할일에 새 요청을 얹지 않게"""
     prompt = payload.get("prompt") or ""
     session_repo.set_state(con, session_id, STATE_WORKING)
     session_repo.set_last_prompt(con, session_id, prompt)
