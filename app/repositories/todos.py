@@ -388,4 +388,4 @@ def _clean_title(title):
 
 def _validate_status(status):
     if status not in SETTABLE_STATUSES:
-        raise Validation(f"할일 상태는 {SETTABLE_STATUSES} 중 하나여야 함 (결정·확인 대기는 질문으로만)")
+        raise Validation(f"할일 상태는 {SETTABLE_STATUSES} 중 하나여야 함")

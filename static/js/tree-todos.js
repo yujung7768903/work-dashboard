@@ -35,23 +35,11 @@ export function treeOfTodo(trees, todoId) {
   return trees.find((tree) => findPath(tree.children, key)) ?? null;
 }
 
-/**
- * 할일 상세 트리 탭이 그릴 자리 → { tree, focusId }, 없으면 null
- * 할일 → 그 카드의 트리, 매니저 결정·확인 봉투(상위 카드의 ask_ids) → 그 봉투를 품은 카드의 트리
- * focusId = 강조 카드
- */
+/** 할일 상세 트리 탭이 그릴 자리 → { tree, focusId: 할일 id }, 없으면 null */
 export function locateTodo(trees, todoId) {
   const id = Number(todoId);
   const tree = treeOfTodo(trees, id);
-  if (tree) return { tree, focusId: id };
-  for (const candidate of trees) {
-    let owner = null;
-    walk(candidate.children, (node) => {
-      if (!owner && (node.ask_ids ?? []).includes(id)) owner = node;
-    });
-    if (owner) return { tree: candidate, focusId: owner.id };
-  }
-  return null;
+  return tree ? { tree, focusId: id } : null;
 }
 
 /**

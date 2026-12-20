@@ -790,8 +790,9 @@ def _drop_role_rows(con, role):
     for row in rows:
         _move_to_parent(con, row["id"], row["parent_id"])
         con.execute("UPDATE todos SET parent_id=? WHERE parent_id=?", (row["parent_id"], row["id"]))
-        for table in ("todo_labels", "stale_judgments", "link_judgments"):
-            con.execute(f"DELETE FROM {table} WHERE todo_id=?", (row["id"],))
+        for table in ("todo_labels", "stale_judgments", "link_judgments", "todo_contexts", "todo_rankings"):
+            if _has_table(con, table):
+                con.execute(f"DELETE FROM {table} WHERE todo_id=?", (row["id"],))
         con.execute("DELETE FROM todos WHERE id=?", (row["id"],))
 
 

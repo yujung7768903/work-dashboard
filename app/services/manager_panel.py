@@ -994,8 +994,9 @@ def task_item(task_id, now=None, manager_home=None, con=None):
 
 
 def confirms(now, manager_home=None, con=None):
-    """사용자 확인 대기(confirm) — 세션·매니저가 끝냈다고 올린 일. 종류(decision·action)를 가리지 않는다"""
-    return _tasks(now, "status=?", (CONFIRM_STATUS,), manager_home, con)
+    """사용자 확인 대기(pending_confirm) — 세션·매니저가 끝냈다고 올린 일. 권한 막힘은 permissions 칸이 든다"""
+    rows = _tasks(now, "status=?", (CONFIRM_STATUS,), manager_home, con)
+    return [row for row in rows if row["state"] == STATE_CONFIRM]
 
 
 def _tasks(now, where, params, manager_home, con, need=None, retro=False):

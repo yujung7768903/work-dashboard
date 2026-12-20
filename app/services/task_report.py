@@ -38,7 +38,7 @@ def listable(row):
     """할일 상세에 올릴 것 — 확인 대기, 화면에서 알린 뒤 닫힌 것(접어서 결과만 보인다)"""
     if row.get("status") == CONFIRM_STATUS:
         return True
-    return row.get("ask_status") != "open" and row.get("answer_via") in REPORT_VIAS
+    return row.get("status") == "done" and row.get("answer_via") in REPORT_VIAS
 
 
 def ordered(rows):

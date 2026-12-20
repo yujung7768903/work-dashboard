@@ -558,6 +558,7 @@
   "error.taskReportEmpty": "完了・確認を押すか、進捗・直すことを書いてください",
   "error.taskReportDecision": "判断は回答欄で答えてください: #{id}",
   "error.taskReportClosed": "すでに閉じた項目です: #{id}",
+  "error.taskReportNotConfirm": "確認待ちの項目ではありません: #{id}",
   "error.taskReportBusy": "この項目への応答をまだ伝えています: #{id}",
   "error.sessionIdRequired": "session_id が必要です",
   "error.helperFeedbackEmpty": "送るフィードバックを入力してください",

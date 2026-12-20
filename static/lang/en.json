@@ -558,6 +558,7 @@
   "error.taskReportEmpty": "Press Done or Confirm, or write progress or a fix request",
   "error.taskReportDecision": "Answer decisions in the Answer box: #{id}",
   "error.taskReportClosed": "This task is already closed: #{id}",
+  "error.taskReportNotConfirm": "This task is not awaiting confirmation: #{id}",
   "error.taskReportBusy": "The response to this task is still being delivered: #{id}",
   "error.sessionIdRequired": "session_id is required",
   "error.helperFeedbackEmpty": "Write the feedback to send",

@@ -558,6 +558,7 @@
   "error.taskReportEmpty": "请点击完成或确认，或填写进展或修改意见",
   "error.taskReportDecision": "决定请在回答栏中回答: #{id}",
   "error.taskReportClosed": "此事项已关闭: #{id}",
+  "error.taskReportNotConfirm": "此事项不在等待确认: #{id}",
   "error.taskReportBusy": "此事项的回应仍在转达中: #{id}",
   "error.sessionIdRequired": "需要 session_id",
   "error.helperFeedbackEmpty": "请填写要发送的反馈",
