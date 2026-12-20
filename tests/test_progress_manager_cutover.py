@@ -66,7 +66,7 @@ class ManagerCutoverTest(unittest.TestCase):
     def test_open_steps_become_envelopes_with_asks(self):
         for key, kind in (("decision", "decision"), ("confirm", "confirm")):
             env = self.row(self.ids[key])
-            self.assertEqual((env["role"], env["parent_id"]), (ROLE_ASK, None))
+            self.assertEqual((env["role"], env["parent_id"]), (ROLE_ASK, self.ids["task"]))
             ask = self.con.execute(
                 "SELECT a.kind, a.status, a.question, s.todo_id, s.title FROM item_asks a"
                 " JOIN stage_items i ON i.id = a.item_id JOIN todo_stages s ON s.id = i.stage_id WHERE a.id=?",

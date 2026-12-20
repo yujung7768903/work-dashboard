@@ -39,7 +39,7 @@ class AttachTest(unittest.TestCase):
             "SELECT label, detail, recommended FROM ask_options WHERE ask_id=? ORDER BY seq", (ask,))]
         self.assertEqual(options, [("가안", "빠름", 0), ("나안", None, 1)])
         env = self.con.execute("SELECT role, mgr_ask_id, parent_id FROM todos WHERE id=?", (envelope,)).fetchone()
-        self.assertEqual(tuple(env), (ROLE_ASK, ask, None))
+        self.assertEqual(tuple(env), (ROLE_ASK, ask, self.todo))
 
     def test_busy_item_gets_sibling_question_item(self):
         first = attach_ask(self.con, make_envelope(self.con, "첫 질문"), "s1", "decision", "첫 질문")

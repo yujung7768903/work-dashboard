@@ -580,9 +580,7 @@ def _steps_to_asks(con):
         kind = "decision" if row["mgr_kind"] == "decision" and row["mgr_status"] == "open" else "confirm"
         item = question_item(con, row["parent_id"], question)
         ask = open_ask(con, item, kind, question, options=ask_options(row["mgr_options"], row["mgr_recommend"]))
-        con.execute(
-            "UPDATE todos SET role=?, mgr_ask_id=?, parent_id=NULL WHERE id=?", (ROLE_ASK, ask, row["id"])
-        )
+        con.execute("UPDATE todos SET role=?, mgr_ask_id=? WHERE id=?", (ROLE_ASK, ask, row["id"]))
         _move_to_parent(con, row["id"], row["parent_id"])
 
 
@@ -898,7 +896,7 @@ def manager_tasks_view_sql():
     )
 
 
-ROLE_ASK = "ask"  # 세션 할일의 결정·확인 봉투 — 질문은 item_asks(mgr_ask_id), 트리·후보에서 숨김
+ROLE_ASK = "ask"  # 세션 할일의 결정·확인 봉투 — 질문은 item_asks(mgr_ask_id), parent_id 는 그 할일, 트리·후보에서 숨김
 # 봉투의 답·닫힘·전달 → item_asks. 매니저의 모든 쓰기 경로를 덮는 지점
 MANAGER_ASK_SYNC = """CREATE TRIGGER manager_ask_sync AFTER UPDATE OF mgr_status, mgr_answer, mgr_delivered_at ON todos
 WHEN NEW.mgr_ask_id IS NOT NULL BEGIN

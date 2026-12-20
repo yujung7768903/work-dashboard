@@ -7,7 +7,7 @@
 ## 설계 결정
 
 - **매니저 행 = 알림 봉투, `item_asks` = 질문 기록.** 매니저의 알림·상기·보류·재알림·전달 흐름(`tasks` 뷰 위 수십 곳)은 그대로 둔다. 세션이 할일을 맡은 상태에서 남긴 결정·확인은
-  - 매니저 행(봉투): `role='ask'`(트리·후보에서 숨김, 기존 `role` 숨김 규칙 재사용), `mgr_ask_id` → `item_asks.id`. `parent_id`·`edges` 없음.
+  - 매니저 행(봉투): `role='ask'`(트리·후보에서 숨김, 기존 `role` 숨김 규칙 재사용), `mgr_ask_id` → `item_asks.id`. `parent_id` 는 질문이 걸린 할일(매니저 root_of·하위 롤업이 씀), `edges` 없음.
   - `item_asks`: 그 세션의 running 수행 항목(없으면 `claim` 항목)에 `open_ask(run_id=…)`. 항목에 이미 열린 질문이 있으면 같은 단계에 질문 제목의 항목을 하나 더 만든다.
   - 봉투의 답·닫힘·전달 → `item_asks` 반영은 대시보드 트리거 하나(`manager_ask_sync`)가 맡는다. 매니저의 모든 쓰기 경로(answer·confirm·reopen·close·auto_confirm·뷰 트리거)를 빠짐없이 덮는 유일한 지점.
 - 최상위 매니저 할일(세션 할일 없음)은 그대로.

@@ -10,7 +10,7 @@ QUESTION_STAGE = ("plan", "결정·확인")
 
 
 def attach_ask(con, envelope_id, claude_session_id, kind, question, options=None, recommend=None):
-    """세션이 맡은 항목에 질문을 걸고 봉투를 숨김 → ask id. 세션에 할일이 없으면 None(봉투는 최상위 그대로)"""
+    """세션이 맡은 항목에 질문을 걸고 봉투를 그 할일 아래 숨김 → ask id. 세션에 할일이 없으면 None(봉투는 최상위 그대로)"""
     with write(con):
         session = con.execute("SELECT id FROM sessions WHERE claude_session_id=?", (claude_session_id,)).fetchone()
         run = _session_run(con, session["id"]) if session else None
@@ -20,7 +20,10 @@ def attach_ask(con, envelope_id, claude_session_id, kind, question, options=None
         if con.execute("SELECT 1 FROM item_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone():
             item_id = _insert_item(con, run["stage_id"], question)
         ask_id = open_ask(con, item_id, kind, question, run_id=run["id"], options=ask_options(options, recommend))
-        con.execute("UPDATE todos SET role=?, mgr_ask_id=?, parent_id=NULL WHERE id=?", (ROLE_ASK, ask_id, envelope_id))
+        con.execute(
+            "UPDATE todos SET role=?, mgr_ask_id=?, parent_id=(SELECT todo_id FROM todo_stages WHERE id=?) WHERE id=?",
+            (ROLE_ASK, ask_id, run["stage_id"], envelope_id),
+        )
     return ask_id
 
 
