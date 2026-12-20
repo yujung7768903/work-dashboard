@@ -471,6 +471,8 @@ def _migrate(con):
     _add_todo_cwd_column(con)
     _add_todo_priority_column(con)
     _add_todo_parent_column(con)
+    from app import ranking
+    ranking.migrate(con)
     _add_gtasks_columns(con)
     _rename_paused_status(con)
     _drop_session_workspace_column(con)
@@ -1073,7 +1075,6 @@ MANAGER_TASK_PLAIN = (
 # 매니저 이름 → todos 칸. title·priority·status 는 대시보드 칸과 나눠 쓴다(아래 뷰 정의)
 MANAGER_TASK_RENAMED = {"created_at": "mgr_created_at", "updated_at": "mgr_updated_at"}
 MANAGER_ORIGIN = "manager"  # 매니저가 만든 행
-MANAGER_DEFAULT_PRIORITY = 2
 UNIFIED_FLAG = "unified_todos"  # 이관(매니저 tasks → todos)이 끝났다 — 매니저가 이 표시를 보고 통합 테이블로 바꾼다
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%S', {}, 'localtime')"  # 대시보드 UTC 시각 → 매니저 시각 형식
 OPTION_KEY = "char(64 + {}.seq)"  # 선택지 키 A·B·C… (순번에서)
@@ -1094,7 +1095,7 @@ def manager_tasks_view_sql():
     )
     return (
         "CREATE VIEW manager_tasks AS SELECT t.id, COALESCE(t.mgr_title, t.title) AS title, "
-        f"COALESCE(t.priority, {MANAGER_DEFAULT_PRIORITY}) AS priority, t.status, {plain}, "
+        f"t.priority, t.status, {plain}, "
         f"COALESCE(t.mgr_created_at, {_LOCAL.format('t.created_at')}) AS created_at, "
         f"MAX(COALESCE(t.mgr_updated_at, {_LOCAL.format('t.updated_at')}), COALESCE({_LOCAL.format('a.created_at')}, '')) "
         "AS updated_at, "
@@ -1105,7 +1106,7 @@ def manager_tasks_view_sql():
         "ORDER BY o.seq LIMIT 1) AS recommend, "
         "a.answer, a.answered_at, a.answered_via AS answer_via, a.delivered_at, "
         f"(SELECT {OPTION_KEY.format('o')} FROM ask_options o WHERE o.id = a.answer_option_id) AS answer_choice, "
-        "t.id AS todo_id, t.origin, t.legacy_task_id, t.role, t.parent_id "
+        "t.id AS todo_id, t.origin, t.legacy_task_id, t.role, t.parent_id, t.queue_pos "
         "FROM todos t LEFT JOIN todo_asks a ON a.id = (SELECT MAX(id) FROM todo_asks WHERE todo_id = t.id)"
     )
 
