@@ -4,7 +4,7 @@
 
 **Goal:** 단계·세부 할일·선행·수행·확인 테이블과 그 쓰기·읽기 함수를 만들고, `session_todos` 를 수행 행에서 계산하는 VIEW 로 바꾼다.
 
-**Architecture:** 스키마는 `app/db.py` 의 `SCHEMA` 와 1회성 이관 함수에 둔다. 쓰기는 `app/services/progress_plan.py`(계획·수행), `app/services/progress_asks.py`(확인·결정) 두 곳에만 두고 매니저도 이것을 import 한다. 파생 값(항목 상태·진행률·열·단계 시각·지도 데이터)은 `app/services/progress_view.py` 가 계산만 한다.
+**Architecture:** 스키마는 `app/db.py` 의 `SCHEMA` 와 1회성 이관 함수에 둔다. 쓰기는 `app/progress/plan.py`(계획·수행), `app/progress/asks.py`(확인·결정) 두 곳에만 두고 매니저도 이것을 import 한다. 파생 값(항목 상태·진행률·열·단계 시각·지도 데이터)은 `app/progress/view.py` 가 계산만 한다.
 
 **Tech Stack:** Python 3 stdlib `sqlite3`, `unittest`(`python3 -m tests`), 기존 `app.db.connect/transaction/now/meta_get/meta_set`.
 
@@ -14,6 +14,8 @@
 
 ## Global Constraints
 
+- 진행 지도 코드는 한 패키지 `app/progress/` 에 모은다: `__init__.py`(공개 함수만 re-export), `errors.py`(`PlanError`, `StaleError`), `tx.py`(`write(con)` — BEGIN IMMEDIATE 컨텍스트), `plan.py`, `asks.py`, `view.py`. 다른 모듈은 `from app.progress import …` 로만 쓴다.
+- 주석은 개조식(명사형 종결, 짧게). 예: `# 계획 행 — 실행 주체 미정`.
 - 카테고리 9개 고정: `plan` 기획, `research` 조사, `analysis` 분석, `architecture` 설계, `design` 디자인, `build` 제작, `debug` 디버깅, `qa` QA, `docs` 문서작성.
 - 계산할 수 있는 값(항목 상태, 단계 시작·종료, 진행률, 열, 세션↔할일 연결)은 저장하지 않는다.
 - 쓰기는 `BEGIN IMMEDIATE` 트랜잭션. 계획 등록·수행 상태 변경·답 저장은 각각 한 트랜잭션.
@@ -78,8 +80,8 @@ class ProgressSchemaTest(unittest.TestCase):
 
 **Files:**
 
-- Create: `app/services/progress_plan.py`
-- Test: `tests/test_progress_plan.py`
+- Create: `app/progress/plan.py`
+- Test: `tests/test_progress.plan.py`
 
 **Interfaces:**
 
@@ -130,12 +132,12 @@ def test_finish_session_runs_only_touches_that_session(self): ...
 
 **Files:**
 
-- Create: `app/services/progress_asks.py`
-- Test: `tests/test_progress_asks.py`
+- Create: `app/progress/asks.py`
+- Test: `tests/test_progress.asks.py`
 
 **Interfaces:**
 
-- Consumes: `progress_plan.StaleError`, `_write`.
+- Consumes: `progress.plan.StaleError`, `_write`.
 - Produces:
   - `open_ask(con, item_id, kind: str, question: str, *, run_id=None, options: list[dict] | None = None) -> int` — `options=[{"label": "A", "detail": "...", "recommended": True}]`. 열린 질문이 이미 있으면 `PlanError("open ask exists")`.
   - `answer_ask(con, ask_id, version: int, *, option_id=None, text=None, via: str) -> None` — `UPDATE … WHERE id=? AND status='open' AND version=?`, 0행이면 `StaleError`. `synchronous=FULL` 로 바꿨다가 되돌린다.
@@ -150,8 +152,8 @@ def test_finish_session_runs_only_touches_that_session(self): ...
 
 **Files:**
 
-- Create: `app/services/progress_view.py`
-- Test: `tests/test_progress_view.py`
+- Create: `app/progress/view.py`
+- Test: `tests/test_progress.view.py`
 
 **Interfaces:**
 
@@ -183,15 +185,15 @@ def test_waiting_user_overrides_running(self): ...
 **Files:**
 
 - Modify: `app/db.py` — `_progress_cutover(con, path)`: meta `progress_tables` 없을 때만. (1) DB 파일 백업 (2) 한 트랜잭션에서 `session_todos` 179건 → 할일마다 `is_record=1` 단계 "이전 기록"(category `plan`)·항목 "이전 기록" 하나, 연결마다 done 수행(`executor='session'`, `started_at=completed_at=created_at=연결 시각`) (3) `DROP VIEW graph_edges; DROP TABLE session_todos; CREATE VIEW session_todos AS SELECT r.session_id AS session_id, s.todo_id AS todo_id, MIN(r.created_at) AS created_at FROM stage_item_runs r JOIN stage_items i ON i.id=r.item_id JOIN todo_stages s ON s.id=i.stage_id WHERE r.session_id IS NOT NULL GROUP BY r.session_id, s.todo_id` (4) `graph_edges` 재생성(정의 동일). `SCHEMA` 의 `session_todos` CREATE TABLE·graph_edges 는 새 DB 에서도 VIEW 가 되도록 옮긴다.
-- Modify: `app/repositories/sessions.py` — `link_todo`: INSERT 대신 `progress_plan.claim(con, session["id"], todo_id)`; `claim=False`(소급 연결)는 `is_record=1` 단계에 done 수행을 만든다. `apply_origin` 은 "그 할일에 이 세션 수행이 처음 생겼을 때"로 판정. `sweep`: 조건을 `id NOT IN (SELECT session_id FROM stage_item_runs WHERE session_id IS NOT NULL)` 로.
+- Modify: `app/repositories/sessions.py` — `link_todo`: INSERT 대신 `progress.plan.claim(con, session["id"], todo_id)`; `claim=False`(소급 연결)는 `is_record=1` 단계에 done 수행을 만든다. `apply_origin` 은 "그 할일에 이 세션 수행이 처음 생겼을 때"로 판정. `sweep`: 조건을 `id NOT IN (SELECT session_id FROM stage_item_runs WHERE session_id IS NOT NULL)` 로.
 - Modify: `app/services/todo_merge.py:21-22` — 두 줄을 `UPDATE todo_stages SET todo_id=? WHERE todo_id=?` 로(seq 충돌은 drop 쪽 seq 에 keep 의 최대 seq 를 더해 피함).
-- Modify: `app/services/spawn_link.py` — `session_todos` INSERT 경로를 `progress_plan.claim` 으로.
-- Modify: `app/services/release.py:93` — `_finish_todos` 는 `progress_plan.finish_session_runs(con, session_id)` 만 부른다(할일을 닫지 않는다). `finish_todo_ids`(워크트리 적용)는 그대로.
+- Modify: `app/services/spawn_link.py` — `session_todos` INSERT 경로를 `progress.plan.claim` 으로.
+- Modify: `app/services/release.py:93` — `_finish_todos` 는 `progress.plan.finish_session_runs(con, session_id)` 만 부른다(할일을 닫지 않는다). `finish_todo_ids`(워크트리 적용)는 그대로.
 - Test: `tests/test_progress_cutover.py`; 기존 `tests/test_repositories.py`·`test_sessions.py`·`test_release.py` 의 session_todos 기대값 조정.
 
 **Interfaces:**
 
-- Consumes: `progress_plan.claim`, `finish_session_runs`.
+- Consumes: `progress.plan.claim`, `finish_session_runs`.
 - Produces: 읽기 전용 VIEW `session_todos(session_id, todo_id, created_at)` — 기존 읽는 코드는 바뀌지 않는다.
 
 - [ ] **Step 1: 실패하는 테스트**
