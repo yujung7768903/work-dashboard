@@ -89,9 +89,6 @@ class LinkJudgeTest(unittest.TestCase):
     def test_confirming_duplicate_merges_into_older(self):
         keep, drop = self._todo("스토어 배포"), self._todo("iOS 스토어 배포")
         step = self._todo("빌드 서명", parent_id=drop)
-        waiter = self._todo("출시 공지")
-        self.con.execute("UPDATE todos SET mgr_after_ids=? WHERE id=?", (str(drop), waiter))
-        self.con.commit()
         link_judge.run(self.con, drop, ask=fake(action="same", target=keep))
         graph_repo.set_state(self.con, self._edge(keep, drop, REL_DUPLICATE)["id"], EDGE_CONFIRMED)
         dropped = todo_repo.get(self.con, drop)
@@ -99,7 +96,6 @@ class LinkJudgeTest(unittest.TestCase):
         self.assertIn(f"#{keep} 로 합침", dropped["note"])
         self.assertEqual(todo_repo.get(self.con, step)["parent_id"], keep)
         self.assertEqual(self._edge(keep, step, REL_PARENT)["state"], EDGE_CONFIRMED)
-        self.assertEqual(todo_repo.get(self.con, waiter)["mgr_after_ids"], str(keep))
 
 
 if __name__ == "__main__":

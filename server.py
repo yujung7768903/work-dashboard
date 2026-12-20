@@ -47,7 +47,6 @@ from app.services import (
     permission_answer,
     planning,
     manager_task_action,
-    prereq_action,
     precondition,
     release,
     session_link,
@@ -67,11 +66,10 @@ API_PREFIX = "/api/"
 NONE_LITERAL = "none"
 # 이 PC 에서 온 요청만 받는 POST. 모두 도구가 달린 에이전트 세션에 글을 넣거나 그 세션의 도구 실행을 허락한다.
 # task-report 는 매니저 할일을 닫고(완료·확인) 원 세션에 글을 넣는다. helper-feedback 은 돌고 있는 보조 세션에 글을 넣는다.
-# prereq-action 은 매니저 할일의 선행을 고치거나 사전 조건 할일을 닫는다
 # retro-feedback 은 매니저 하루 회고 대기열에 글을 쌓는다 — 회고가 그 글로 보조 세션을 띄운다
 # cleanup-* 는 에이전트 규칙(CLAUDE.md·AGENTS.md)·메모리를 고치거나 보조를 띄운다
 LOCAL_ONLY_HEADS = ("session-message", "decision-answer", "permission-answer", "task-report", "helper-feedback",
-                    "prereq-action", "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-answer-many",
+                    "manager-task-action", "retro-feedback", "cleanup-answer", "cleanup-answer-many",
                     "cleanup-build", "cleanup-apply")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -84,7 +82,6 @@ STATUS_BY_ERROR = (
     (Conflict, HTTPStatus.CONFLICT),
     (Validation, HTTPStatus.BAD_REQUEST),
 )
-PREREQ_ACTIONS = {"remove": prereq_action.remove, "finish": prereq_action.finish}
 
 
 def status_for(error):
@@ -201,11 +198,6 @@ def _route_get(con, head, item_id, query):
         if not todo_id:
             raise Validation("todo_id 가 필요함")
         return permission_answer.for_todo(con, int(todo_id))
-    if head == "manager-task":
-        # 매니저 할일 한 건 — 선행 대기 팝업·할일 상세의 사전 조건 할일을 누르면 그 할일 팝업을 연다
-        if not item_id:
-            raise Validation("id 가 필요함")
-        return manager_panel.task_item(item_id, con=con)
     if head == "manager-cleanup":
         # 매니저 탭 청소 — 하루 한 번 취합한 규칙·메모리 항목과 이슈·권장, 화면에서 고른 답
         return cleanup.listing()
@@ -298,13 +290,6 @@ def _route_post(con, head, body):
         if not body.get("id"):
             raise Validation("id 가 필요함")
         return manager_task_action.apply(int(body["id"]), body.get("action"), body, con=con)
-    if head == "prereq-action":
-        # 선행 대기 사전 조건 항목의 케밥 — remove 는 그 선행 하나만 빼고, finish 는 사전 조건 할일을 사용자 완료로 닫는다.
-        # 처리 뒤 선행을 가진 할일을 매니저 탭 줄 모양으로 돌려준다
-        action = PREREQ_ACTIONS.get(body.get("action"))
-        if not action or not body.get("task_id") or not body.get("prereq_id"):
-            raise Validation("task_id·prereq_id·action(remove|finish) 가 필요함")
-        return action(int(body["task_id"]), int(body["prereq_id"]), con=con)
     if head == "helper-feedback":
         # 매니저 탭 보조 세션 상세의 피드백. 매니저 helper-ui 가 뒤에서 돌고 화면은 GET helper-feedback 을 폴링한다
         return helper_feedback.start(body.get("session_id"), body.get("feedback"))

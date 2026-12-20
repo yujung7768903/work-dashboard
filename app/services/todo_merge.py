@@ -32,11 +32,6 @@ def merge(con, keep, drop):
             (REL_PARENT, NODE_TODO, k, NODE_TODO, *PARENT_COLUMN_CREATORS)).fetchone()
         if row:
             con.execute("UPDATE todos SET parent_id=? WHERE id=?", (int(row["src_id"]), keep))
-    for row in con.execute("SELECT id, mgr_after_ids FROM todos WHERE mgr_after_ids IS NOT NULL").fetchall():
-        ids = [x.strip() for x in row["mgr_after_ids"].split(",") if x.strip()]
-        if d in ids:
-            moved = list(dict.fromkeys(k if x == d else x for x in ids if not (x == d and row["id"] == keep)))
-            con.execute("UPDATE todos SET mgr_after_ids=? WHERE id=?", (",".join(moved) or None, row["id"]))
     progress.set_status(con, drop, "invalid")
     con.execute(
         "UPDATE todos SET parent_id=NULL, note=TRIM(COALESCE(note, '') || char(10) || ?) WHERE id=?",

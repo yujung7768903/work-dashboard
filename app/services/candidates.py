@@ -5,9 +5,7 @@
 
 기다림 — 그 할일 행이:
 - 결정·확인 대기: status 가 pending_decision·pending_confirm (열린 질문)
-- 권한 대기: mgr_blocked=permission
-- 선행 대기(매니저): mgr_after_ids 의 할일 중 status 가 done·invalid 아닌 것이 있음 —
-  매니저 tasks.prereqs/waiting_on 과 같은 규칙(지운 할일도 끝나지 않은 것으로 본다)
+- 권한·외부 조건 대기: mgr_blocked 가 permission·external
 - 선행 대기(대시보드): 확정된 선행 연결(edges precedes, 앞 → 뒤)의 앞 할일이 아직 done 이 아님
 
 일하는 중: 할일을 working·idle 세션이 잡고 있음(session_todos — todos.ids_claimed_by_others 와 같은 판정).
@@ -19,7 +17,7 @@ from app.repositories import todos as todo_repo
 LIMIT = 3
 ACTIVE = ("todo", "doing")
 PENDING = ("pending_decision", "pending_confirm")
-PREREQ_FINISHED = ("done", "invalid")  # 매니저 tasks.PREREQ_FINISHED
+WAIT_BLOCKS = ("permission", "external")  # 매니저 tasks.BLOCKED_PERMISSION·BLOCKED_EXTERNAL
 
 
 def snapshot(con, limit=LIMIT):
@@ -39,12 +37,11 @@ def snapshot(con, limit=LIMIT):
             ACTIVE + PENDING,
         )
     ]
-    status = {row["id"]: row["status"] for row in con.execute("SELECT id, status FROM todos")}
     preceded = _preceded(con)
     claimed = todo_repo.ids_claimed_by_others(con)
     items, waiting = [], 0
     for row in rows:
-        if _waits(row, status) or row["id"] in preceded:
+        if _waits(row) or row["id"] in preceded:
             waiting += 1
             continue
         if row["id"] in claimed:
@@ -66,11 +63,8 @@ def snapshot(con, limit=LIMIT):
     return {"items": items, "waiting": waiting}
 
 
-def _waits(row, status):
-    if row["status"] in PENDING or row.get("mgr_blocked") == "permission":
-        return True
-    after = [int(part) for part in (row.get("mgr_after_ids") or "").split(",") if part.strip().isdigit()]
-    return any(status.get(task_id) not in PREREQ_FINISHED for task_id in after)
+def _waits(row):
+    return row["status"] in PENDING or row.get("mgr_blocked") in WAIT_BLOCKS
 
 
 def _preceded(con):

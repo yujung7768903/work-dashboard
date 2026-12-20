@@ -3,7 +3,6 @@ import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { linkify } from "./linkify.js";
 import { decisionCard } from "./decision-answer.js";
-import { prereqChip, prereqList } from "./prereq.js";
 import { loadProgressMap } from "./progress-map.js";
 import { reportCard } from "./task-report.js";
 import { permissionCard } from "./permission-answer.js";
@@ -295,14 +294,14 @@ function fillPermissions(slot, todoId, items) {
 function loadDecisions(slot, todoId) {
   api
     .getTodoDecisions(todoId)
-    .then((payload) => fillDecisions(slot, payload?.items, payload?.reports, () => loadDecisions(slot, todoId)))
+    .then((payload) => fillDecisions(slot, payload?.items, payload?.reports))
     .catch((error) => {
       slot.hidden = false;
       slot.replaceChildren(element("p", "muted", t("decision.loadFailed", { error: error.message })));
     });
 }
 
-function fillDecisions(slot, items, reports, reload) {
+function fillDecisions(slot, items, reports) {
   const list = Array.isArray(items) ? items : [];
   const asks = Array.isArray(reports) ? reports : [];
   slot.hidden = !list.length && !asks.length;
@@ -313,15 +312,12 @@ function fillDecisions(slot, items, reports, reload) {
   const options = {
     alive: () => document.getElementById("session-modal").open,
     renderText: (text) => linkify(text).map(notePart),
-    reload,
   };
-  // 선행 대기(다른 할일이 먼저 끝나야 함)는 결정·직접 할 일 어느 쪽이든 따로 모은다 — 지금 답할 것이 아니다
-  const prereq = [...list, ...asks].filter((item) => item.prereq_waiting);
   // 권한 대기(ask --blocked permission — 권한·로그인 막힘)는 종류와 상관없이 맨 앞에 따로 — 고를 것이 있는 결정이 아니다.
   // 카드 모양은 종류대로: 예전 ask 가 결정으로 남긴 막힘은 답 칸, 직접 할 일로 남긴 막힘은 완료 칸
-  const blocked = (item) => item.status !== "done" && !item.prereq_waiting && item.blocked === PERMISSION_BLOCK;
+  const blocked = (item) => item.status !== "done" && item.blocked === PERMISSION_BLOCK;
   const permission = [...list, ...asks].filter(blocked);
-  const waiting = list.filter((item) => item.status === PENDING_DECISION && !item.prereq_waiting && !blocked(item));
+  const waiting = list.filter((item) => item.status === PENDING_DECISION && !blocked(item));
   const answered = list.filter((item) => item.status !== PENDING_DECISION);
   const parts = [];
   if (permission.length) {
@@ -346,22 +342,8 @@ function fillDecisions(slot, items, reports, reload) {
     );
     parts.push(fold);
   }
-  parts.push(...reportParts(asks.filter((item) => !item.prereq_waiting && !blocked(item)), options));
-  if (prereq.length) {
-    const label = element("p", "label", t("prereq.waitingTitle"));
-    label.append(element("span", "dlg-badge", String(prereq.length)));
-    parts.push(label, ...prereq.map((item) => prereqCard(item, options)));
-  }
+  parts.push(...reportParts(asks.filter((item) => !blocked(item)), options));
   slot.replaceChildren(...parts);
-}
-
-// 선행 대기 한 건 — 무엇을 기다리는지(사전 조건 할일, 누르면 그 할일 팝업). 답하는 칸은 없다
-function prereqCard(item, options) {
-  const card = element("div", "dec-card prereq-card");
-  const line = element("p", "dec-head");
-  line.append(element("span", "dec-title", `#${item.id} ${item.title}`), prereqChip());
-  card.append(line, element("p", "dec-label", t("prereq.listTitle")), prereqList(item.after, { owner: item.id, onChange: options.reload }));
-  return card;
 }
 
 // 직접 할 일·확인 대기 — 사용자가 완료·확인하거나 진행 상황·고칠 것을 알린다. 화면에서 알려 닫힌 것은 결과만 보게 접는다

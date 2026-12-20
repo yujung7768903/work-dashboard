@@ -76,11 +76,6 @@ export const sendSessionMessage = (sessionId, text) =>
 // 결정 답하기. 할일 상세에 붙은 결정들 · 한 건(답 보낸 뒤 폴링) · 보내기.
 // 원 세션 전달은 서버 뒤에서 돈다(최대 90초) — 보내기는 바로 돌아오고 화면이 한 건을 폴링한다.
 // 실패는 상자 안 상태 줄에 보이므로 alert 를 띄우지 않는다
-// 매니저 할일 한 건(매니저 탭 줄과 같은 모양) — 사전 조건 할일을 눌러 그 할일 팝업을 열 때
-export const getManagerTask = (id) => request("GET", `/manager-task/${id}`);
-// 선행 대기 사전 조건 항목 케밥 — remove(그 선행 하나 빼기)·finish(사전 조건 할일 사용자 완료). → {task: 선행을 가진 할일}
-export const prereqAction = (taskId, prereqId, action) =>
-  request("POST", "/prereq-action", { task_id: taskId, prereq_id: prereqId, action });
 // 매니저 탭 케밥·하단 바 — done(완료)·remove(삭제 = 무효)·priority. 매니저 안 깨우고 DB 만 변경. → {task: 처리 뒤 줄}
 export const managerTaskAction = (id, action, extra = {}) =>
   request("POST", "/manager-task-action", { id, action, ...extra });
