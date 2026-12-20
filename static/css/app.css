@@ -529,11 +529,6 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
   background: var(--surface); border-radius: var(--r-card);
   box-shadow: var(--shadow-card); border-left: 3px solid var(--cat);
 }
-/* 검토 대기 칸의 할일은 status 가 done 이지만 아직 끝난 것이 아니다 — 목록 뷰의
-   완료 취소선이 그대로 걸리면 확인이 남은 건이 끝난 것처럼 보인다 */
-.kanban-col[data-status="review"] .todo.done .title {
-  color: var(--fg); text-decoration: none;
-}
 /* 어느 워크스페이스의 할일인지. 제목보다 작고 옅어 제목이 먼저 읽힌다 */
 .kanban-ws {
   color: var(--cat-ink); font-size: var(--fs-micro); font-weight: 600;

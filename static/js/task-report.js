@@ -230,7 +230,6 @@ function contextParts(item, renderText) {
   const parts = [];
   if (item.report_kind === "confirm" && item.reason) parts.push(labelled(t("report.finished"), item.reason, renderText));
   if (item.detail) parts.push(folded(item.detail, renderText));
-  if (item.next_step) parts.push(labelled(t("decision.nextStep"), item.next_step, renderText));
   if (item.open_target) parts.push(labelled(t("decision.output"), item.open_target, renderText));
   return parts;
 }

@@ -53,7 +53,7 @@ function busy(item) {
  * 여기서 sessions.js 를 들이면 서로를 들이는 고리가 생긴다
  */
 export function decisionCard(item, { head = true, alive = () => true, renderText = null } = {}) {
-  const card = element("div", `dec-card${item.status === "open" ? "" : " answered"}${head ? "" : " bare"}`);
+  const card = element("div", `dec-card${item.status === "pending_decision" ? "" : " answered"}${head ? "" : " bare"}`);
   const state = { item, choice: null, feedback: "", polls: 0, timer: null };
   const draw = () => card.replaceChildren(...cardParts(state, { head, renderText, draw, alive }));
   draw();
@@ -89,11 +89,10 @@ function cardParts(state, { head, renderText, draw, alive }) {
   return parts;
 }
 
-// 결정 내용 — 배경과 추천 이유(detail), 다음 단계(next_step), 산출물(open_target). 기록된 글만 옮긴다
+// 결정 내용 — 배경과 추천 이유(detail), 산출물(open_target). 기록된 글만 옮긴다
 function contextParts(item, renderText) {
   const parts = [];
   if (item.detail) parts.push(folded(item.detail, renderText));
-  if (item.next_step) parts.push(labelled(t("decision.nextStep"), item.next_step, renderText));
   if (item.open_target) parts.push(labelled(t("decision.output"), item.open_target, renderText));
   return parts;
 }

@@ -2,7 +2,7 @@
 import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { linkify } from "./linkify.js";
-import { decisionCard, labelled } from "./decision-answer.js";
+import { decisionCard } from "./decision-answer.js";
 import { prereqChip, prereqList } from "./prereq.js";
 import { loadProgressMap } from "./progress-map.js";
 import { reportCard } from "./task-report.js";
@@ -354,13 +354,12 @@ function fillDecisions(slot, items, reports, reload) {
   slot.replaceChildren(...parts);
 }
 
-// 선행 대기 한 건 — 무엇을 기다리는지(사전 조건 할일, 누르면 그 할일 팝업)와 다음 단계. 답하는 칸은 없다
+// 선행 대기 한 건 — 무엇을 기다리는지(사전 조건 할일, 누르면 그 할일 팝업). 답하는 칸은 없다
 function prereqCard(item, options) {
   const card = element("div", "dec-card prereq-card");
   const line = element("p", "dec-head");
   line.append(element("span", "dec-title", `#${item.id} ${item.title}`), prereqChip());
   card.append(line, element("p", "dec-label", t("prereq.listTitle")), prereqList(item.after, { owner: item.id, onChange: options.reload }));
-  if (item.next_step) card.append(labelled(t("decision.nextStep"), item.next_step, options.renderText));
   return card;
 }
 

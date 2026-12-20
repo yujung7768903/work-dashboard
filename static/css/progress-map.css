@@ -57,9 +57,9 @@
   padding: 0 var(--sp-8); min-width: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl);
 }
-.pm-item.running { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pm-item.doing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .pm-item.failed { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
-.pm-item.waiting_user { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.pm-item.pending_decision, .pm-item.pending_confirm { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
 .pm-item.skipped .pm-item-title { color: var(--muted); text-decoration: line-through; }
 .pm-item-line, .pm-item-sub { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; overflow: hidden; }
 .pm-item-title {
@@ -75,9 +75,9 @@
   font-size: var(--fs-micro); font-weight: 600; line-height: var(--lh-heading); white-space: nowrap;
   background: var(--line); color: var(--muted);
 }
-.pm-badge.running, .pm-run.running { background: var(--softer); color: var(--accent); }
+.pm-badge.doing, .pm-run.running { background: var(--softer); color: var(--accent); }
 .pm-badge.done, .pm-run.done { background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
 .pm-badge.failed, .pm-run.failed { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
-.pm-badge.waiting_user, .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
+.pm-badge.pending_decision, .pm-badge.pending_confirm, .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
 .pm-chip.warn { font-weight: 500; }
 .pm-chip, .pm-run { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

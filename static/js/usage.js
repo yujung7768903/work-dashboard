@@ -74,8 +74,10 @@ const WEEKEND_DAYS = new Set([0, 6]);
 const STATUS_LABEL = {
   todo: t("usage.statusTodo"),
   doing: t("usage.statusDoing"),
-  review: t("tree.statusReview"),
+  pending_decision: t("tree.statusPendingDecision"),
+  pending_confirm: t("tree.statusPendingConfirm"),
   done: t("common.done"),
+  invalid: t("tree.statusInvalid"),
 };
 
 let timer = null;
