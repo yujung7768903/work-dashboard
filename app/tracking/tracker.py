@@ -5,6 +5,7 @@
 - 걸린 PR 이 하나라도 열려 있거나 머지 없이 닫혔거나, 병합이 그 할일의 마지막 수행 시작보다 앞이면 닫지 않음
 - 열린 할일을 둘 이상 맡은 세션의 PR·브랜치는 근거로 쓰지 않음 — 할일에 직접 걸린 PR 만
 - 열린 확인 질문이 있으면 근거로 질문이 해소되는지 모델에 한 번 물음. 아니면 맥락에 한 줄, 호출 실패면 그대로
+- 외부 조건 대기(blocked=external)는 [조건] 맥락과 사실을 모델에 한 번 물어 충족이면 풂. 호출 실패면 그대로
 """
 import json
 import logging
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 
 from app import evidence as refs
 from app import progress
-from app.db import now
+from app.db import meta_get, meta_set, now
 from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
 from app.ranking import contexts
 from app.services import linker
@@ -34,6 +35,11 @@ GIT_TIMEOUT_SEC = 5
 SHARED_SESSION = 2  # 세션이 맡은 열린 할일이 이만큼이면 그 세션 근거를 쓰지 않음
 CONTEXT_SOURCE = "manager"
 UNRESOLVED = "tracker: {evidence} — 확인 질문 미해소: {reason}"  # 맥락 한 줄
+EXTERNAL = "external"
+CONDITION = "[조건]"
+UNBLOCKED = "[조건 풀림]"
+PREREQ_KEY = "tracker_prereq:{id}"  # meta — 마지막으로 조건을 물은 시각
+PREREQ_EVERY_SEC = 3600
 JSON_OBJECT = re.compile(r"\{.*\}", re.S)
 
 SCHEMA = """
@@ -112,15 +118,77 @@ def track(con, gh=github, ask_fn=None):
     return out
 
 
-def judge(question, evidence, ask_fn=None):
-    """근거로 확인 질문이 해소되는가 → {resolved, reason} | None(호출·읽기 실패)"""
+def unblock(con, todo_id, reason=None):
+    """외부 조건 대기를 풂 — blocked·notified_at 을 비우고 사유는 맥락 한 줄. 대기가 아니었으면 False"""
+    with progress.write(con):
+        changed = con.execute("UPDATE todos SET mgr_blocked=NULL, mgr_notified_at=NULL WHERE id=? AND mgr_blocked=?",
+                              (todo_id, EXTERNAL)).rowcount
+    if changed and (reason or "").strip():
+        contexts.add(con, todo_id, CONTEXT_SOURCE, f"{UNBLOCKED} {reason.strip()}")
+    return bool(changed)
+
+
+def check_prereqs(con, gh=github, ask_fn=None):
+    """외부 조건 대기 할일의 조건이 맞으면 풂 → 푼 [{todo_id, reason}]. 할일마다 PREREQ_EVERY_SEC 에 한 번 물음"""
+    out = []
+    for row in con.execute(f"SELECT id, title, mgr_open_target FROM todos WHERE {OPEN} AND mgr_blocked=?"
+                           " ORDER BY id", (EXTERNAL,)).fetchall():
+        try:
+            key = PREREQ_KEY.format(id=row["id"])
+            last = _time(meta_get(con, key))
+            if last and (datetime.now(timezone.utc) - last).total_seconds() < PREREQ_EVERY_SEC:
+                continue
+            lines = [c["body"] for c in contexts.for_todo(con, row["id"])]
+            conditions = [b for b in lines if b.startswith(CONDITION)]
+            if not conditions:
+                continue
+            verdict = prereq_met(conditions, prereq_facts(con, row, lines, gh), ask_fn)
+            if verdict is None:
+                continue
+            meta_set(con, key, now())
+            if verdict["met"] and unblock(con, row["id"], verdict["reason"]):
+                out.append({"todo_id": row["id"], "reason": verdict["reason"]})
+        except Exception:
+            log.exception("할일 %s 외부 조건 판정 실패", row["id"])
+    return out
+
+
+def prereq_facts(con, row, lines, gh=github):
+    """조건 판정에 넘길 사실 — 지금 시각, 할일 제목·맥락, 걸린 PR 상태"""
+    prs = []
+    for slug, number in _pr_refs(con, row, []):
+        pr = gh.pr(slug, number) or {}
+        prs.append(f"{slug}#{number} {pr.get('state') or '조회 실패'}"
+                   + (f" {pr['mergedAt']}" if pr.get("mergedAt") else ""))
+    return {"now": datetime.now().astimezone().isoformat(timespec="minutes"), "title": row["title"],
+            "contexts": [b for b in lines if not b.startswith(CONDITION)], "prs": prs}
+
+
+def prereq_met(conditions, facts, ask_fn=None):
+    """외부 조건이 사실로 맞는가 → {met, reason} | None(호출·읽기 실패)"""
+    text = PREREQ.format(conditions="\n".join(conditions), now=facts["now"], title=facts["title"],
+                         contexts="\n".join(f"- {c}" for c in facts["contexts"]) or "(없음)",
+                         prs="\n".join(f"- {p}" for p in facts["prs"]) or "(없음)")
+    data = _ask_json(text, ask_fn)
+    reason = str(data.get("reason") or "").strip() if data else ""
+    if not data or not isinstance(data.get("met"), bool) or not reason:
+        return None
+    return {"met": data["met"], "reason": reason}
+
+
+def _ask_json(text, ask_fn):
     try:
-        text = (ask_fn or linker.call_model)(JUDGE.format(question=question, evidence=evidence))
-        data = json.loads(JSON_OBJECT.search(text or "").group())
+        data = json.loads(JSON_OBJECT.search((ask_fn or linker.call_model)(text) or "").group())
     except Exception:
         return None
-    reason = str(data.get("reason") or "").strip() if isinstance(data, dict) else ""
-    if not isinstance(data, dict) or not isinstance(data.get("resolved"), bool) or not reason:
+    return data if isinstance(data, dict) else None
+
+
+def judge(question, evidence, ask_fn=None):
+    """근거로 확인 질문이 해소되는가 → {resolved, reason} | None(호출·읽기 실패)"""
+    data = _ask_json(JUDGE.format(question=question, evidence=evidence), ask_fn)
+    reason = str(data.get("reason") or "").strip() if data else ""
+    if not data or not isinstance(data.get("resolved"), bool) or not reason:
         return None
     return {"resolved": data["resolved"], "reason": reason}
 
@@ -309,4 +377,26 @@ JUDGE = """할일에 사용자에게 물은 확인 질문이 열려 있다. 아�
 
 JSON 하나만 출력한다:
 {{"resolved": false, "reason": "한 줄"}}
+"""
+
+
+PREREQ = """할일이 외부 조건(일정·다른 팀·서비스 종료 등)을 기다리며 멈춰 있다. 아래 사실만으로 조건이 지금 충족됐는지 판정하라.
+
+## 조건
+{conditions}
+
+## 사실
+지금: {now}
+할일: {title}
+맥락(오래된 순):
+{contexts}
+걸린 PR:
+{prs}
+
+## 기준
+사실이 조건 충족을 보여 줄 때만 met true. 사실에 없거나 애매하면 false.
+reason: met 이면 충족 근거, 아니면 무엇이 아직인지 한 줄.
+
+JSON 하나만 출력한다:
+{{"met": false, "reason": "한 줄"}}
 """

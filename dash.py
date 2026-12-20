@@ -344,7 +344,7 @@ def _build_parser():
     rank_cmd.set_defaults(handler=_cmd_rank)
 
     track_cmd = sub.add_parser(
-        "track", help="tracker — 끝난 할일을 근거(병합·운영 배포·세부 할일 완료)로 닫고 rank --stale 을 띄움")
+        "track", help="tracker — 끝난 할일을 근거(병합·운영 배포·세부 할일 완료)로 닫고, 외부 조건이 맞으면 풀고, rank --stale 을 띄움")
     track_cmd.set_defaults(handler=_cmd_track)
 
     plan_cli.register(sub)
@@ -875,11 +875,12 @@ def _cmd_track(con, args):
         return
     with lock:
         closed = tracking.track(con)
+        unblocked = tracking.check_prereqs(con)
     stale = ranking.stale_ids(con)
     if stale:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "rank", "--stale"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    _emit_json({"closed": closed, "rank_stale": len(stale)})
+    _emit_json({"closed": closed, "unblocked": unblocked, "rank_stale": len(stale)})
 
 
 def _cmd_rank(con, args):

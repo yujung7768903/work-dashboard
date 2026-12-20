@@ -181,6 +181,39 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(tracking.take_unreported(self.con), [])
 
 
+class PrereqTest(unittest.TestCase):
+    def setUp(self):
+        self.con = temp_db()
+        category = category_repo.list_all(self.con)[0]["id"]
+        self.tid = todo_repo.create(self.con, "배포 뒤 확인", category_id=category)["id"]
+        self.con.execute("UPDATE todos SET mgr_blocked='external', mgr_notified_at=? WHERE id=?", (T, self.tid))
+        self.con.commit()
+        ranking_contexts.add(self.con, self.tid, "manager", "[조건] 12-23 정기 배포가 끝나면")
+
+    def _blocked(self):
+        return self.con.execute("SELECT mgr_blocked, mgr_notified_at FROM todos WHERE id=?", (self.tid,)).fetchone()
+
+    def test_met_unblocks_with_context(self):
+        seen = []
+        verdict = '{"met": true, "reason": "12-23 배포 지남"}'
+        out = tracking.check_prereqs(self.con, FakeGh(), ask_fn=lambda text: seen.append(text) or verdict)
+        self.assertEqual(out, [{"todo_id": self.tid, "reason": "12-23 배포 지남"}])
+        self.assertIn("[조건] 12-23 정기 배포가 끝나면", seen[0])
+        self.assertEqual(tuple(self._blocked()), (None, None))
+        self.assertEqual(ranking_contexts.for_todo(self.con, self.tid)[-1]["body"], "[조건 풀림] 12-23 배포 지남")
+
+    def test_unmet_or_failed_call_keeps_blocked(self):
+        self.assertEqual(tracking.check_prereqs(self.con, FakeGh(), ask_fn=lambda text: "모름"), [])
+        self.assertEqual(self._blocked()[0], "external")
+        called = []
+        tracking.check_prereqs(self.con, FakeGh(), ask_fn=lambda text: called.append(1) or "모름")
+        self.assertEqual(called, [1])  # 실패는 다음 판정에 다시 물음
+        tracking.check_prereqs(self.con, FakeGh(), ask_fn=lambda text: '{"met": false, "reason": "아직 12-21"}')
+        tracking.check_prereqs(self.con, FakeGh(), ask_fn=lambda text: called.append(2) or "모름")
+        self.assertEqual(called, [1])  # 판정한 뒤 한 시간은 다시 묻지 않음
+        self.assertEqual(self._blocked()[0], "external")
+
+
 class TrackCliTest(unittest.TestCase):
     def setUp(self):
         self.path = temp_db_path()
@@ -197,7 +230,7 @@ class TrackCliTest(unittest.TestCase):
                 mock.patch.object(dash.subprocess, "Popen") as popen, contextlib.redirect_stdout(out):
             self.assertEqual(dash.main(["track"]), 0)
         self.assertEqual(popen.call_args[0][0][-2:], ["rank", "--stale"])
-        self.assertEqual(json.loads(out.getvalue()), {"closed": [], "rank_stale": 1})
+        self.assertEqual(json.loads(out.getvalue()), {"closed": [], "unblocked": [], "rank_stale": 1})
 
 
 if __name__ == "__main__":
