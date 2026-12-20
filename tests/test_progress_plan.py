@@ -11,6 +11,7 @@ from app.progress import (
     skip_item,
     start_run,
 )
+from app.db import transaction
 from tests.support import temp_db
 
 T = "2026-12-20T00:00:00+00:00"
@@ -71,6 +72,31 @@ class PlanTest(unittest.TestCase):
         register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [
             {"title": "A", "runs": [{"executor": "session"}]}]}], session_id=self.session)
         self.assertEqual(count(self.con, f"stage_item_runs WHERE session_id={self.session}"), 1)
+
+    def test_keyless_items_with_same_title_keep_both(self):
+        out = register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [
+            {"title": "수정"}, {"title": "수정"}]}])
+        self.assertEqual(sorted(out["item_ids"]), ["0.0", "0.1"])
+        self.assertEqual(len(set(out["item_ids"].values())), 2)
+
+    def test_subagent_run_without_agent_ref_rejected(self):
+        with self.assertRaises(PlanError):
+            register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [
+                {"title": "A", "runs": [{"executor": "subagent"}]}]}])
+        with self.assertRaises(PlanError):
+            register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [
+                {"title": "A", "runs": [{"executor": "robot"}]}]}])
+        self.assertEqual(count(self.con, "todo_stages"), 0)
+
+    def test_start_without_executor_rejected(self):
+        out = register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [{"title": "A"}]}])
+        with self.assertRaises(PlanError):
+            start_run(self.con, out["run_ids"][0])
+
+    def test_failed_without_reason_rejected(self):
+        run = claim(self.con, self.session, self.todo)
+        with self.assertRaises(PlanError):
+            finish_run(self.con, run, "failed")
 
     def test_cycle_rolls_back_everything(self):
         with self.assertRaises(PlanError):
@@ -159,3 +185,32 @@ class PlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JoinTransactionTest(unittest.TestCase):
+    def setUp(self):
+        self.con = temp_db()
+        self.todo = make_todo(self.con)
+        self.session = make_session(self.con, "s1")
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_outer_rollback_drops_runs(self):
+        with self.assertRaises(RuntimeError):
+            with transaction(self.con):
+                claim(self.con, self.session, self.todo)
+                raise RuntimeError("바깥 실패")
+        self.assertEqual(count(self.con, "stage_item_runs"), 0)
+        self.assertEqual(count(self.con, "todo_stages"), 0)
+
+    def test_caught_inner_error_rolls_back_only_inner(self):
+        with transaction(self.con):
+            claim(self.con, self.session, self.todo)
+            try:
+                register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [
+                    {"key": "a", "title": "A", "after": ["b"]}, {"key": "b", "title": "B", "after": ["a"]}]}])
+            except PlanError:
+                pass
+        self.assertEqual(count(self.con, "todo_stages WHERE category_code='build'"), 0)
+        self.assertEqual(count(self.con, "stage_item_runs"), 1)

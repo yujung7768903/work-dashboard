@@ -149,12 +149,12 @@ class CategoryRepoTest(unittest.TestCase):
         with self.assertRaises(NotFound):
             category_repo.get(self.con, target["id"])
 
-    def test_force_does_not_bypass_workspace_occupants(self):
-        """워크스페이스·할일은 옮겨야 한다 — force 로도 지워지지 않는다"""
+    def test_delete_rejects_workspace_occupants(self):
+        """워크스페이스·할일은 옮겨야 한다"""
         target = category_repo.get_by_name(self.con, "운영")
         workspace_repo.create(self.con, target["id"], "잔류")
         with self.assertRaises(Conflict):
-            category_repo.delete(self.con, target["id"], force=True)
+            category_repo.delete(self.con, target["id"])
 
     def test_style_columns_backfill_on_legacy_db(self):
         """색 컬럼이 없던 DB 를 열면 팔레트 색으로 채워짐"""

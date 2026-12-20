@@ -2,8 +2,11 @@
 from collections import defaultdict
 from itertools import combinations
 
+from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
+
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
 ATTEMPT_PURPOSES = ("primary", "retry")
+NOT_READY = object()  # 선행 항목이 아직 안 끝남
 RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session_id", "agent_ref",
             "result", "fail_reason", "done_count", "started_at", "completed_at")
 
@@ -36,9 +39,11 @@ def columns(con, todo_id):
 
 
 def stage_times(con, stage_id):
-    """(시작, 종료) — 최소 started_at, 모든 항목이 끝났을 때 최대 completed_at"""
-    todo_id = con.execute("SELECT todo_id FROM todo_stages WHERE id=?", (stage_id,)).fetchone()[0]
-    return _stage_times(_load(con, todo_id, include_records=True), stage_id)
+    """(시작, 종료) — 최소 started_at, 모든 항목이 끝났을 때 최대 completed_at. 없는 단계면 None"""
+    row = con.execute("SELECT todo_id FROM todo_stages WHERE id=?", (stage_id,)).fetchone()
+    if not row:
+        return None
+    return _stage_times(_load(con, row[0], include_records=True), stage_id)
 
 
 def map_payload(con, todo_id):
@@ -190,19 +195,26 @@ def _ask_payload(con, row):
 
 
 def _missed_parallel(snap):
-    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍"""
+    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍. 계획 세우기·선행 미완료 항목 제외"""
     spans = {i: _span(snap.runs[i]) for i in snap.items}
-    ready = {i: _ready_at(snap, i) for i in snap.items}
-    ancestors = {i: _ancestors(snap, i) for i in snap.items}
+    candidates = [i for i in sorted(snap.items) if spans[i] and not _is_planning(snap, i)]
+    ready = {i: _ready_at(snap, i) for i in candidates}
+    ancestors = {i: _ancestors(snap, i) for i in candidates}
     pairs = []
-    for a, b in combinations(sorted(snap.items), 2):
-        if not (spans[a] and spans[b]) or ready[a] != ready[b]:
+    for a, b in combinations(candidates, 2):
+        if ready[a] is NOT_READY or ready[a] != ready[b]:
             continue
         if a in ancestors[b] or b in ancestors[a]:
             continue
         if spans[a][1] <= spans[b][0] or spans[b][1] <= spans[a][0]:
             pairs.append([a, b])
     return pairs
+
+
+def _is_planning(snap, item_id):
+    item = snap.items[item_id]
+    stage = next(st for st in snap.stages if st["id"] == item["stage_id"])
+    return stage["category_code"] == PLANNING_STAGE[0] and item["title"] == PLANNING_ITEM
 
 
 def _span(runs):
@@ -214,8 +226,11 @@ def _span(runs):
 
 
 def _ready_at(snap, item_id):
-    """시작 가능 시각 — 선행 항목의 마지막 끝 시각, 선행 없으면 None"""
-    spans = [_span(snap.runs[before]) for before in snap.after[item_id]]
+    """시작 가능 시각 — 선행 항목의 마지막 끝 시각, 선행 없으면 None, 선행이 안 끝났으면 NOT_READY"""
+    befores = snap.after[item_id]
+    if any(snap.status[before] not in FINISHED_ITEM_STATUSES for before in befores):
+        return NOT_READY
+    spans = [_span(snap.runs[before]) for before in befores]
     return max((span[1] for span in spans if span), default=None)
 
 

@@ -469,7 +469,9 @@ def _migrate(con):
 
 @contextmanager
 def transaction(con):
-    """실패 시 롤백. 짧게 유지"""
+    """실패 시 롤백. 짧게 유지. 첫 문장 전에 BEGIN — 안쪽 progress.write 가 따로 커밋하지 않게"""
+    if not con.in_transaction:
+        con.execute("BEGIN")
     try:
         yield con
         con.commit()
@@ -518,11 +520,21 @@ def _progress_cutover(con):
     """session_todos 테이블 → 수행 행 VIEW. 옛 테이블이 있으면 백업 후 한 트랜잭션으로, 한 번만"""
     if meta_get(con, PROGRESS_FLAG):
         return
-    kind = con.execute("SELECT type FROM sqlite_master WHERE name='session_todos'").fetchone()
-    if kind and kind["type"] == "table":
+    if _is_legacy_links(con):
         _backup(con, "progress")
-        _move_links_to_runs(con)
-    meta_set(con, PROGRESS_FLAG)
+    from app.progress import record_past_run, write  # app.progress 가 app.db 를 import
+
+    with write(con):
+        if meta_get(con, PROGRESS_FLAG):
+            return
+        if _is_legacy_links(con):
+            _move_links_to_runs(con, record_past_run)
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_FLAG, now()))
+
+
+def _is_legacy_links(con):
+    row = con.execute("SELECT type FROM sqlite_master WHERE name='session_todos'").fetchone()
+    return bool(row) and row["type"] == "table"
 
 
 def _backup(con, label):
@@ -536,18 +548,15 @@ def _backup(con, label):
         target.close()
 
 
-def _move_links_to_runs(con):
-    """연결마다 이전 기록 항목의 done 수행, 그 뒤 테이블을 VIEW 로 교체"""
-    from app.progress import record_past_run, write  # app.progress 가 app.db 를 import
-
+def _move_links_to_runs(con, record_past_run):
+    """연결마다 이전 기록 항목의 done 수행, 그 뒤 테이블을 VIEW 로 교체. 트랜잭션은 부르는 쪽"""
     links = con.execute("SELECT session_id, todo_id, created_at FROM session_todos ORDER BY created_at").fetchall()
-    with write(con):
-        for link in links:
-            record_past_run(con, link["session_id"], link["todo_id"], at=link["created_at"])
-        con.execute("DROP VIEW IF EXISTS graph_edges")
-        con.execute("DROP TABLE session_todos")
-        con.execute(SESSION_TODOS_VIEW)
-        con.execute(GRAPH_EDGES_VIEW)
+    for link in links:
+        record_past_run(con, link["session_id"], link["todo_id"], at=link["created_at"])
+    con.execute("DROP VIEW IF EXISTS graph_edges")
+    con.execute("DROP TABLE session_todos")
+    con.execute(SESSION_TODOS_VIEW)
+    con.execute(GRAPH_EDGES_VIEW)
 
 
 def _drop_session_category(con):

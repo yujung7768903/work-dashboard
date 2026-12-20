@@ -116,8 +116,7 @@ export const answerPermission = (body) => request("POST", "/permission-answer", 
 
 export const createCategory = (name) => request("POST", "/categories", { name });
 export const updateCategory = (id, fields) => request("PATCH", `/categories/${id}`, fields);
-export const deleteCategory = (id, force = false) =>
-  request("DELETE", `/categories/${id}${force ? "?force=1" : ""}`);
+export const deleteCategory = (id) => request("DELETE", `/categories/${id}`);
 
 export const getLabels = () => request("GET", "/labels");
 export const createLabel = (name) => request("POST", "/labels", { name });

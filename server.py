@@ -389,7 +389,7 @@ def _route_delete(con, head, item_id, query):
         raise Validation("id 가 필요함")
     force = _single(query, "force", None) == "1"
     deleters = {
-        "categories": lambda con, item_id: category_repo.delete(con, item_id, force),
+        "categories": category_repo.delete,
         "labels": lambda con, item_id: label_repo.delete(con, item_id, force),
         "todos": todo_repo.delete,
         "edges": graph_repo.delete_edge,

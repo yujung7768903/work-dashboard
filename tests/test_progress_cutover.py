@@ -1,6 +1,7 @@
 """session_todos 를 수행 행 VIEW 로 전환"""
 import glob
 import sqlite3
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -73,6 +74,40 @@ class CutoverTest(unittest.TestCase):
         raw.close()
 
 
+def raw_connect(path):
+    """이전 없이 연결 — 다른 프로세스가 처음 여는 상황"""
+    con = sqlite3.connect(path, factory=db.GatedConnection, check_same_thread=False, timeout=10)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+class ConcurrentCutoverTest(unittest.TestCase):
+    def test_two_connections_both_succeed_once(self):
+        path = temp_db_path()
+        make_legacy_db(path)
+        cons = [raw_connect(path) for _ in range(2)]
+        gate = threading.Barrier(2)
+        errors = []
+
+        def work(con):
+            gate.wait()
+            try:
+                db._progress_cutover(con)
+            except Exception as error:  # 동시 이관 충돌을 그대로 모은다
+                errors.append(error)
+
+        threads = [threading.Thread(target=work, args=(con,)) for con in cons]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(cons[0].execute("SELECT COUNT(*) FROM stage_item_runs").fetchone()[0], 2)
+        for con in cons:
+            con.close()
+
+
 class LinkByRunTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
@@ -110,6 +145,22 @@ class LinkByRunTest(unittest.TestCase):
         session_repo.sweep(self.con)
         left = [r[0] for r in self.con.execute("SELECT claude_session_id FROM sessions")]
         self.assertEqual(left, ["s1"])
+
+    def run_status(self):
+        return self.con.execute("SELECT status FROM stage_item_runs").fetchone()[0]
+
+    def test_ended_session_cancels_running_runs(self):
+        session_repo.link_todo(self.con, "s1", self.todo)
+        session_repo.set_state(self.con, "s1", "ended")
+        self.assertEqual(self.run_status(), "cancelled")
+        self.assertEqual(todo_repo.get(self.con, self.todo)["status"], "doing")
+
+    def test_sweep_expiry_cancels_running_runs(self):
+        session_repo.link_todo(self.con, "s1", self.todo)
+        self.con.execute("UPDATE sessions SET state='idle', last_seen_at=?", (_ago(2),))
+        self.con.commit()
+        session_repo.sweep(self.con)
+        self.assertEqual(self.run_status(), "cancelled")
 
     def test_todo_merge_moves_stages_after_keep(self):
         drop = todo_repo.create(self.con, "중복", category_id=1)["id"]

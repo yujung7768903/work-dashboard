@@ -92,9 +92,8 @@ def update(con, category_id, **fields):
     return get(con, category_id)
 
 
-def delete(con, category_id, force=False):
-    """워크스페이스나 할일이 남아 있으면 거부. cascade 미지원. force 는 옛 호출 호환용"""
-    del force
+def delete(con, category_id):
+    """워크스페이스나 할일이 남아 있으면 거부. cascade 미지원"""
     get(con, category_id)
     _reject_if_occupied(con, category_id)
     with transaction(con):

@@ -21,6 +21,7 @@ from app.repositories import graph as graph_repo
 from app.services import lineage
 
 TABLE = "sessions"
+RUN_CANCELLED = "cancelled"  # 수행을 끝내지 않고 닫힌 세션
 ACTIVE_STATES = (STATE_WORKING, STATE_IDLE)
 # 세션이 어느 트리 일감인지는 저장하지 않고 연결된 할일에서 파생한다(그 할일 트리의 맨 위 할일 = root_title).
 # 할일이 여럿이면 가장 최근 연결된 것이 이 세션의 현재 작업이다
@@ -82,6 +83,8 @@ def set_state(con, claude_session_id, state):
             " WHERE claude_session_id=?",
             (state, stamp, ended_at, claude_session_id),
         )
+        if state == STATE_ENDED:
+            progress.finish_session_runs(con, find(con, claude_session_id)["id"], RUN_CANCELLED)
     return find(con, claude_session_id)
 
 
@@ -411,10 +414,15 @@ def sweep(con):
     delete_before = _ago_text(days=ENDED_RETENTION_DAYS)
     stamp = now()
     with transaction(con):
+        stale = [row["id"] for row in con.execute(
+            "SELECT id FROM sessions WHERE state=? AND last_seen_at<?", (STATE_IDLE, stale_before)
+        )]
         expired = con.execute(
             "UPDATE sessions SET state=?, ended_at=? WHERE state=? AND last_seen_at<?",
             (STATE_ENDED, stamp, STATE_IDLE, stale_before),
         ).rowcount
+        for session_row_id in stale:
+            progress.finish_session_runs(con, session_row_id, RUN_CANCELLED)
         deleted = con.execute(
             """DELETE FROM sessions WHERE state=? AND ended_at IS NOT NULL
                AND ended_at<?

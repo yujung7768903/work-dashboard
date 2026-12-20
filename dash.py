@@ -38,7 +38,7 @@ from app.constants import (
 )
 from app import evidence as evidence_refs
 from app.db import connect
-from app.errors import DomainError, NeedsConfirm, Validation
+from app.errors import DomainError, Validation
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
@@ -178,11 +178,6 @@ def _build_parser():
 
     remove_category = sub.add_parser("rm-category")
     remove_category.add_argument("category_id", type=int)
-    remove_category.add_argument(
-        "--force",
-        action="store_true",
-        help="분류된 세션이 있어도 미분류로 내리고 삭제",
-    )
     remove_category.set_defaults(handler=_cmd_rm_category)
 
     sessions = sub.add_parser("sessions", help="활성 세션 목록")
@@ -235,7 +230,7 @@ def _build_parser():
     )
     merge_cmd.set_defaults(handler=_cmd_merge)
 
-    finish = sub.add_parser("finish", help="병합 후 리소스 해제 (할일 done·서버 종료)")
+    finish = sub.add_parser("finish", help="리소스 해제 — 세션의 수행 행 종료·서버 종료 (할일 상태는 그대로)")
     _add_session_arg(finish)
     finish.add_argument("--worktree", default=None, help="기본값은 세션의 작업 위치")
     finish.set_defaults(handler=_cmd_finish)
@@ -536,11 +531,8 @@ def _cmd_edit_todo(con, args):
 
 
 def _cmd_rm_category(con, args):
-    """세션이 붙어 있으면 무엇이 바뀌는지 알리고 --force 를 요구한다"""
-    try:
-        category_repo.delete(con, args.category_id, force=args.force)
-    except NeedsConfirm as error:
-        raise NeedsConfirm(f"{error} 확인했으면 --force 로 다시 실행하세요")
+    """할일·워크스페이스가 남은 카테고리는 거부"""
+    category_repo.delete(con, args.category_id)
     print("삭제됨")
 
 
