@@ -6,6 +6,7 @@ import sys
 from app import progress
 from app.constants import SESSION_ID_ENV
 from app.errors import Validation
+from app.progress import PlanError
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 
@@ -128,11 +129,17 @@ def _skip(con, args):
 
 
 def _ask(con, args):
+    if args.recommend is not None and not 1 <= args.recommend <= len(args.option):
+        raise PlanError(f"추천 번호는 1~{len(args.option)} 중 하나: {args.recommend}")
     options = []
     for seq, raw in enumerate(args.option, start=1):
         label, _, detail = raw.partition(OPTION_SEP)
         options.append({"label": label, "detail": detail or None, "recommended": seq == args.recommend})
+    if not con.execute("SELECT 1 FROM stage_items WHERE id=?", (args.item_id,)).fetchone():
+        raise PlanError(f"없는 세부 할일: {args.item_id}")
     run_id = args.run or _running_run(con, args.item_id)
+    if run_id is None:
+        raise PlanError(f"항목 {args.item_id} 에 진행 중 수행이 없음 — --run 으로 답 받을 수행을 지정")
     ask_id = progress.open_ask(con, args.item_id, args.kind, args.question, run_id=run_id, options=options)
     print(f"질문 {ask_id} 등록 (항목 {args.item_id})")
 
@@ -146,7 +153,7 @@ def _read_plan(source):
                 data = json.load(handle)
     except (OSError, json.JSONDecodeError) as error:
         raise Validation(f"계획 JSON 을 읽지 못함: {error}") from error
-    return data["stages"] if isinstance(data, dict) else data
+    return data.get("stages") if isinstance(data, dict) else data
 
 
 def _session_row(con):

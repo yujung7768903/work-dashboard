@@ -13,11 +13,13 @@ FINISHED_STATUSES = ("done", "failed", "cancelled")
 SESSION_END_STATUSES = ("done", "cancelled")
 EXECUTORS = ("session", "subagent", "external")
 RUN_FIELDS = ("executor", "purpose", "provider", "model", "agent_ref")
+PURPOSES = ("primary", "cross_check", "retry")
 
 
 def register_plan(con, todo_id, stages, session_id=None):
     """단계·항목·선행·계획 행을 한 번에 추가. 순환이면 전체 롤백 후 PlanError.
     key 없는 항목은 위치 key "<단계 순번>.<항목 순번>" (0부터)"""
+    _validate_plan(stages)
     stage_ids, item_ids, run_ids = [], {}, []
     pending_after = []
     with write(con):
@@ -92,6 +94,7 @@ def start_run(con, run_id, *, session_id=None, agent_ref=None, executor=None, cw
             (now(), session_id, agent_ref, executor, cwd, model, provider, run_id),
         ).rowcount
     if not changed:
+        _require_run(con, run_id)
         raise StaleError(f"planned 가 아닌 수행: {run_id}")
 
 
@@ -108,6 +111,7 @@ def finish_run(con, run_id, status, *, result=None, fail_reason=None, done_count
             (status, now(), result, fail_reason, done_count, run_id),
         ).rowcount
     if not changed:
+        _require_run(con, run_id)
         raise StaleError(f"running 이 아닌 수행: {run_id}")
 
 
@@ -140,6 +144,63 @@ def skip_item(con, item_id, reason):
         ).rowcount
     if not changed:
         raise PlanError(f"없는 세부 할일: {item_id}")
+
+
+def _validate_plan(stages):
+    """계획 JSON 모양 검사 — 빈 계획·필수 칸·타입·목적·건수·key 중복·자기 선행"""
+    if not isinstance(stages, list) or not stages:
+        raise PlanError("계획이 비었거나 단계 목록이 아님")
+    keys = set()
+    for stage_no, stage in enumerate(stages):
+        where = f"단계 {stage_no + 1}"
+        if not isinstance(stage, dict):
+            raise PlanError(f"{where}: 객체가 아님")
+        for field in ("category", "title"):
+            if not _text(stage.get(field)):
+                raise PlanError(f"{where}: {field} 없음")
+        items = stage.get("items")
+        if not isinstance(items, list) or not items:
+            raise PlanError(f"{where}: items 가 비었거나 목록이 아님")
+        for item_no, item in enumerate(items):
+            key = _validate_item(item, f"{where} 항목 {item_no + 1}", f"{stage_no}.{item_no}")
+            if key in keys:
+                raise PlanError(f"key 중복: {key!r}")
+            keys.add(key)
+
+
+def _validate_item(item, where, position):
+    """항목 하나 검사 → 실제 key"""
+    if not isinstance(item, dict):
+        raise PlanError(f"{where}: 객체가 아님")
+    if not _text(item.get("title")):
+        raise PlanError(f"{where}: title 없음")
+    key = item.get("key") or position
+    if not isinstance(key, str):
+        raise PlanError(f"{where}: key 는 문자열")
+    count = item.get("target_count")
+    if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count <= 0):
+        raise PlanError(f"{where}: target_count 는 1 이상 정수")
+    after = item.get("after", [])
+    if not isinstance(after, list) or not all(isinstance(ref, (str, int)) and not isinstance(ref, bool) for ref in after):
+        raise PlanError(f"{where}: after 는 key·항목 id 목록")
+    if key in after:
+        raise PlanError(f"{where}: 자기 자신을 선행으로 걸 수 없음")
+    runs = item.get("runs", [])
+    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+        raise PlanError(f"{where}: runs 는 객체 목록")
+    for run in runs:
+        if run.get("purpose") not in (None, *PURPOSES):
+            raise PlanError(f"{where}: purpose 는 {PURPOSES} 중 하나: {run['purpose']!r}")
+    return key
+
+
+def _text(value):
+    return isinstance(value, str) and value.strip()
+
+
+def _require_run(con, run_id):
+    if not con.execute("SELECT 1 FROM stage_item_runs WHERE id=?", (run_id,)).fetchone():
+        raise PlanError(f"없는 수행: {run_id}")
 
 
 def _insert_stage(con, todo_id, category, title, is_record=0):
@@ -223,7 +284,7 @@ def _reject_cycle(con, todo_id):
             if indegree[nxt] == 0:
                 ready.append(nxt)
     if seen < len(indegree):
-        raise PlanError("cycle")
+        raise PlanError("선행 관계에 순환이 있음")
 
 
 def _free_planning_item(con, todo_id):

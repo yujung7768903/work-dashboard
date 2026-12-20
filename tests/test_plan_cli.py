@@ -76,8 +76,77 @@ class PlanCliTest(unittest.TestCase):
             {"key": "a", "title": "a", "after": ["b"]}, {"key": "b", "title": "b", "after": ["a"]}]}]
         code, _, err = self.run_cli("add", self.todo, "--json", "-", stdin=json.dumps(cyclic))
         self.assertEqual(code, 1)
-        self.assertIn("cycle", err)
+        self.assertIn("순환", err)
         self.assertEqual(progress.progress(self.con, self.todo)["total"], 0)
+
+    def test_bad_plan_shapes_are_rejected_without_traceback(self):
+        bad = {
+            "빈 계획": [],
+            "stages 없는 객체": {"plan": []},
+            "객체 아님": "plan",
+            "단계 객체 아님": [1],
+            "카테고리 없음": [{"title": "t", "items": [{"title": "a"}]}],
+            "제목 없음": [{"category": "build", "items": [{"title": "a"}]}],
+            "항목 없음": [{"category": "build", "title": "t", "items": []}],
+            "항목 목록 아님": [{"category": "build", "title": "t", "items": "a"}],
+            "항목 제목 없음": [{"category": "build", "title": "t", "items": [{"key": "a"}]}],
+            "목적 오타": [{"category": "build", "title": "t", "items": [{"title": "a", "runs": [{"purpose": "crosscheck"}]}]}],
+            "건수 문자열": [{"category": "build", "title": "t", "items": [{"title": "a", "target_count": "10"}]}],
+            "건수 0": [{"category": "build", "title": "t", "items": [{"title": "a", "target_count": 0}]}],
+            "key 중복": [{"category": "build", "title": "t", "items": [{"key": "a", "title": "a"}, {"key": "a", "title": "b"}]}],
+            "자기 선행": [{"category": "build", "title": "t", "items": [{"key": "a", "title": "a", "after": ["a"]}]}],
+            "위치 key 자기 선행": [{"category": "build", "title": "t", "items": [{"title": "a", "after": ["0.0"]}]}],
+            "선행 목록 아님": [{"category": "build", "title": "t", "items": [{"title": "a", "after": "b"}]}],
+            "수행 목록 아님": [{"category": "build", "title": "t", "items": [{"title": "a", "runs": {}}]}],
+        }
+        for name, plan in bad.items():
+            code, _, err = self.run_cli("add", self.todo, "--json", "-", stdin=json.dumps(plan))
+            self.assertEqual(code, 1, name)
+            self.assertNotIn("Traceback", err, name)
+            self.assertRegex(err, "[가-힣]", name)
+        self.assertEqual(progress.progress(self.con, self.todo)["total"], 0)
+
+    def test_broken_json_is_rejected(self):
+        code, _, err = self.run_cli("add", self.todo, "--json", "-", stdin="{")
+        self.assertEqual(code, 1)
+        self.assertIn("JSON", err)
+
+    def test_missing_run_and_item_say_so(self):
+        self.assertIn("없는 수행", self.run_cli("start", 999)[2])
+        self.assertIn("없는 수행", self.run_cli("done", 999)[2])
+        self.assertIn("없는 세부 할일", self.run_cli("ask", 999, "--kind", "confirm", "--question", "q", "--run", 1)[2])
+        self.assertIn("없는 세부 할일", self.run_cli("ask", 999, "--kind", "confirm", "--question", "q")[2])
+
+    def test_ask_needs_a_running_run_or_run_flag(self):
+        self.add_plan()
+        items, runs = self.ids()
+        code, _, err = self.run_cli("ask", items["보고서"], "--kind", "confirm", "--question", "q")
+        self.assertEqual(code, 1)
+        self.assertIn("진행 중 수행", err)
+
+    def test_ask_rejects_run_of_other_item_bad_recommend_and_empty_label(self):
+        self.add_plan()
+        items, runs = self.ids()
+        item, other_run = items["보고서"], runs[items["네이버 뉴스"]]
+        own_run = runs[item]
+        cases = (
+            (["--run", other_run], "이 항목의 수행이 아님"),
+            (["--run", own_run, "--option", "A", "--recommend", 2], "추천"),
+            (["--run", own_run, "--option", "::설명"], "라벨"),
+        )
+        for extra, message in cases:
+            code, _, err = self.run_cli("ask", item, "--kind", "decision", "--question", "q", *extra)
+            self.assertEqual(code, 1, extra)
+            self.assertIn(message, err)
+
+    def test_second_open_ask_message_is_korean(self):
+        self.add_plan()
+        items, runs = self.ids()
+        run = runs[items["보고서"]]
+        self.run_cli("ask", items["보고서"], "--kind", "confirm", "--question", "q", "--run", run)
+        code, _, err = self.run_cli("ask", items["보고서"], "--kind", "confirm", "--question", "q", "--run", run)
+        self.assertEqual(code, 1)
+        self.assertIn("열린 질문", err)
 
     def test_missing_todo_exits_one(self):
         code, _, err = self.run_cli("add", 999, "--json", "-", stdin=json.dumps(PLAN))
