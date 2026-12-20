@@ -49,14 +49,27 @@ class LinkJudgeTest(unittest.TestCase):
         goal, new = self._todo("토스 지원"), self._todo("이력서 양식 질문")
         report = link_judge.run(self.con, new, ask=fake(action="chat", target=goal, similar=[goal], confidence=0.9,
                                                         similar_confidence=0.9))
-        self.assertEqual(report["applied"], ["할일 아님으로 보임 — 연결 없음"])
+        self.assertEqual(report["applied"], [])
         self.assertIsNone(self._edge(goal, new, REL_PARENT))
         self.assertIsNone(todo_repo.get(self.con, new)["parent_id"])
 
-    def test_unsure_chat_asks_the_user(self):
-        new = self._todo("질문인지 애매")
-        report = link_judge.run(self.con, new, ask=fake(action="chat", confidence=0.5))
-        self.assertEqual(report["applied"], ["할일 아닐 수 있음 — 확인 필요"])
+    def test_check_codes(self):
+        cases = [(fake(confidence=0.9), link_judge.CHECK_TASK),
+                 (fake(action="chat", confidence=0.9), link_judge.CHECK_CHAT),
+                 (fake(action="chat", confidence=0.5), link_judge.CHECK_ASK)]
+        for ask, code in cases:
+            self.assertEqual(link_judge.check(self.con, "질문", ask=ask)[1], code)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0], 0)
+
+    def test_given_verdict_is_applied_without_asking(self):
+        goal, new = self._todo("토스 지원"), self._todo("이력서")
+
+        def never(data):
+            raise AssertionError("linker 를 다시 부름")
+
+        verdict = fake(target=goal, kind="part", confidence=0.9)(None)
+        link_judge.run(self.con, new, ask=never, verdict=verdict)
+        self.assertEqual(todo_repo.get(self.con, new)["parent_id"], goal)
 
     def test_similar_old_work_is_related(self):
         old, new = self._todo("SRE 이력서"), self._todo("토스 이력서")
