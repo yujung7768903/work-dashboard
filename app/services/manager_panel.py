@@ -28,7 +28,7 @@ from app.constants import (
 )
 from app.db import read_only
 from app.repositories import sessions as session_repo
-from app.services import candidates, cron, manager_links, manager_tools, permission_answer, task_steps
+from app.services import ask_titles, candidates, cron, manager_links, manager_tools, permission_answer
 
 PARTS = ("automations", "helpers", "dones", "candidates", "tools", "decisions", "permissions", "confirms", "waits")
 STATUS_FAIL = "fail"
@@ -1016,7 +1016,7 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
         wanted = [
             name
             for name in ("id", "title", "kind", "status", "priority", "created_at",
-                         "updated_at", "hold_until", "snooze_until", "after_ids", "blocked", "role", "parent_id")
+                         "updated_at", "hold_until", "snooze_until", "after_ids", "blocked")
             + POPUP_FIELDS
             if name in columns
         ]
@@ -1066,9 +1066,7 @@ def _tasks(now, where, params, manager_home, con, need=None, retro=False):
             "waiting": waits.get(popup["session_id"]),
             "popup": popup,
         }
-        if task_steps.available(con):
-            item = task_steps.with_task(con, item)
-        items.append(item)
+        items.append(ask_titles.with_task(con, item))
     return items
 
 

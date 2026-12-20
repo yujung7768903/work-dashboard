@@ -9,16 +9,11 @@ import os
 from app.constants import EDGE_PROPOSED, EDGE_REJECTED, NODE_CONTEXT, NODE_TODO, REL_PARENT, STATUS_DONE
 from app.repositories import graph as graph_repo
 
-ROLE_STEP = "step"  # app/db.py ROLE_STEP — 할일의 단계 행. 트리 노드가 아니라 그 할일 카드 안의 순서 목록이다
-# role 이 NULL 이면 할일, 'step' 이면 단계, 그 밖(예: 매니저 보조 피드백 기록 'feedback')은 할일이 아니라 숨긴다
+# role 이 NULL 이면 할일, 그 밖(매니저 결정·확인 봉투 'ask', 보조 피드백 기록 'feedback')은 숨김
 
 
 def _role(todo):
     return todo.get("role") if hasattr(todo, "get") else todo["role"]
-
-
-def is_step(todo):
-    return _role(todo) == ROLE_STEP
 
 
 def is_task(todo):
@@ -26,7 +21,7 @@ def is_task(todo):
 
 
 def is_hidden(todo):
-    return _role(todo) not in (None, ROLE_STEP)
+    return _role(todo) is not None
 
 
 def parent_map(con):

@@ -225,7 +225,7 @@ const TREES = [SECURITY, AGENT, HOME];
 
 {
   // 할일 상세 트리 탭 — 할일은 그 카드, 단계(노드 아님)는 그 단계를 품은 상위 카드, 없으면 null
-  const owner = { ...node(70, "doing"), step_ids: [71] };
+  const owner = { ...node(70, "doing"), ask_ids: [71] };
   const forest = [tree(node(60, "todo")), tree(node(69, "doing", { children: [owner] }))];
   const own = locateTodo(forest, 70);
   assert.equal(own.tree.key, "t69");

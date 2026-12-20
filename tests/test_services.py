@@ -69,12 +69,12 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(picked["todo"]["title"], "문의 회신")
         self.assertEqual(picked["root"]["id"], lone["id"])
 
-    def test_steps_and_hidden_rows_are_not_candidates(self):
+    def test_hidden_rows_are_not_candidates(self):
         task = self._under("열 정리", self.first)
         todo_repo.update(self.con, task["id"], status="review")
-        step = self._under("셀 수정", task)
+        envelope = self._under("셀 수정", task)
         note = todo_repo.create(self.con, "피드백 기록", category_id=self.ops)
-        self.con.execute("UPDATE todos SET role='step' WHERE id=?", (step["id"],))
+        self.con.execute("UPDATE todos SET role='ask' WHERE id=?", (envelope["id"],))
         self.con.execute("UPDATE todos SET role='feedback' WHERE id=?", (note["id"],))
         self.con.commit()
         self.assertIsNone(planning.next_todo(self.con))

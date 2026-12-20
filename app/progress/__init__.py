@@ -9,6 +9,7 @@ from app.progress.plan import (
     record_past_run,
     register_plan,
     skip_item,
+    start_item_run,
     start_run,
 )
 from app.progress.tx import write
@@ -18,7 +19,7 @@ __all__ = [
     "answer_ask", "cancel_ask", "mark_delivered", "open_ask",
     "PlanError", "StaleError",
     "ask_path", "attach_ask", "envelope_ids", "question_item",
-    "claim", "finish_run", "finish_session_runs", "record_past_run", "register_plan", "skip_item", "start_run",
+    "claim", "finish_run", "finish_session_runs", "record_past_run", "register_plan", "skip_item", "start_item_run", "start_run",
     "columns", "has_open_runs", "item_status", "map_payload", "progress", "stage_times",
     "write",
 ]

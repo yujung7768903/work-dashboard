@@ -73,7 +73,7 @@ class SpawnLinkTest(unittest.TestCase):
 
 
 class UnifiedSpawnTest(unittest.TestCase):
-    """할일 통합 뒤 — 매니저 할일에서 띄운 보조 세션의 일은 새 할일이 아니라 그 할일의 단계다"""
+    """할일 통합 뒤 — 매니저 할일에서 띄운 보조 세션은 그 할일의 수행 행으로 잇는다"""
 
     def setUp(self):
         from app.db import UNIFIED_FLAG, meta_set
@@ -88,26 +88,42 @@ class UnifiedSpawnTest(unittest.TestCase):
     def _count(self):
         return self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0]
 
-    def test_spawn_with_manager_task_makes_a_step_under_that_task(self):
-        before = self._count()
-        step = spawn_link.on_spawn(self.con, "helper-1", "보조2 | 락 구현", None, self.task["id"], "낙관적 락")
-        self.assertEqual(self._count(), before + 1)
-        self.assertEqual((step["title"], step["role"], step["parent_id"]), ("락 구현", "step", self.task["id"]))
-        self.assertEqual(step["category_id"], self.category["id"])
-        self.assertEqual(session_repo.linked_todo_ids(self.con, "helper-1"), [step["id"]])
-        parents = [e for e in graph_repo.list_edges(self.con, relations=(REL_PARENT,))
-                   if e["dst_id"] == str(step["id"]) and e["src_id"] == str(self.task["id"])]
-        self.assertEqual(len(parents), 1)
+    def _runs(self, sid):
+        return self.con.execute(
+            "SELECT r.item_id, r.status, s.todo_id FROM stage_item_runs r JOIN sessions se ON se.id = r.session_id"
+            " JOIN stage_items i ON i.id = r.item_id JOIN todo_stages s ON s.id = i.stage_id"
+            " WHERE se.claude_session_id=?", (sid,)).fetchall()
 
-    def test_manager_task_that_is_a_step_uses_its_parent_task(self):
-        first = spawn_link.on_spawn(self.con, "helper-1", "보조2 | 락 구현", None, self.task["id"])
-        second = spawn_link.on_spawn(self.con, "helper-2", "보조3 | 락 테스트", None, first["id"])
-        self.assertEqual((second["role"], second["parent_id"]), ("step", self.task["id"]))
+    def test_spawn_with_manager_task_claims_that_task(self):
+        before = self._count()
+        todo = spawn_link.on_spawn(self.con, "helper-1", "보조2 | 락 구현", None, self.task["id"], "낙관적 락")
+        self.assertEqual(self._count(), before)
+        self.assertEqual(todo["id"], self.task["id"])
+        self.assertEqual(todo["status"], STATUS_DOING)
+        self.assertEqual([(r["status"], r["todo_id"]) for r in self._runs("helper-1")], [("running", self.task["id"])])
+
+    def test_spawn_with_item_starts_its_planned_run(self):
+        from app.progress import register_plan
+
+        out = register_plan(self.con, self.task["id"], [{"category": "build", "title": "제작", "items": [
+            {"key": "i", "title": "구현"}]}])
+        spawn_link.on_spawn(self.con, "helper-1", "보조2 | 구현", None, self.task["id"], item_id=out["item_ids"]["i"])
+        runs = [tuple(r) for r in self.con.execute("SELECT item_id, status FROM stage_item_runs")]
+        self.assertEqual(runs, [(out["item_ids"]["i"], "running")])
+        self.assertEqual(len(self._runs("helper-1")), 1)
+
+    def test_spawn_with_item_without_plan_row_adds_running_run(self):
+        from app.progress import register_plan
+
+        out = register_plan(self.con, self.task["id"], [{"category": "build", "title": "제작", "items": [
+            {"key": "i", "title": "구현", "runs": [{"executor": "external"}]}]}])
+        spawn_link.on_spawn(self.con, "helper-1", "보조2 | 구현", item_id=out["item_ids"]["i"])
+        statuses = sorted(r[0] for r in self.con.execute("SELECT status FROM stage_item_runs"))
+        self.assertEqual(statuses, ["planned", "running"])
 
     def test_unknown_manager_task_falls_back_to_new_todo(self):
         todo = spawn_link.on_spawn(self.con, "helper-3", "보조1 | 다른 일", None, 99999)
         self.assertIsNone(todo["role"])
-        self.assertIsNone(todo["parent_id"])
 
     def test_before_unification_keeps_creating_a_new_todo(self):
         con = temp_db()

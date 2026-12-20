@@ -1,4 +1,5 @@
 """계획 등록과 수행 기록. 진행 지도의 쓰기는 이 모듈과 asks 에만 둔다"""
+import sqlite3
 from collections import defaultdict, deque
 
 from app.db import now
@@ -93,6 +94,31 @@ def start_run(con, run_id, *, session_id=None, agent_ref=None, executor=None, cw
         ).rowcount
     if not changed:
         raise StaleError(f"planned 가 아닌 수행: {run_id}")
+
+
+def start_item_run(con, item_id, session_id, cwd=None):
+    """항목을 세션이 맡음 → 수행 id. 실행 주체 미정·세션 planned 수행이 있으면 시작, 없으면 새 running"""
+    with write(con):
+        if not con.execute("SELECT 1 FROM stage_items WHERE id=?", (item_id,)).fetchone():
+            raise PlanError(f"없는 세부 할일: {item_id}")
+        planned = con.execute(
+            "SELECT id FROM stage_item_runs WHERE item_id=? AND status='planned'"
+            " AND COALESCE(executor, 'session')='session' AND COALESCE(session_id, ?)=?"
+            " ORDER BY purpose <> 'primary', id LIMIT 1",
+            (item_id, session_id, session_id),
+        ).fetchone()
+        if planned:
+            start_run(con, planned[0], session_id=session_id, executor="session", cwd=cwd)
+            return planned[0]
+        stamp = now()
+        try:
+            return con.execute(
+                "INSERT INTO stage_item_runs(item_id, status, executor, session_id, cwd, created_at, started_at)"
+                " VALUES(?, 'running', 'session', ?, ?, ?, ?)",
+                (item_id, session_id, cwd, stamp, stamp),
+            ).lastrowid
+        except sqlite3.IntegrityError as error:
+            raise PlanError(f"이미 수행 중인 세부 할일: {item_id}") from error
 
 
 def finish_run(con, run_id, status, *, result=None, fail_reason=None, done_count=None):

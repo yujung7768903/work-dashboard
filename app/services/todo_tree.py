@@ -6,15 +6,14 @@
 확정 > 제안, 먼저 이은 것 순(app/services/lineage.py 와 같은 규칙). 나머지 상위·선행·관련은 links 로 따로
 내려 화면이 선을 더 긋는다(목록은 각 상위 밑에도 보인다).
 
-할일은 role 이 NULL 인 행뿐이다. 그 밖의 role(예: 매니저 보조 피드백 기록 'feedback')은 어디에도 그리지 않는다.
-단계(role='step')는 노드가 아니다. 할일 하나는 결과 하나로 끝나는 일이고 그 과정의 파생 요청·결정은 그
-할일의 단계다 — 할일 카드에는 단계 id(step_ids)와 답을 기다리는 단계 수(step_waiting)만 싣는다.
+할일은 role 이 NULL 인 행뿐이다. 그 밖의 role(매니저 결정·확인 봉투 'ask', 보조 피드백 기록 'feedback')은
+그리지 않는다. 할일 카드에는 그 할일 항목에 걸린 봉투 id(ask_ids)와 열린 질문 수(ask_waiting)만 싣는다.
 
 진행률은 상위마다 하위 할일 전부를 센다 — 상위가 둘인 할일은 두 상위의 진행률에 다 들어간다.
 같은 상위 아래로 두 길로 닿아도 한 번만 센다. 트리 완료는 그 트리 할일이 전부 done 일 때다(저장하지 않는다)
 
 세션 결과물(세션이 만들거나 고친 Confluence·Jira·PR·아티팩트·사이트·파일)은 그 세션이 맡던 할일의 results 로
-내려 화면이 그 할일 오른쪽에 잎 카드로 그린다(단계를 맡던 세션이면 그 단계의 할일). 진행률·상태 개수에는
+내려 화면이 그 할일 오른쪽에 잎 카드로 그린다. 진행률·상태 개수에는
 세지 않는다 — 할일이 아니다
 """
 import os
@@ -43,8 +42,6 @@ from app.services import manager_links
 # updated_at — 트리 목록이 '최근 작업·수정 순' 으로 세울 때 last_session_at 과 함께 본다(static/js/tree-todos.js)
 NODE_FIELDS = ("id", "title", "status", "parent_id", "priority", "sort_order", "category_id", "cwd", "updated_at")
 CONTEXT_STATUS = "context"  # 맥락은 할일 상태가 없다. 아래가 전부 끝나면 done 으로 본다
-# 단계에 걸린 매니저 결정·확인이 아직 사람 답을 기다리는 상태
-STEP_WAITING_STATUSES = ("open", "confirm")
 
 
 def key_of(kind, ident):
@@ -55,12 +52,12 @@ def forest(con):
     """주 상위가 없는 노드마다 트리 하나. 안 끝난 트리가 앞, 그 안에서 맨 위 우선순위 높은 것(없으면 뒤),
     그다음 sort_order·id (lineage.rank)"""
     categories = {row["id"]: row for row in category_repo.list_all(con)}
-    nodes, steps = _load_nodes(con)
+    nodes = _load_nodes(con)
     links = _load_links(con, nodes)
     _attach(nodes, links)
     _place_children(nodes)
-    _attach_steps(nodes, steps, lineage.parent_map(con))
-    _attach_results(con, nodes, steps)
+    _attach_asks(con, nodes)
+    _attach_results(con, nodes)
     tops = [node for node in nodes.values() if not any(parent["primary"] for parent in node["parents"])]
     trees = []
     for top in sorted(tops, key=lambda item: (item["sort_order"] or 0, item["id"])):
@@ -79,9 +76,7 @@ def forest(con):
 
 def proposals(con):
     """확인 대기 제안 목록 — 화면의 제안 칸이 쓴다. 양 끝 제목을 붙여 무엇과 무엇인지 바로 읽히게"""
-    nodes, steps = _load_nodes(con)
-    for step in steps.values():
-        nodes[key_of(NODE_TODO, step["id"])] = step
+    nodes = _load_nodes(con)
     found = []
     for edge in graph_repo.list_edges(con, states=(EDGE_PROPOSED,)):
         found.append(
@@ -108,18 +103,10 @@ def _load_nodes(con):
         row["todo_id"]: row["n"]
         for row in con.execute("SELECT todo_id, COUNT(*) AS n FROM session_todos GROUP BY todo_id")
     }
-    nodes, steps = {}, {}
+    nodes = {}
     for row in con.execute("SELECT * FROM todos ORDER BY sort_order, id"):
         todo = dict(row)
         if lineage.is_hidden(todo):
-            continue  # 할일도 단계도 아닌 기록(예: 매니저 보조 피드백)은 트리에 없다
-        if lineage.is_step(todo):
-            steps[todo["id"]] = {
-                "id": todo["id"],
-                "title": todo["title"],
-                "parent_id": todo["parent_id"],
-                "waiting": bool(todo.get("mgr_kind")) and todo.get("mgr_status") in STEP_WAITING_STATUSES,
-            }
             continue
         node = {key: todo.get(key) for key in NODE_FIELDS}
         node.update(
@@ -151,8 +138,8 @@ def _load_nodes(con):
         nodes[node["key"]] = node
     for node in nodes.values():
         node.update(parents=[], docs=[], after=[], before=[], related=[], duplicates=[], children=[], extra_children=[],
-                    results=[], step_ids=[], step_waiting=0)
-    return nodes, steps
+                    results=[], ask_ids=[], ask_waiting=0)
+    return nodes
 
 
 def _load_links(con, nodes):
@@ -249,25 +236,25 @@ def _break_primary_cycles(nodes):
             step = primary_of(step["key"])
 
 
-def _attach_steps(nodes, steps, parents):
-    """단계를 그 할일 카드의 step_ids·step_waiting 으로. 상위는 parent_id, 없으면 그 단계로 가는 주 상위 연결(lineage.parent_map)"""
-    for step in steps.values():
-        owner = nodes.get(key_of(NODE_TODO, step["parent_id"])) if step["parent_id"] is not None else None
-        if owner is None:
-            above = parents.get((NODE_TODO, str(step["id"])))
-            owner = nodes.get(key_of(*above)) if above else None
-        if owner is not None:
-            owner["step_ids"].append(step["id"])
-            owner["step_waiting"] += step["waiting"]
+def _attach_asks(con, nodes):
+    """할일 항목의 질문 → 카드의 ask_ids(매니저 봉투 id)·ask_waiting(열린 질문 수)"""
+    for row in con.execute(
+        "SELECT s.todo_id, a.status, e.id AS envelope_id FROM item_asks a JOIN stage_items i ON i.id = a.item_id"
+        " JOIN todo_stages s ON s.id = i.stage_id LEFT JOIN todos e ON e.mgr_ask_id = a.id ORDER BY a.id"
+    ):
+        node = nodes.get(key_of(NODE_TODO, row["todo_id"]))
+        if node is None:
+            continue
+        if row["envelope_id"] is not None:
+            node["ask_ids"].append(row["envelope_id"])
+        node["ask_waiting"] += row["status"] == "open"
 
 
-def _attach_results(con, nodes, steps=None):
+def _attach_results(con, nodes):
     """세션 결과물(세션 → 문서 결과 관계)을 그 세션이 그때 맡던 할일 카드 밑에 붙인다.
     세션이 할일을 여럿 맡았으면 결과 시각 직전에 이은 할일, 그보다 앞선 연결이 없으면 처음 이은 할일.
-    맡던 것이 단계면 그 단계의 할일 카드다.
     할일을 안 맡은 세션의 결과는 트리에 자리가 없어 그리지 않는다(관계는 DB 에 남는다).
     같은 할일 밑 같은 문서는 세션이 달라도 카드 하나로 모으고 동작을 합친다"""
-    steps = steps or {}
     performed = {}
     for row in con.execute(
         "SELECT s.claude_session_id AS sid, st.todo_id, st.created_at FROM session_todos st"
@@ -276,8 +263,6 @@ def _attach_results(con, nodes, steps=None):
         performed.setdefault(row["sid"], []).append((row["created_at"], row["todo_id"]))
     for result in graph_repo.results(con):
         todo_id = _todo_at(performed.get(result["src_id"]), result["created_at"])
-        if todo_id in steps:
-            todo_id = steps[todo_id]["parent_id"]
         node = nodes.get(key_of(NODE_TODO, todo_id)) if todo_id is not None else None
         if node is None:
             continue
@@ -366,7 +351,7 @@ def _tree(top, nodes, categories):
         "children": [top],
         "progress": {"done": done, "total": total},
         "counts": counts,
-        "waiting": sum(1 for todo in todos if todo["waiting"] or todo["step_waiting"]),
+        "waiting": sum(1 for todo in todos if todo["waiting"] or todo["ask_waiting"]),
         "complete": total > 0 and done == total,
     }
 
