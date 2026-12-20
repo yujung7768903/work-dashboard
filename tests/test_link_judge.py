@@ -45,6 +45,19 @@ class LinkJudgeTest(unittest.TestCase):
         self.assertEqual(self._edge(old, new, REL_DUPLICATE)["state"], EDGE_PROPOSED)
         self.assertNotEqual(todo_repo.get(self.con, new)["status"], "done")
 
+    def test_chat_makes_no_link(self):
+        goal, new = self._todo("토스 지원"), self._todo("이력서 양식 질문")
+        report = link_judge.run(self.con, new, ask=fake(action="chat", target=goal, similar=[goal], confidence=0.9,
+                                                        similar_confidence=0.9))
+        self.assertEqual(report["applied"], ["할일 아님으로 보임 — 연결 없음"])
+        self.assertIsNone(self._edge(goal, new, REL_PARENT))
+        self.assertIsNone(todo_repo.get(self.con, new)["parent_id"])
+
+    def test_unsure_chat_asks_the_user(self):
+        new = self._todo("질문인지 애매")
+        report = link_judge.run(self.con, new, ask=fake(action="chat", confidence=0.5))
+        self.assertEqual(report["applied"], ["할일 아닐 수 있음 — 확인 필요"])
+
     def test_similar_old_work_is_related(self):
         old, new = self._todo("SRE 이력서"), self._todo("토스 이력서")
         link_judge.run(self.con, new, ask=fake(similar=[old], similar_confidence=0.85))

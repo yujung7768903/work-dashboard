@@ -89,7 +89,7 @@ def score(gold_items, results):
         if not result:
             continue
         verdict = result["verdict"]
-        tree1 = verdict["target"] in item["accept"]
+        tree1 = verdict["target"] in item["accept"] or (not item["accept"] and verdict["action"] == linker.CHAT)
         tree3 = tree1 or any(alt in item["accept"] for alt in verdict["alternatives"])
         action = verdict["action"] in item["action"]
         rows.append({

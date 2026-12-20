@@ -4,6 +4,7 @@
 - 상위 목표의 하위(step·task + target): 확신이 LINK_JUDGE_MIN_CONFIDENCE 이상이면 상위로 확정(parent_id 까지),
   밑이면 제안 — 트리에서 확인·거절
 - 비슷한 옛 일(similar): 관련 연결. 같은 기준으로 확정·제안
+- 할일 아님(chat): 연결을 만들지 않는다. 확신이 낮으면 확인 필요로 남긴다
 - 같은 일(same + target): 합치기 제안(duplicate). 확신과 무관하게 사람이 확인한다 — 합치기는 단계·세션·연결을
   옮기는 일이라 틀리면 되돌리기가 번거롭다. 확인하면 todo_merge 가 합친다
 
@@ -60,6 +61,8 @@ def apply(con, todo_id, verdict):
     target, confidence = verdict.get("target"), verdict.get("confidence") or 0.0
     sure = confidence >= LINK_JUDGE_MIN_CONFIDENCE
     note = f"자동 판정 {confidence:.2f} — {verdict.get('reason') or ''}".rstrip(" —")
+    if verdict.get("action") == linker.CHAT:
+        return ["할일 아님으로 보임 — 연결 없음" if sure else "할일 아닐 수 있음 — 확인 필요"]
     if target and target != todo_id and _exists(con, target):
         if verdict.get("action") == "same":
             _edge(con, target, todo_id, REL_DUPLICATE, None, f"같은 일로 보임 — {note}", EDGE_PROPOSED)
