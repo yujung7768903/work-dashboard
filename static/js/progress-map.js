@@ -142,11 +142,14 @@ function stageIcon(progress) {
 }
 
 function itemNode(view) {
-  const row = element("div", `pm-item ${view.status}`);
+  const row = element("div", "pm-item");
+  row.dataset.status = view.status;
   const line = element("div", "pm-item-line");
   const title = element("span", "pm-item-title", view.title);
   title.title = view.title;
-  line.append(title, element("span", `pm-badge ${view.status}`, view.badge));
+  const badge = element("span", "pm-badge", view.badge);
+  badge.dataset.status = view.status;
+  line.append(title, badge);
   const sub = element("div", "pm-item-sub");
   view.marks.forEach((mark) => sub.append(element("span", "pm-chip warn", mark)));
   view.runs.forEach((run) => sub.append(element("span", `pm-run ${run.status}`, run.label)));

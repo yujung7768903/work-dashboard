@@ -51,16 +51,16 @@
 .pm-who.external { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
 .pm-who.none { background: var(--line); color: var(--muted); }
 
-/* 항목 줄 — 흰 줄, 오른쪽 작은 배지. 진행 중은 강조 테두리 */
+/* 항목 줄 — 흰 줄, 오른쪽 작은 배지. 진행 중은 강조 테두리. 상태는 data-status */
 .pm-item {
   flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-2);
   padding: 0 var(--sp-8); min-width: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl);
 }
-.pm-item.doing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.pm-item.failed { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
-.pm-item.pending_decision, .pm-item.pending_confirm { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
-.pm-item.skipped .pm-item-title { color: var(--muted); text-decoration: line-through; }
+.pm-item[data-status="doing"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pm-item[data-status="failed"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.pm-item[data-status="pending_decision"], .pm-item[data-status="pending_confirm"] { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.pm-item[data-status="skipped"] .pm-item-title { color: var(--muted); text-decoration: line-through; }
 .pm-item-line, .pm-item-sub { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; overflow: hidden; }
 .pm-item-title {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -75,9 +75,9 @@
   font-size: var(--fs-micro); font-weight: 600; line-height: var(--lh-heading); white-space: nowrap;
   background: var(--line); color: var(--muted);
 }
-.pm-badge.doing, .pm-run.running { background: var(--softer); color: var(--accent); }
-.pm-badge.done, .pm-run.done { background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
-.pm-badge.failed, .pm-run.failed { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
-.pm-badge.pending_decision, .pm-badge.pending_confirm, .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
+.pm-badge[data-status="doing"], .pm-run.running { background: var(--softer); color: var(--accent); }
+.pm-badge[data-status="done"], .pm-run.done { background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
+.pm-badge[data-status="failed"], .pm-run.failed { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
+.pm-badge[data-status="pending_decision"], .pm-badge[data-status="pending_confirm"], .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
 .pm-chip.warn { font-weight: 500; }
 .pm-chip, .pm-run { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
