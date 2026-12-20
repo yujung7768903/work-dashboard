@@ -1,4 +1,4 @@
-"""할일 트리 — 상위 할일(parent_id) 검증, 확인 대기(review) 상태, 트리 조립, API·CLI"""
+"""할일 트리 — 상위 할일(parent_id) 검증, 확인 대기 상태, 트리 조립, API·CLI"""
 import io
 import os
 import unittest
@@ -13,7 +13,7 @@ from app.constants import (
     SESSION_ID_ENV,
     STATUS_DOING,
     STATUS_DONE,
-    STATUS_REVIEW,
+    STATUS_PENDING_CONFIRM,
     STATUS_TODO,
 )
 from app import db
@@ -43,18 +43,21 @@ class TreeFixture(unittest.TestCase):
         return todo_repo.create(self.con, title, parent_id=(parent or self.space)["id"])
 
     def _ask(self, title, task, answered=False):
-        """할일 항목의 질문 + 매니저 봉투(role='ask', mgr_ask_id) → 봉투 행"""
+        """할일 항목에 결정 질문 → ask id"""
         from app import progress
 
         item = progress.question_item(self.con, task["id"], title)
-        ask_id = progress.open_ask(self.con, item, "decision", title)
+        ask_id = progress.open_ask(self.con, task["id"], "decision", title, item_id=item)
         if answered:
             progress.answer_ask(self.con, ask_id, 0, text="A", via="test")
-        envelope = todo_repo.create(self.con, title, category_id=self.category["id"])
-        self.con.execute("UPDATE todos SET role='ask', mgr_kind='decision', mgr_ask_id=? WHERE id=?",
-                         (ask_id, envelope["id"]))
-        self.con.commit()
-        return envelope
+        return ask_id
+
+    def _confirm(self, todo):
+        """확인 질문을 열어 확인 대기로 → 할일"""
+        from app import progress
+
+        progress.open_ask(self.con, todo["id"], "confirm", "확인?")
+        return self._reload(todo)
 
     def _reload(self, todo):
         return todo_repo.get(self.con, todo["id"])
@@ -117,22 +120,30 @@ class ParentRuleTest(TreeFixture):
 
 
 class ReviewStatusTest(TreeFixture):
-    def test_review_is_a_valid_open_status(self):
-        todo = todo_repo.update(self.con, self._todo("설계")["id"], status=STATUS_REVIEW)
-        self.assertEqual(todo["status"], STATUS_REVIEW)
+    def test_pending_confirm_is_an_open_status_set_only_by_ask(self):
+        todo = self._confirm(self._todo("설계"))
+        self.assertEqual(todo["status"], STATUS_PENDING_CONFIRM)
         self.assertIsNone(todo["completed_at"])
+        with self.assertRaises(Validation):
+            todo_repo.update(self.con, todo["id"], status=STATUS_PENDING_CONFIRM)
 
     def test_review_is_not_picked_as_next(self):
         todo_repo.update(self.con, self.other["id"], status=STATUS_DONE)
-        waiting = todo_repo.update(self.con, self._todo("확인만 남음")["id"], status=STATUS_REVIEW)
-        todo_repo.update(self.con, self.space["id"], status=STATUS_REVIEW)
+        waiting = self._confirm(self._todo("확인만 남음"))
+        self._confirm(self.space)
         fresh = self._todo("새 일")
         picked = planning.next_todo(self.con)
         self.assertEqual(picked["todo"]["id"], fresh["id"])
         self.assertEqual(picked["root"]["id"], self.space["id"])
 
-    def test_linking_session_revives_review_to_doing(self):
-        todo = todo_repo.update(self.con, self._todo("설계")["id"], status=STATUS_REVIEW)
+    def test_linking_session_keeps_pending_confirm(self):
+        todo = self._confirm(self._todo("설계"))
+        session_repo.register(self.con, "sess-a", cwd="/tmp")
+        session_repo.link_todo(self.con, "sess-a", todo["id"])
+        self.assertEqual(self._reload(todo)["status"], STATUS_PENDING_CONFIRM)
+
+    def test_linking_session_starts_todo(self):
+        todo = self._todo("설계")
         session_repo.register(self.con, "sess-a", cwd="/tmp")
         session_repo.link_todo(self.con, "sess-a", todo["id"])
         self.assertEqual(self._reload(todo)["status"], STATUS_DOING)
@@ -170,19 +181,18 @@ class ForestTest(TreeFixture):
         self.assertEqual(tree["counts"][STATUS_TODO], 3)
         self.assertFalse(tree["complete"])
 
-    def test_asks_ride_inside_the_task_as_ids_and_waiting(self):
+    def test_asks_ride_inside_the_task_as_waiting(self):
         task = self._todo("열 정리")
-        first = self._ask("열 추가", task, answered=True)
-        second = self._ask("정렬 결정", task)
+        self._ask("열 추가", task, answered=True)
+        self._ask("정렬 결정", task)
         child = self._todo("하위 할일", parent=task)
         node = self._kids()[0]
-        # 봉투는 하위 카드가 아니다 — children 에는 하위 할일만
+        # 질문은 하위 카드가 아니다 — children 에는 하위 할일만
         self.assertEqual([kid["id"] for kid in node["children"]], [child["id"]])
-        self.assertEqual(sorted(node["ask_ids"]), sorted([first["id"], second["id"]]))
         self.assertEqual(node["ask_waiting"], 1)
         # 진행률 = 하위 할일
         self.assertEqual(node["progress"], {"done": 0, "total": 1})
-        # 트리 상태 개수에는 봉투가 들지 않는다
+        # 트리 상태 개수에는 질문이 들지 않는다
         tree = self._tree()
         self.assertEqual(sum(tree["counts"].values()), 3)
         self.assertEqual(tree["waiting"], 1)
@@ -310,7 +320,7 @@ class ApiTest(TreeFixture):
         )
         self.assertEqual(created["category_id"], self.category["id"])
         payload = server.route(self.con, "GET", "/api/todo-trees", {}, {})
-        self.assertIn(STATUS_REVIEW, payload["statuses"])
+        self.assertIn(STATUS_PENDING_CONFIRM, payload["statuses"])
         tree = next(t for t in payload["trees"] if t["key"] == f"t{self.space['id']}")
         self.assertEqual(tree["children"][0]["children"][0]["children"][0]["id"], created["id"])
 
@@ -329,10 +339,10 @@ class ApiTest(TreeFixture):
             self.con, "PATCH", f"/api/todos/{child['id']}", {}, {"parent_id": root["id"]}
         )
         self.assertEqual(updated["parent_id"], root["id"])
-        reviewed = server.route(
-            self.con, "PATCH", f"/api/todos/{child['id']}", {}, {"status": STATUS_REVIEW}
+        closed = server.route(
+            self.con, "PATCH", f"/api/todos/{child['id']}", {}, {"status": "invalid"}
         )
-        self.assertEqual(reviewed["status"], STATUS_REVIEW)
+        self.assertEqual(closed["status"], "invalid")
 
     def test_workspace_and_board_routes_are_gone(self):
         from app.errors import UnknownEndpoint

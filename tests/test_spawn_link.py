@@ -82,8 +82,6 @@ class UnifiedSpawnTest(unittest.TestCase):
         meta_set(self.con, UNIFIED_FLAG)
         self.category = category_repo.list_all(self.con)[0]
         self.task = todo_repo.create(self.con, "KT 락 방식", category_id=self.category["id"])
-        self.con.execute("UPDATE todos SET mgr_kind='decision', mgr_status='open' WHERE id=?", (self.task["id"],))
-        self.con.commit()
 
     def _count(self):
         return self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0]

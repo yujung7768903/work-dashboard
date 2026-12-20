@@ -90,8 +90,8 @@ class ImprovementExcludedTest(unittest.TestCase):
         con.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, priority INTEGER, "
                     "created_at TEXT, updated_at TEXT, session_id TEXT)")
         con.executemany("INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?)", [
-            (1, "개선 후보: 로그 정리", "decision", "open", 1, "2026-11-18T09:00:00", "2026-11-18T09:00:00", None),
-            (2, "배포할까?", "decision", "open", 2, "2026-11-18T09:00:00", "2026-11-18T09:00:00", None),
+            (1, "개선 후보: 로그 정리", "decision", "pending_decision", 1, "2026-11-18T09:00:00", "2026-11-18T09:00:00", None),
+            (2, "배포할까?", "decision", "pending_decision", 2, "2026-11-18T09:00:00", "2026-11-18T09:00:00", None),
         ])
         con.commit()
         con.close()

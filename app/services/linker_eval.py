@@ -54,7 +54,7 @@ def item_input(con, todo_id):
             origin_todo = found["todo_id"] if found else None
     item = {
         "title": row["title"],
-        "body": row["note"] or row["mgr_detail"] or "",
+        "body": row["note"] or "",
         "cwd": session["cwd"] if session else None,
         "origin_todo_id": origin_todo,
     }

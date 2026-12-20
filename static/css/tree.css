@@ -22,7 +22,9 @@
    카드 규칙이 이겨 진행 중 카드가 회색으로 떨어진다 */
 [data-status="todo"] { --st: var(--st-todo); }
 [data-status="doing"] { --st: var(--st-doing); }
-[data-status="review"] { --st: var(--st-review); }
+[data-status="pending_decision"],
+[data-status="pending_confirm"] { --st: var(--st-review); }
+[data-status="invalid"] { --st: var(--st-done); }
 [data-status="done"] { --st: var(--st-done); }
 
 /* ── 위쪽 조작 줄 ───────────────────────────────────────────────────────── */
@@ -253,7 +255,8 @@
   content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--st);
 }
 .tm-card[data-status="todo"]::before { background: var(--line); }
-.tm-card[data-status="review"] { background: color-mix(in srgb, var(--st-review) 7%, var(--surface)); }
+.tm-card[data-status="pending_decision"],
+.tm-card[data-status="pending_confirm"] { background: color-mix(in srgb, var(--st-review) 7%, var(--surface)); }
 .tm-card[data-status="done"] { opacity: 0.5; filter: grayscale(1); box-shadow: none; }
 .tm-card[data-status="done"]::before { background: var(--line); }
 /* 사람 대기는 상태와 겹쳐 붙는다 — 진행 중이면서 권한을 기다리는 카드가 흔하다 */

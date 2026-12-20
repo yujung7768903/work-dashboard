@@ -33,7 +33,7 @@ class ProgressMapApiTest(unittest.TestCase):
         out = self.get(f"/api/todos/{self.todo}/progress-map")
         card = out["stages"][0]["cards"][0]
         self.assertEqual(card["claude_session_id"], "abcdef0123456789")
-        self.assertEqual(card["items"][0]["status"], "running")
+        self.assertEqual(card["items"][0]["status"], "doing")
 
     def test_external_cards_split_by_provider(self):
         ext = lambda provider, model: [{"executor": "external", "provider": provider, "model": model}]

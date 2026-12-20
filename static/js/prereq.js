@@ -8,8 +8,10 @@ import * as api from "./api.js";
 // 사전 조건 할일 상태 → (칩 색, 문구). 끝난 것(done·invalid)만 풀린 것이다 — 확인 대기는 아직이다.
 // 키를 문자열 그대로 둔다 — 사전 점검(tests/test_language.py)이 코드에서 키를 찾는다
 const STATUS = {
-  open: ["waiting", () => t("prereq.status.open")],
-  confirm: ["confirm", () => t("prereq.status.confirm")],
+  todo: ["waiting", () => t("prereq.status.open")],
+  doing: ["waiting", () => t("prereq.status.open")],
+  pending_decision: ["waiting", () => t("prereq.status.open")],
+  pending_confirm: ["confirm", () => t("prereq.status.confirm")],
   done: ["ok", () => t("prereq.status.done")],
   invalid: ["", () => t("prereq.status.invalid")],
 };

@@ -450,11 +450,11 @@ function clickable(line, open) {
 // 매니저 할일 줄 상태(app/services/manager_panel.py STATE_*) → (칩 색, 문구, 트리 카드 상태).
 // 선행 대기는 다른 할일이 끝나야 하는 것이라 사람을 기다리는 결정 대기(waiting)와 다른 색이다
 const TASK_STATES = {
-  decision: ["waiting", () => t("manager.stateDecision"), "doing"],
+  decision: ["waiting", () => t("manager.stateDecision"), "pending_decision"],
   // 권한 대기 — 사용자가 허용·로그인을 해 줘야 보조 세션이 움직인다. 고를 것이 있는 결정과 다른 색
   permission: ["permission", () => t("manager.statePermission"), "doing"],
   action: ["waiting", () => t("manager.stateAction"), "doing"],
-  confirm: ["confirm", () => t("manager.stateConfirm"), "review"],
+  confirm: ["confirm", () => t("manager.stateConfirm"), "pending_confirm"],
   prereq: ["prereq", () => t("manager.statePrereq"), "todo"],
   closed: ["", () => t("manager.stateClosed"), "done"],
 };
@@ -764,7 +764,7 @@ export function decisionSections(item) {
 }
 
 function openSections(popup) {
-  const decide = [{ text: popup.next_step }];
+  const decide = [];
   if (popup.open_target) decide.push({ label: t("manager.popupOutput"), text: popup.open_target });
   // 결정 사항은 보통 답 끝에 있어 결정할 것 쪽에 둔다
   if (popup.reply_tail) decide.push(replyPart(popup));
@@ -778,7 +778,6 @@ function confirmSections(popup) {
   const sections = [
     { title: t("manager.popupFinished"), parts: [{ text: popup.reason }] },
     { title: t("manager.popupWork"), parts: [{ text: popup.detail }, ...planPart(popup)] },
-    { title: t("manager.popupNext"), parts: [{ text: popup.next_step }] },
   ];
   if (popup.open_target) sections.push({ title: t("manager.popupOutput"), parts: [{ text: popup.open_target }] });
   return sections;

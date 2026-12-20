@@ -17,12 +17,13 @@ const CATEGORIES = {
   docs: t("progressMap.catDocs"),
 };
 const STATUSES = {
-  pending: t("progressMap.pending"),
-  running: t("progressMap.running"),
+  todo: t("progressMap.todo"),
+  doing: t("progressMap.doing"),
   done: t("progressMap.done"),
   failed: t("progressMap.failed"),
   skipped: t("progressMap.skipped"),
-  waiting_user: t("progressMap.waitingUser"),
+  pending_decision: t("progressMap.pendingDecision"),
+  pending_confirm: t("progressMap.pendingConfirm"),
 };
 const PURPOSES = {
   primary: t("progressMap.purposePrimary"),

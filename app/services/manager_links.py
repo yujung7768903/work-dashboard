@@ -99,7 +99,11 @@ def permission_sessions(manager_home=None, con=None):
     query = "SELECT DISTINCT session_id FROM {} WHERE status='open' AND blocked=? AND session_id IS NOT NULL"
     if unified(con):
         try:
-            rows = con.execute(query.format("manager_tasks"), (WAIT_PERMISSION,)).fetchall()
+            rows = con.execute(
+                "SELECT DISTINCT COALESCE(ask_session_id, session_id) FROM manager_tasks"
+                " WHERE status LIKE 'pending_%' AND blocked=? AND COALESCE(ask_session_id, session_id) IS NOT NULL",
+                (WAIT_PERMISSION,),
+            ).fetchall()
         except sqlite3.Error:
             return frozenset()
         return frozenset(row[0] for row in rows)

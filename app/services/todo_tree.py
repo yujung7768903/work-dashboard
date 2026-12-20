@@ -30,6 +30,7 @@ from app.constants import (
     REL_PRECEDES,
     REL_DUPLICATE,
     REL_RELATED,
+    CLOSED_STATUSES,
     STATUS_DONE,
     TODO_STATUSES,
 )
@@ -138,7 +139,7 @@ def _load_nodes(con):
         nodes[node["key"]] = node
     for node in nodes.values():
         node.update(parents=[], docs=[], after=[], before=[], related=[], duplicates=[], children=[], extra_children=[],
-                    results=[], ask_ids=[], ask_waiting=0)
+                    results=[], ask_waiting=0)
     return nodes
 
 
@@ -237,17 +238,11 @@ def _break_primary_cycles(nodes):
 
 
 def _attach_asks(con, nodes):
-    """할일 항목의 질문 → 카드의 ask_ids(매니저 봉투 id)·ask_waiting(열린 질문 수)"""
-    for row in con.execute(
-        "SELECT s.todo_id, a.status, e.id AS envelope_id FROM item_asks a JOIN stage_items i ON i.id = a.item_id"
-        " JOIN todo_stages s ON s.id = i.stage_id LEFT JOIN todos e ON e.mgr_ask_id = a.id ORDER BY a.id"
-    ):
+    """할일의 열린 질문 → 카드의 ask_waiting(열린 질문 수)"""
+    for row in con.execute("SELECT todo_id FROM todo_asks WHERE status='open'"):
         node = nodes.get(key_of(NODE_TODO, row["todo_id"]))
-        if node is None:
-            continue
-        if row["envelope_id"] is not None:
-            node["ask_ids"].append(row["envelope_id"])
-        node["ask_waiting"] += row["status"] == "open"
+        if node is not None:
+            node["ask_waiting"] += 1
 
 
 def _attach_results(con, nodes):
@@ -340,7 +335,7 @@ def _tree(top, nodes, categories):
     for todo in todos:
         counts[todo["status"]] = counts.get(todo["status"], 0) + 1
     total = len(todos)
-    done = counts.get(STATUS_DONE, 0)
+    done = sum(counts.get(status, 0) for status in CLOSED_STATUSES)
     category = categories.get(top["category_id"]) or {}
     return {
         "key": top["key"],
@@ -374,7 +369,7 @@ def _fill_progress(node, nodes):
                 stack.append(key)
     found.discard(node["key"])
     todos = [nodes[key] for key in found if nodes[key]["kind"] == NODE_TODO]
-    done = sum(1 for todo in todos if todo["status"] == STATUS_DONE)
+    done = sum(1 for todo in todos if todo["status"] in CLOSED_STATUSES)
     total = len(todos)
     node["progress"] = {"done": done, "total": total}
     if node["kind"] == NODE_CONTEXT and todos and done == total:

@@ -16,7 +16,7 @@ import os
 import re
 import subprocess
 
-from app.constants import STATUS_DONE
+from app.constants import CLOSED_STATUSES
 from app.errors import NotFound, Validation
 from app.repositories import todos as todo_repo
 
@@ -115,6 +115,6 @@ def _met(con, item):
 def _is_done(con, todo_id):
     """없어진 할일은 충족으로 보지 않는다 — 지워졌는지 끝났는지 알 수 없다"""
     try:
-        return todo_repo.get(con, todo_id)["status"] == STATUS_DONE
+        return todo_repo.get(con, todo_id)["status"] in CLOSED_STATUSES
     except NotFound:
         return False

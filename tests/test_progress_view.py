@@ -115,12 +115,12 @@ class ViewTest(unittest.TestCase):
         self.set_span(b, "2026-12-20T01:00:00+00:00", "2026-12-20T02:00:00+00:00")
         self.assertEqual(map_payload(self.con, self.todo)["missed_parallel"], [])
 
-    def test_waiting_user_overrides_running(self):
+    def test_pending_ask_overrides_doing(self):
         run = claim(self.con, self.session, self.todo)
         item = self.con.execute("SELECT item_id FROM stage_item_runs WHERE id=?", (run,)).fetchone()[0]
-        self.assertEqual(item_status(self.con, item), "running")
-        open_ask(self.con, item, "confirm", "확인?")
-        self.assertEqual(item_status(self.con, item), "waiting_user")
+        self.assertEqual(item_status(self.con, item), "doing")
+        open_ask(self.con, self.todo, "confirm", "확인?", item_id=item)
+        self.assertEqual(item_status(self.con, item), "pending_confirm")
 
     def test_stage_times_end_only_when_all_finished(self):
         out = register_plan(self.con, self.todo, build({"title": "A"}, {"title": "B"}))

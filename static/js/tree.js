@@ -44,7 +44,7 @@ const VIEW_TODOS = "todos";
 const VIEW_MAP = "map";
 const VIEWS = [VIEW_LIST, VIEW_TODOS, VIEW_MAP];
 const DONE = "done";
-const REVIEW = "review";
+const REVIEW = "pending_confirm";
 // 트리를 펼쳤을 때 처음부터 열려 있는 깊이. 그 아래는 줄마다 펼친다(깊이 제한은 없다)
 const OPEN_DEPTH = 2;
 const PROPOSED = "proposed";

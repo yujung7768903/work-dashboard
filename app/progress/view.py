@@ -2,6 +2,7 @@
 from collections import defaultdict
 from itertools import combinations
 
+from app.progress.asks import PENDING
 from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
 
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
@@ -12,11 +13,11 @@ RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session
 
 
 def item_status(con, item_id):
-    """skipped | waiting_user | running | done | failed | pending"""
+    """skipped | pending_decision | pending_confirm | doing | done | failed | todo"""
     skip = con.execute("SELECT skip_reason FROM stage_items WHERE id=?", (item_id,)).fetchone()
     runs = [dict(r) for r in con.execute("SELECT * FROM stage_item_runs WHERE item_id=? ORDER BY id", (item_id,))]
-    open_ask = con.execute("SELECT 1 FROM item_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone()
-    return _status(skip[0] if skip else None, runs, bool(open_ask))
+    open_ask = con.execute("SELECT kind FROM todo_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone()
+    return _status(skip[0] if skip else None, runs, open_ask[0] if open_ask else None)
 
 
 def has_open_runs(con, session_id):
@@ -92,25 +93,25 @@ def _load(con, todo_id, include_records=False):
             snap.runs[row["item_id"]].append(dict(row))
         for row in con.execute(f"SELECT item_id, after_item_id FROM item_dependencies WHERE item_id IN ({marks})", ids):
             snap.after[row["item_id"]].add(row["after_item_id"])
-        for row in con.execute(f"SELECT * FROM item_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
+        for row in con.execute(f"SELECT * FROM todo_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
             snap.asks[row["item_id"]].append(_ask_payload(con, row))
     for item_id, item in snap.items.items():
-        has_open = any(ask["status"] == "open" for ask in snap.asks[item_id])
-        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], has_open)
+        open_kind = next((ask["kind"] for ask in snap.asks[item_id] if ask["status"] == "open"), None)
+        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], open_kind)
     return snap
 
 
-def _status(skip_reason, runs, has_open_ask):
+def _status(skip_reason, runs, open_ask_kind):
     if skip_reason:
         return "skipped"
-    if has_open_ask:
-        return "waiting_user"
+    if open_ask_kind:
+        return PENDING[open_ask_kind]
     if any(run["status"] == "running" for run in runs):
-        return "running"
+        return "doing"
     tried = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["status"] != "planned"]
     if tried and tried[-1]["status"] in ("done", "failed"):
         return tried[-1]["status"]
-    return "pending"
+    return "todo"
 
 
 def _progress(statuses):
@@ -209,7 +210,7 @@ def _item_payload(snap, item_id, cols):
 
 def _ask_payload(con, row):
     ask = {key: row[key] for key in ("id", "kind", "question", "status", "version", "run_id",
-                                     "answer_option_id", "answer_text", "answered_at")}
+                                     "answer_option_id", "answer", "answered_at")}
     ask["options"] = [dict(r) for r in con.execute(
         "SELECT id, seq, label, detail, recommended FROM ask_options WHERE ask_id=? ORDER BY seq", (row["id"],))]
     return ask

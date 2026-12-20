@@ -72,7 +72,7 @@ def done_on(con, date_text=None):
 
 def _first_open(todos, claimed=()):
     """미완료 중 doing 우선, 그 다음 sort_order. 남이 잡은 것은 제외.
-    확인 대기(review)는 손댈 일이 아니라 사람이 볼 일이라 후보가 아니다"""
+    결정·확인 대기는 손댈 일이 아니라 사람이 볼 일이라 후보가 아니다"""
     open_todos = [
         todo
         for todo in todos

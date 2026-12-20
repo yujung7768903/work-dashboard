@@ -10,7 +10,9 @@ import { CARD_H, CARD_W, INPUT, LANE_PAD, MORE, RESULT, layoutForest, pathKeys }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DONE = "done";
-const REVIEW = "review";
+const REVIEW = "pending_confirm";
+const DECISION = "pending_decision";
+const INVALID = "invalid";
 const CONTEXT = "context";
 const PROPOSED = "proposed";
 const CONFIRMED = "confirmed";
@@ -29,12 +31,15 @@ const GO_FOLDER = "M2.5 4.5h4l1.5 1.5h5.5v6h-11z";
 // 화살촉 marker id 는 문서 전체에서 하나여야 한다 — 판이 여럿(트리 맵·패널·매니저 팝업)이라 판마다 붙인다
 let mapSeq = 0;
 // 카드의 상태 고르기. 순서가 곧 일이 흘러가는 순서다
-export const STATUS_ORDER = ["todo", "doing", REVIEW, DONE];
+export const STATUS_ORDER = ["todo", "doing", DECISION, REVIEW, DONE, INVALID];
+const ASK_STATUSES = [DECISION, REVIEW]; // 질문을 열고 닫아야 바뀌는 상태
 export const STATUS_LABEL = {
   todo: t("usage.statusTodo"),
   doing: t("usage.statusDoing"),
-  [REVIEW]: t("tree.statusReview"),
+  [DECISION]: t("tree.statusPendingDecision"),
+  [REVIEW]: t("tree.statusPendingConfirm"),
   [DONE]: t("common.done"),
+  [INVALID]: t("tree.statusInvalid"),
 };
 const WAITING_LABEL = {
   permission: t("tree.waitingPermission"),
@@ -527,8 +532,9 @@ export function createTreeMap(host, options = {}) {
     const select = element("select", "tm-status");
     select.title = t("tree.changeStatus");
     select.setAttribute("aria-label", t("tree.changeStatus"));
-    STATUS_ORDER.forEach((status) => {
+    STATUS_ORDER.filter((status) => status === todo.status || !ASK_STATUSES.includes(status)).forEach((status) => {
       const option = element("option", null, STATUS_LABEL[status]);
+      option.disabled = ASK_STATUSES.includes(status);
       option.value = status;
       option.selected = status === todo.status;
       select.appendChild(option);
@@ -787,7 +793,7 @@ function progress({ done, total }) {
 // 루트 꼬리 줄의 상태별 개수. 0 건은 빼고, 완료는 진행률이 이미 말하므로 뺀다
 function countsLine(counts) {
   const line = element("span", "tm-counts");
-  STATUS_ORDER.filter((status) => status !== DONE && counts[status]).forEach((status) => {
+  STATUS_ORDER.filter((status) => status !== DONE && status !== INVALID && counts[status]).forEach((status) => {
     const chip = element("span", "tm-count", String(counts[status]));
     chip.dataset.status = status;
     chip.title = STATUS_LABEL[status];

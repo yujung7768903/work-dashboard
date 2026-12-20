@@ -192,8 +192,8 @@ class CardTest(LinkFixture):
         db.executemany(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?)",
             [
-                (1, "결정", "decision", "open", 1, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z", "loose"),
-                (2, "세션 없는 결정", "decision", "open", 1, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z", None),
+                (1, "결정", "decision", "pending_decision", 1, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z", "loose"),
+                (2, "세션 없는 결정", "decision", "pending_decision", 1, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z", None),
             ],
         )
         db.commit()
@@ -221,9 +221,9 @@ class CardTest(LinkFixture):
         db.executemany(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
             [
-                (1, "A·B 중 고르기", "decision", "open", 2, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z",
+                (1, "A·B 중 고르기", "decision", "pending_decision", 2, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z",
                  "helper", "session", None),
-                (2, "PFD-6350 확인", "decision", "open", 1, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z",
+                (2, "PFD-6350 확인", "decision", "pending_decision", 1, "2026-11-16T01:00:00Z", "2026-11-16T01:00:00Z",
                  None, "jira", "PFD-6350"),
             ],
         )

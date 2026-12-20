@@ -30,7 +30,7 @@ with open(os.path.join(here, "tasks.json"), encoding="utf-8") as handle:
     tasks = json.load(handle)
 args = sys.argv[1:]
 if args[:2] == ["task", "list"]:
-    rows = tasks if "--all" in args else [row for row in tasks if row["status"] in ("open", "confirm")]
+    rows = tasks if "--all" in args else [row for row in tasks if row["status"] not in ("done", "invalid")]
     print(json.dumps(rows, ensure_ascii=False))
 elif args[:2] == ["task", "show"]:
     print(json.dumps(next((row for row in tasks if row["id"] == int(args[2])), None), ensure_ascii=False))
@@ -44,9 +44,9 @@ elif args[0] in ("answer-ui", "task-ui"):
 
 def task(task_id, **fields):
     row = {
-        "id": task_id, "title": f"결정 {task_id}", "kind": "decision", "status": "open", "priority": 1,
-        "detail": "배경", "next_step": None, "open_target": None, "session_id": "", "options": [],
-        "recommend": None, "answer": None, "answer_choice": None, "answer_feedback": None,
+        "id": task_id, "title": f"결정 {task_id}", "ask_kind": "decision", "status": "pending_decision", "priority": 1,
+        "detail": "배경", "open_target": None, "session_id": "", "options": [],
+        "recommend": None, "answer": None, "answer_choice": None,
         "answered_at": None, "created_at": f"2026-11-16T10:{task_id:02d}:00", "answer_state": "unanswered",
         "session": None, "hold_until": None,
     }
@@ -115,7 +115,7 @@ class ForTodoTest(Fixture):
             # 답 없이 닫힌 결정은 답할 수 없어 안 올린다
             task(5, session_id="mine", status="invalid"),
             # 결정이 아닌 직접 할 일
-            task(6, session_id="mine", kind="action"),
+            task(6, session_id="mine", ask_kind=None, status="todo"),
             # 다른 할일로 옮겨 간 세션·연결 세션 없는 결정은 매니저 탭 몫
             task(7, session_id="moved"),
             task(8, session_id=""),
@@ -196,7 +196,7 @@ class StartTest(Fixture):
     def test_input_errors_are_caught_before_running(self):
         self.tasks([
             task(21, options=OPTIONS),
-            task(22, kind="action"),
+            task(22, ask_kind=None, status="todo"),
             task(23, status="invalid"),
             task(24, status="done", answer="A(고친다)", options=OPTIONS),
         ])
