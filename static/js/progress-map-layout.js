@@ -1,14 +1,14 @@
 // 진행 지도 배치 — 카드 좌표·레인·화살표. DOM 을 모르는 순수 함수 (tests/progress_map_check.mjs)
 
-export const CARD_W = 208;
+export const CARD_W = 156;
 export const HEAD_H = 36; // 카드 머리
 export const ROW_H = 44; // 항목 줄 — 제목 한 줄 + 보조 한 줄
 export const ROW_GAP = 4;
 export const PAD = 8; // 카드 아래·좌우 여백
-export const COL_GAP = 48; // 곡선 자리
+export const COL_GAP = 32; // 곡선 자리
 export const LANE_GAP = 24;
-export const MARGIN = 16;
-const BEND = 28; // 같은 카드 안 화살표가 왼쪽으로 휘는 폭
+const BEND = 20; // 곡선이 카드 밖으로 휘는 폭
+export const MARGIN = BEND; // 맨 왼쪽 열 안쪽 곡선 자리
 
 /**
  * payload: map_payload. 반환 { cards, cardEdges, itemEdges, width, height }
@@ -57,8 +57,8 @@ export function layoutMap(payload) {
     });
   });
   const width = MARGIN * 2 + Math.max(0, slots.length * (CARD_W + COL_GAP) - COL_GAP);
-  const height = cards.length ? y - LANE_GAP + MARGIN : 0;
-  const { cardEdges, itemEdges } = edges(payload?.edges ?? [], cards);
+  const { cardEdges, itemEdges, bottom } = edges(payload?.edges ?? [], cards);
+  const height = cards.length ? Math.max(y - LANE_GAP, bottom) + MARGIN : 0;
   return { cards, cardEdges, itemEdges, width, height };
 }
 
@@ -68,7 +68,7 @@ export function cardHeight(count) {
 
 // 레인 구분 — 실행 주체. 미정은 미정끼리
 export function laneKey(card) {
-  return [card.executor, card.session_id, card.agent_ref].join("|");
+  return [card.executor, card.session_id, card.agent_ref, card.provider].join("|");
 }
 
 function laneOrder(cards) {
@@ -80,8 +80,20 @@ function laneOrder(cards) {
   return [...first.entries()].sort(([, a], [, b]) => a.col - b.col || a.index - b.index).map(([key]) => key);
 }
 
-// 카드 단위 — 다른 카드 사이 선행이 하나라도 있으면 하나. 항목 단위 — 선행마다 하나
+// 카드 단위 — 다른 카드 사이 선행이 하나라도 있으면 하나. 항목 단위 — 선행마다 하나.
+// 거꾸로 가는 선(끝이 시작보다 왼쪽)은 지나는 열의 카드 아래로 우회
 function edges(pairs, cards) {
+  let bottom = 0;
+  const link = (a, y1, b, y2) => {
+    const x1 = a.x + a.w;
+    const x2 = b.x;
+    if (x2 >= x1) return { d: curve(x1, y1, x2, y2), back: false };
+    const low = Math.min(a.slot, b.slot);
+    const high = Math.max(a.slot, b.slot);
+    const under = Math.max(...cards.filter((c) => c.slot >= low && c.slot <= high).map((c) => c.y + c.h)) + LANE_GAP / 2;
+    bottom = Math.max(bottom, under);
+    return { d: detour(x1, y1, x2, y2, under), back: true };
+  };
   const where = new Map();
   cards.forEach((c) => c.items.forEach((item, i) => where.set(item.id, { c, i })));
   const seen = new Set();
@@ -97,19 +109,25 @@ function edges(pairs, cards) {
       itemEdges.push({ key: `${before}-${after}`, d: bend(x, rowY(a), x, rowY(b)) });
       return;
     }
-    itemEdges.push({ key: `${before}-${after}`, d: curve(a.c.x + a.c.w, rowY(a), b.c.x, rowY(b)) });
+    itemEdges.push({ key: `${before}-${after}`, ...link(a.c, rowY(a), b.c, rowY(b)) });
     const key = `${a.c.key}>${b.c.key}`;
     if (seen.has(key)) return;
     seen.add(key);
-    cardEdges.push({ key, d: curve(a.c.x + a.c.w, a.c.y + a.c.h / 2, b.c.x, b.c.y + b.c.h / 2) });
+    cardEdges.push({ key, ...link(a.c, a.c.y + a.c.h / 2, b.c, b.c.y + b.c.h / 2) });
   });
-  return { cardEdges, itemEdges };
+  return { cardEdges, itemEdges, bottom };
 }
 
 // 오른쪽 끝 → 왼쪽 끝 부드러운 곡선
 export function curve(x1, y1, x2, y2) {
   const dx = Math.max(BEND, Math.abs(x2 - x1) / 2);
   return `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+}
+
+// 거꾸로 — 오른쪽 아래로 내려가 y 줄을 따라 왼쪽으로, 다시 올라와 들어감
+function detour(x1, y1, x2, y2, y) {
+  return `M${x1} ${y1} C${x1 + BEND} ${y1}, ${x1 + BEND} ${y}, ${x1} ${y}`
+    + ` L${x2} ${y} C${x2 - BEND} ${y}, ${x2 - BEND} ${y2}, ${x2} ${y2}`;
 }
 
 // 같은 카드 안 — 왼쪽으로 휘었다 돌아옴

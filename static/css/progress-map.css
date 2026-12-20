@@ -15,6 +15,7 @@
   background-image: radial-gradient(var(--line) 1px, transparent 1px);
   background-size: 12px 12px;
 }
+.pm-scroll.pm-more { mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
 .pm-canvas { position: relative; }
 .pm-edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .pm-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.7; }
@@ -31,7 +32,7 @@
 }
 .pm-card-head { display: flex; align-items: center; gap: var(--sp-8); flex: none; min-width: 0; }
 .pm-cat {
-  font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  flex: none; max-width: 70%; font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pm-stage-dot {
@@ -41,7 +42,7 @@
 .pm-stage-dot.started { border-color: var(--accent); }
 .pm-stage-dot.done { border-color: var(--good); background: var(--good); }
 .pm-who {
-  margin-left: auto; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 0 var(--sp-8); border-radius: var(--r-pill);
   font-size: var(--fs-micro); font-weight: 600; line-height: var(--lh-heading);
   background: var(--softer); color: var(--accent);
@@ -60,7 +61,7 @@
 .pm-item.failed { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 .pm-item.waiting_user { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
 .pm-item.skipped .pm-item-title { color: var(--muted); text-decoration: line-through; }
-.pm-item-line, .pm-item-sub { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.pm-item-line, .pm-item-sub { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; overflow: hidden; }
 .pm-item-title {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--fs-sm); font-weight: 600; line-height: var(--lh-heading);
@@ -79,3 +80,4 @@
 .pm-badge.failed, .pm-run.failed { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
 .pm-badge.waiting_user, .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
 .pm-chip.warn { font-weight: 500; }
+.pm-chip, .pm-run { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

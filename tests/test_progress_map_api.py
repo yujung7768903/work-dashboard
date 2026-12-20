@@ -35,6 +35,17 @@ class ProgressMapApiTest(unittest.TestCase):
         self.assertEqual(card["claude_session_id"], "abcdef0123456789")
         self.assertEqual(card["items"][0]["status"], "running")
 
+    def test_external_cards_split_by_provider(self):
+        ext = lambda provider, model: [{"executor": "external", "provider": provider, "model": model}]
+        register_plan(self.con, self.todo, [{"category": "qa", "title": "QA", "items": [
+            {"title": "A", "runs": ext("codex", "gpt-5")},
+            {"title": "B", "runs": ext("gemini", "2.5-pro")},
+            {"title": "C", "runs": ext("codex", "gpt-5")},
+        ]}])
+        cards = self.get(f"/api/todos/{self.todo}/progress-map")["stages"][0]["cards"]
+        self.assertEqual([(c["provider"], c["model"], len(c["items"])) for c in cards],
+                         [("codex", "gpt-5", 2), ("gemini", "2.5-pro", 1)])
+
     def test_unknown_todo(self):
         with self.assertRaises(NotFound):
             self.get("/api/todos/9999/progress-map")

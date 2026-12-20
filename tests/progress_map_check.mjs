@@ -54,11 +54,43 @@ const payload = {
 }
 
 {
+  // 거꾸로 가는 선 — X(1@0, 3@2) · Y(2@1), 1→2→3. 카드를 가로지르지 않고 모든 카드 아래로 우회
+  const layout = layoutMap({ stages: [
+    { id: 1, category: "build", progress: {}, cards: [card("session", 7, [item(1, 0), item(3, 2)])] },
+    { id: 2, category: "qa", progress: {}, cards: [card(null, null, [item(2, 1)])] },
+  ], edges: [[1, 2], [2, 3]] });
+  const bottom = Math.max(...layout.cards.map((c) => c.y + c.h));
+  const low = (d) => Math.max(...d.match(/-?\d+(\.\d+)?/g).filter((_, i) => i % 2 === 1).map(Number));
+  for (const edges of [layout.itemEdges, layout.cardEdges]) {
+    const [forward, back] = edges;
+    assert.equal(forward.back, false);
+    assert.equal(back.back, true);
+    assert.ok(low(back.d) > bottom, `우회선이 카드 아래로: ${back.d}`);
+    assert.ok(Math.min(...back.d.match(/-?\d+(\.\d+)?/g).filter((_, i) => i % 2 === 0).map(Number)) >= 0, "왼쪽 밖으로 안 나감");
+  }
+  assert.ok(layout.height >= low(layout.itemEdges[1].d), "우회선이 캔버스 안");
+}
+
+{
+  // 외부 도구는 provider 가 다르면 레인도 따로
+  const layout = layoutMap({ stages: [{ id: 1, category: "qa", progress: {}, cards: [
+    card("external", null, [item(1, 0)], { provider: "codex" }),
+    card("external", null, [item(2, 0)], { provider: "gemini" }),
+  ] }], edges: [] });
+  assert.notEqual(layout.cards[0].lane, layout.cards[1].lane);
+  assert.ok(layout.cards[1].y > layout.cards[0].y);
+}
+
+{
+  // 3열이 상세 창(약 580px) 안에
+  assert.ok(MARGIN * 2 + 3 * CARD_W + 2 * COL_GAP <= 580);
+}
+
+{
   assert.equal(executorLabel(card("session", 7, [], { claude_session_id: "abcdef0123456789" })), "세션 abcdef01");
   assert.equal(executorLabel(card("subagent", null, [])), "서브에이전트");
   assert.equal(executorLabel(card(null, null, [])), "미정");
-  const external = card("external", null, [item(1, 0, { runs: [{ purpose: "primary", provider: "codex", model: "gpt-5" }] })]);
-  assert.equal(executorLabel(external), "codex gpt-5");
+  assert.equal(executorLabel(card("external", null, [], { provider: "codex", model: "gpt-5" })), "codex gpt-5");
   assert.equal(executorLabel(card("external", null, [item(1, 0)])), "외부 도구");
 }
 

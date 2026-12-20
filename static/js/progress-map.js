@@ -41,7 +41,9 @@ export function loadProgressMap(todoId, place) {
       section.append(...map);
       place(section);
     })
-    .catch(() => {});
+    .catch((error) => {
+      if (error.status !== 404) console.error(error);
+    });
 }
 
 // 머리(진행률·전환 버튼) + 지도. 단계가 없으면 null
@@ -56,6 +58,11 @@ export function renderProgressMap(payload, todoId) {
   canvas.append(svg, ...layout.cards.map((c) => cardNode(c, missed)));
   const scroller = element("div", "pm-scroll");
   scroller.append(canvas);
+  // 오른쪽에 더 있으면 흐림
+  const more = () =>
+    scroller.classList.toggle("pm-more", scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1);
+  scroller.addEventListener("scroll", more);
+  if (globalThis.ResizeObserver) new ResizeObserver(more).observe(scroller);
   return [head(payload, svg), scroller];
 }
 
@@ -159,9 +166,7 @@ export function executorLabel(card) {
   }
   if (card.executor === "subagent") return t("progressMap.subagent");
   if (card.executor === "external") {
-    const run = lastAttempt(card.items[0]?.runs ?? []);
-    const tool = [run?.provider, run?.model].filter(Boolean).join(" ");
-    return tool || t("progressMap.external");
+    return [card.provider, card.model].filter(Boolean).join(" ") || t("progressMap.external");
   }
   return t("progressMap.unassigned");
 }
@@ -188,10 +193,6 @@ export function itemView(item, missed = new Set()) {
 function runLabel(run) {
   const who = run.model || run.provider || (run.executor === "subagent" ? run.agent_ref : null);
   return [PURPOSES[run.purpose] ?? run.purpose, who].filter(Boolean).join(" · ");
-}
-
-function lastAttempt(runs) {
-  return runs.filter((run) => run.purpose !== "cross_check").at(-1);
 }
 
 function element(tag, className, text) {
