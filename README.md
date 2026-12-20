@@ -674,7 +674,7 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 | --- | --- |
 | `categories` | Top-level grouping. Does not affect priority. `google_list_id` links the Google list, `gtasks_enabled` is the per-category sync switch (off by default) |
 | `workspaces` | Legacy, empty after migration — a workspace became the top todo of its tree (background and goal moved into its note) |
-| `todos` | A todo (`role` NULL), a step of its parent todo (`role='step'`), or a hidden record (other roles). `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's decision/confirmation state; the view `manager_tasks` shows them under the manager's names. `google_task_id` links the Google task |
+| `todos` | A todo (`role` NULL) or a hidden record: a manager decision/confirmation envelope (`role='ask'`, `mgr_ask_id` → `item_asks`) or helper feedback (`role='feedback'`). `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's notification and answer state; the view `manager_tasks` shows them under the manager's names, and the trigger `manager_ask_sync` copies an envelope's answer, close and delivery to its `item_asks` row. `google_task_id` links the Google task |
 | `labels`, `todo_labels` | Labels describe a todo's nature; a todo can carry several |
 | `sessions` | Claude Code sessions, registered and updated by the hooks |
 | `stage_categories` | The nine fixed stage categories (plan, research, analysis, architecture, design, build, debug, qa, docs) |
