@@ -11,12 +11,13 @@ from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 
 STATUS_LABELS = {
-    "pending": "대기",
-    "running": "진행 중",
+    "todo": "대기",
+    "doing": "진행 중",
     "done": "완료",
     "failed": "실패",
     "skipped": "건너뜀",
-    "waiting_user": "결정 대기",
+    "pending_decision": "결정 대기",
+    "pending_confirm": "확인 대기",
 }
 PURPOSE_LABELS = {"cross_check": "(교차)", "retry": "(재시도)"}
 OPTION_SEP = "::"  # 선택지 라벨::설명
@@ -135,12 +136,16 @@ def _ask(con, args):
     for seq, raw in enumerate(args.option, start=1):
         label, _, detail = raw.partition(OPTION_SEP)
         options.append({"label": label, "detail": detail or None, "recommended": seq == args.recommend})
-    if not con.execute("SELECT 1 FROM stage_items WHERE id=?", (args.item_id,)).fetchone():
+    item = con.execute(
+        "SELECT s.todo_id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE i.id=?", (args.item_id,)
+    ).fetchone()
+    if not item:
         raise PlanError(f"없는 세부 할일: {args.item_id}")
     run_id = args.run or _running_run(con, args.item_id)
     if run_id is None:
         raise PlanError(f"항목 {args.item_id} 에 진행 중 수행이 없음 — --run 으로 답 받을 수행을 지정")
-    ask_id = progress.open_ask(con, args.item_id, args.kind, args.question, run_id=run_id, options=options)
+    ask_id = progress.open_ask(con, item["todo_id"], args.kind, args.question, item_id=args.item_id, run_id=run_id,
+                               session_id=os.environ.get(SESSION_ID_ENV), options=options)
     print(f"질문 {ask_id} 등록 (항목 {args.item_id})")
 
 

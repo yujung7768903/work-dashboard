@@ -39,12 +39,12 @@ CATEGORY_PALETTE = (
 )
 COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
 
-# review(확인 대기) = 작업은 끝났고 사람의 확인만 남은 것. done 이 아니므로 보드 진행률·
-# 구글 태스크에서는 열린 할일로 남고, 할 일이 아니므로 다음 할일에서는 빠진다
-TODO_STATUSES = ("todo", "doing", "review", "done")
+# 할일 상태 하나. pending_* 는 열린 질문(todo_asks)이 있을 때만 — app.progress.asks 가 함께 바꿈
+TODO_STATUSES = ("todo", "doing", "pending_decision", "pending_confirm", "done", "invalid")
 WORKSPACE_STATUSES = ("active", "inactive", "done")
-STATUS_TODO, STATUS_DOING, STATUS_REVIEW, STATUS_DONE = TODO_STATUSES
-# 손을 대야 하는(착수할 수 있는) 상태. review 는 손이 아니라 눈이 남은 것이라 뺀다
+STATUS_TODO, STATUS_DOING, STATUS_PENDING_DECISION, STATUS_PENDING_CONFIRM, STATUS_DONE, STATUS_INVALID = TODO_STATUSES
+CLOSED_STATUSES = (STATUS_DONE, STATUS_INVALID)
+# 손을 대야 하는(착수할 수 있는) 상태
 WORKABLE_STATUSES = (STATUS_TODO, STATUS_DOING)
 WORKSPACE_ACTIVE = WORKSPACE_STATUSES[0]
 

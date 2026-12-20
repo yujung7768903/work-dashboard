@@ -1,30 +1,57 @@
-"""매니저 봉투 행 ↔ 세부 할일 질문. 질문은 item_asks, 알림·전달 상태는 매니저 봉투(todos mgr_*)"""
+"""매니저·세션 질문 → todo_asks. 세션이 맡은 할일에 걸고, 그 할일에 열린 질문이 있으면 하위 할일에"""
 import json
 
-from app.db import ROLE_ASK
+from app.db import now
 from app.progress.asks import open_ask
 from app.progress.plan import _insert_item, _insert_stage, claim
 from app.progress.tx import write
 
 QUESTION_STAGE = ("plan", "결정·확인")
+CHILD_ORIGIN = "manager"
 
 
-def attach_ask(con, envelope_id, claude_session_id, kind, question, options=None, recommend=None):
-    """세션이 맡은 항목에 질문을 걸고 봉투를 그 할일 아래 숨김 → ask id. 세션에 할일이 없으면 None(봉투는 최상위 그대로)"""
+def attach_ask(con, claude_session_id, kind, question, options=None, recommend=None, title=None):
+    """세션이 맡은 할일에 질문 → (할일 id, ask id). 세션에 할일이 없으면 None
+    - 그 할일에 같은 질문이 열려 있으면 그대로, 다른 질문이 열려 있으면 하위 할일(title)을 만들어 그쪽에"""
     with write(con):
         session = con.execute("SELECT id FROM sessions WHERE claude_session_id=?", (claude_session_id,)).fetchone()
         run = _session_run(con, session["id"]) if session else None
         if run is None:
             return None
-        item_id, run_id = run["item_id"], run["id"]
-        if con.execute("SELECT 1 FROM item_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone():
-            item_id, run_id = _insert_item(con, run["stage_id"], question), None
-        ask_id = open_ask(con, item_id, kind, question, run_id=run_id, options=ask_options(options, recommend))
-        con.execute(
-            "UPDATE todos SET role=?, mgr_ask_id=?, parent_id=(SELECT todo_id FROM todo_stages WHERE id=?) WHERE id=?",
-            (ROLE_ASK, ask_id, run["stage_id"], envelope_id),
-        )
-    return ask_id
+        todo_id = run["todo_id"]
+        current = con.execute(
+            "SELECT id, question FROM todo_asks WHERE todo_id=? AND status='open'", (todo_id,)
+        ).fetchone()
+        if current and current["question"] == question:
+            return todo_id, current["id"]
+        choices = ask_options(options, recommend)
+        if current:
+            child = child_todo(con, todo_id, title or question, session_id=claude_session_id)
+            return child, open_ask(con, child, kind, question, session_id=claude_session_id, options=choices,
+                                   after="done")
+        return todo_id, open_ask(con, todo_id, kind, question, item_id=run["item_id"], run_id=run["id"],
+                                 session_id=claude_session_id, options=choices)
+
+
+def child_todo(con, parent_id, title, row_id=None, session_id=None):
+    """열린 질문을 하나 더 둘 하위 할일 → id. row_id 를 주면 그 행을 일반 하위 할일로 바꿈. 트랜잭션은 부르는 쪽"""
+    stamp = now()
+    if row_id is None:
+        row_id = con.execute(
+            "INSERT INTO todos(category_id, workspace_id, title, status, sort_order, created_at, updated_at, parent_id,"
+            " origin, mgr_session_id) SELECT category_id, workspace_id, ?, 'todo',"
+            " (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM todos), ?, ?, id, ?, ? FROM todos WHERE id=?",
+            (title, stamp, stamp, CHILD_ORIGIN, session_id, parent_id),
+        ).lastrowid
+    else:
+        con.execute("UPDATE todos SET role=NULL, status='todo', parent_id=? WHERE id=?", (parent_id, row_id))
+    con.execute(
+        "INSERT OR IGNORE INTO edges(src_kind, src_id, dst_kind, dst_id, relation, basis, evidence, state,"
+        " created_by, created_at, updated_at) VALUES('todo', ?, 'todo', ?, 'parent', 'background',"
+        " '열린 질문이 겹쳐 하위 할일로 둠', 'confirmed', 'manager', ?, ?)",
+        (str(parent_id), str(row_id), stamp, stamp),
+    )
+    return row_id
 
 
 def question_item(con, todo_id, title):
@@ -49,31 +76,8 @@ def ask_options(options, recommend=None):
     ]
 
 
-def ask_path(con, envelope_id):
-    """봉투 → {ask_id, todo_id, todo_title, stage_title, item_title, question}. 봉투가 아니면 None"""
-    row = con.execute(
-        "SELECT a.id AS ask_id, s.todo_id, t.title AS todo_title, s.title AS stage_title, i.title AS item_title,"
-        " a.question FROM todos e JOIN item_asks a ON a.id = e.mgr_ask_id JOIN stage_items i ON i.id = a.item_id"
-        " JOIN todo_stages s ON s.id = i.stage_id JOIN todos t ON t.id = s.todo_id WHERE e.id=?",
-        (envelope_id,),
-    ).fetchone()
-    return dict(row) if row else None
-
-
-def envelope_ids(con, todo_id):
-    """할일 항목에 걸린 질문의 봉투 id"""
-    return [
-        row[0]
-        for row in con.execute(
-            "SELECT e.id FROM todos e JOIN item_asks a ON a.id = e.mgr_ask_id JOIN stage_items i ON i.id = a.item_id"
-            " JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=? ORDER BY e.id",
-            (todo_id,),
-        )
-    ]
-
-
 def _session_run(con, session_id):
-    """세션의 running 수행, 없으면 끝나지 않은 세션만 최근 연결 할일에 claim 한 수행 → {id, item_id, stage_id}"""
+    """세션의 running 수행, 없으면 끝나지 않은 세션만 최근 연결 할일에 claim 한 수행 → {id, item_id, todo_id}"""
     running = _run(con, "r.session_id=? AND r.status='running' ORDER BY r.started_at DESC, r.id DESC", session_id)
     if running:
         return running
@@ -91,8 +95,8 @@ def _session_run(con, session_id):
 
 def _run(con, where, param):
     row = con.execute(
-        f"SELECT r.id, r.item_id, i.stage_id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
-        f" WHERE {where} LIMIT 1",
+        "SELECT r.id, r.item_id, s.todo_id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
+        f" JOIN todo_stages s ON s.id = i.stage_id WHERE {where} LIMIT 1",
         (param,),
     ).fetchone()
     return dict(row) if row else None
