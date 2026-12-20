@@ -256,6 +256,21 @@ runs and leaves the todo's status alone. `--past` links a finished
 history session as a done run under the todo's "이전 기록" stage and leaves the
 status alone.
 
+```bash
+python3 dash.py plan show <todo-id>                  # progress, stages, item states, run ids
+python3 dash.py plan add <todo-id> --json <file|->   # stages · items · after · planned runs, one transaction
+python3 dash.py plan start <run-id> [--agent-ref NAME] [--model M] [--provider P] [--cwd DIR]
+python3 dash.py plan done <run-id> [--result TEXT] [--done-count N]
+python3 dash.py plan fail <run-id> --reason TEXT
+python3 dash.py plan skip <item-id> --reason TEXT
+python3 dash.py plan ask <item-id> --kind decision|confirm --question TEXT [--option "label::detail" ...] [--recommend N]
+```
+
+`plan` writes the progress map. A session that takes a todo registers its plan
+first (the global `plan` skill holds the JSON shape and the per-category
+criteria); `--agent-ref` marks a run as a subagent's. `ask` sends the answer back
+to the item's running run unless `--run` says otherwise.
+
 Session arguments may be omitted: the CLI falls back to `CLAUDE_CODE_SESSION_ID`,
 which Claude Code sets for every process a session spawns.
 
@@ -299,8 +314,8 @@ one depends on the state of the board.
 
 | State | When | What is injected |
 | --- | --- | --- |
-| `classified` | The session holds a todo, or the branch's Jira ID names one | The top todo's note, the tree's todos, and scope rules |
-| `unclassified` | Anything else | Location, branch, categories, open trees, and that filing is not the session's job |
+| `classified` | The session holds a todo, or the branch's Jira ID names one | The top todo's note, the tree's todos, scope rules, and — when it holds the todo — to register a plan first |
+| `unclassified` | Anything else | Location, branch, open trees, and that filing is not the session's job |
 | `released` | Every todo this session claimed is `done`, or the session has no planned or running run left | Take new requests as a new todo, not on top of a finished one |
 
 Sessions do not classify themselves or add todos. Categories belong to todos
