@@ -193,6 +193,10 @@ def _change(con, todo_id, status, ask_sql=None, params=()):
 
 @contextmanager
 def _full_sync(con):
+    """안쪽 트랜잭션이면 바깥이 정한 값 그대로"""
+    if con.in_transaction:
+        yield
+        return
     previous = con.execute("PRAGMA synchronous").fetchone()[0]
     con.execute("PRAGMA synchronous=FULL")
     try:

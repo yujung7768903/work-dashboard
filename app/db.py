@@ -482,8 +482,9 @@ def _migrate(con):
     _add_todo_cwd_column(con)
     _add_todo_priority_column(con)
     _add_todo_parent_column(con)
-    from app import ranking
+    from app import ranking, tracking
     ranking.migrate(con)
+    tracking.migrate(con)
     _add_gtasks_columns(con)
     _rename_paused_status(con)
     _drop_session_workspace_column(con)
