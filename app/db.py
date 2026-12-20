@@ -586,14 +586,17 @@ def _status_asks_cutover(con):
 
 
 def _after_cutover(con):
-    """선행 할일 칸(mgr_after_ids) → 외부 조건만 blocked=external·조건 맥락으로, 나머지는 칸과 함께 버림. 잠금 → 백업 → 덤프 → 옮기기"""
+    """선행 할일 칸(mgr_after_ids) → 외부 조건만 blocked=external·조건 맥락으로, 나머지는 칸과 함께 버림. 잠금 → 백업 → 덤프 → 옮기기.
+    칸 값이 모두 비었으면 백업·덤프 없이 칸만 삭제"""
     if AFTER_COLUMN not in _todo_columns(con):
         return None
     con.commit()
     con.execute("BEGIN IMMEDIATE")
     try:
         counts = None
-        if AFTER_COLUMN in _todo_columns(con):
+        if AFTER_COLUMN in _todo_columns(con) and not _has_after_values(con):
+            _drop_after_column(con)
+        elif AFTER_COLUMN in _todo_columns(con):
             backup = _backup(con, "after")
             _dump_after(con, f"{backup}-after-ids.json")
             counts = _move_after(con)
@@ -602,6 +605,15 @@ def _after_cutover(con):
     except BaseException:
         con.rollback()
         raise
+
+
+def _has_after_values(con):
+    return bool(con.execute(f"SELECT 1 FROM todos WHERE COALESCE({AFTER_COLUMN}, '') <> '' LIMIT 1").fetchone())
+
+
+def _drop_after_column(con):
+    con.execute("DROP VIEW IF EXISTS manager_tasks")
+    con.execute(f"ALTER TABLE todos DROP COLUMN {AFTER_COLUMN}")
 
 
 def _dump_after(con, path):
@@ -614,7 +626,7 @@ def _dump_after(con, path):
 
 
 def _move_after(con):
-    """→ {"open": 선행이 걸린 열린 할일 수, "external": blocked=external 로 옮긴 수, "closed": 닫은 조건 확인 할일 수}. 트랜잭션은 부르는 쪽"""
+    """→ {"open": 선행이 걸린 열린 할일 수, "external": blocked=external 로 옮긴 수, "closed": 닫은 조건 확인 할일 수(열린 채 남은 것 포함)}. 트랜잭션은 부르는 쪽"""
     stamp = now()
     rows = con.execute(
         f"SELECT id, {AFTER_COLUMN} AS after_ids, mgr_blocked FROM todos"
@@ -643,14 +655,15 @@ def _move_after(con):
                 "INSERT INTO todo_contexts(todo_id, body, source, created_at) VALUES (?, ?, 'manager', ?)",
                 (row["id"], f"{CONDITION_PREFIX} {cond}", stamp),
             )
+    checks |= {row["id"] for row in con.execute(
+        "SELECT id FROM todos WHERE mgr_source=? AND status NOT IN ('done', 'invalid')", (PREREQ_SOURCE,))}
     for check in checks:
         con.execute("UPDATE todo_asks SET status='cancelled' WHERE todo_id=? AND status='open'", (check,))
         con.execute(
             "UPDATE todos SET status='invalid', mgr_reason=?, updated_at=? WHERE id=?",
             (CHECK_CLOSED_REASON, stamp, check),
         )
-    con.execute("DROP VIEW IF EXISTS manager_tasks")
-    con.execute(f"ALTER TABLE todos DROP COLUMN {AFTER_COLUMN}")
+    _drop_after_column(con)
     return {"open": len(rows), "external": moved, "closed": len(checks)}
 
 
