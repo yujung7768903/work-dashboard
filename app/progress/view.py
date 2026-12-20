@@ -1,0 +1,221 @@
+"""진행 지도 파생 값. 저장하지 않고 계산만"""
+from collections import defaultdict
+from itertools import combinations
+
+FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
+ATTEMPT_PURPOSES = ("primary", "retry")
+RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session_id", "agent_ref",
+            "result", "fail_reason", "done_count", "started_at", "completed_at")
+
+
+def item_status(con, item_id):
+    """skipped | waiting_user | running | done | failed | pending"""
+    skip = con.execute("SELECT skip_reason FROM stage_items WHERE id=?", (item_id,)).fetchone()
+    runs = [dict(r) for r in con.execute("SELECT * FROM stage_item_runs WHERE item_id=? ORDER BY id", (item_id,))]
+    open_ask = con.execute("SELECT 1 FROM item_asks WHERE item_id=? AND status='open'", (item_id,)).fetchone()
+    return _status(skip[0] if skip else None, runs, bool(open_ask))
+
+
+def progress(con, todo_id):
+    """{"done", "total", "percent"} — 이전 기록 단계 제외, 항목 없으면 percent None"""
+    snap = _load(con, todo_id)
+    return _progress([snap.status[i] for i in snap.items])
+
+
+def columns(con, todo_id):
+    """항목 id → 열(선행 최장 경로, 0부터)"""
+    return _columns(_load(con, todo_id))
+
+
+def stage_times(con, stage_id):
+    """(시작, 종료) — 최소 started_at, 모든 항목이 끝났을 때 최대 completed_at"""
+    todo_id = con.execute("SELECT todo_id FROM todo_stages WHERE id=?", (stage_id,)).fetchone()[0]
+    return _stage_times(_load(con, todo_id, include_records=True), stage_id)
+
+
+def map_payload(con, todo_id):
+    """진행 지도 화면 데이터 — 단계 × 실행 주체 카드, 선행 화살표, 놓친 병렬"""
+    snap = _load(con, todo_id)
+    cols = _columns(snap)
+    overall = _progress([snap.status[i] for i in snap.items])
+    todo = con.execute("SELECT status FROM todos WHERE id=?", (todo_id,)).fetchone()
+    return {
+        "progress": overall,
+        "stages": [_stage_payload(snap, stage, cols) for stage in snap.stages],
+        "edges": [[before, after] for after, befores in sorted(snap.after.items()) for before in sorted(befores)],
+        "missed_parallel": _missed_parallel(snap),
+        "needs_close": bool(overall["total"]) and overall["done"] == overall["total"]
+        and (todo is None or todo["status"] != "done"),
+    }
+
+
+class _Snapshot:
+    """할일 하나의 단계·항목·수행·선행·질문"""
+
+    def __init__(self):
+        self.stages = []
+        self.items = {}
+        self.runs = defaultdict(list)
+        self.after = defaultdict(set)
+        self.asks = defaultdict(list)
+        self.status = {}
+
+
+def _load(con, todo_id, include_records=False):
+    snap = _Snapshot()
+    record_filter = "" if include_records else " AND s.is_record=0"
+    snap.stages = [dict(r) for r in con.execute(
+        f"SELECT s.* FROM todo_stages s WHERE s.todo_id=?{record_filter} ORDER BY s.seq", (todo_id,))]
+    item_rows = con.execute(
+        "SELECT i.* FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
+        f" WHERE s.todo_id=?{record_filter} ORDER BY s.seq, i.seq", (todo_id,))
+    snap.items = {row["id"]: dict(row) for row in item_rows}
+    ids = tuple(snap.items)
+    if ids:
+        marks = ",".join("?" * len(ids))
+        for row in con.execute(f"SELECT * FROM stage_item_runs WHERE item_id IN ({marks}) ORDER BY id", ids):
+            snap.runs[row["item_id"]].append(dict(row))
+        for row in con.execute(f"SELECT item_id, after_item_id FROM item_dependencies WHERE item_id IN ({marks})", ids):
+            snap.after[row["item_id"]].add(row["after_item_id"])
+        for row in con.execute(f"SELECT * FROM item_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
+            snap.asks[row["item_id"]].append(_ask_payload(con, row))
+    for item_id, item in snap.items.items():
+        has_open = any(ask["status"] == "open" for ask in snap.asks[item_id])
+        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], has_open)
+    return snap
+
+
+def _status(skip_reason, runs, has_open_ask):
+    if skip_reason:
+        return "skipped"
+    if has_open_ask:
+        return "waiting_user"
+    if any(run["status"] == "running" for run in runs):
+        return "running"
+    tried = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["status"] != "planned"]
+    if tried and tried[-1]["status"] in ("done", "failed"):
+        return tried[-1]["status"]
+    return "pending"
+
+
+def _progress(statuses):
+    total = len(statuses)
+    done = sum(status in FINISHED_ITEM_STATUSES for status in statuses)
+    return {"done": done, "total": total, "percent": round(done * 100 / total) if total else None}
+
+
+def _columns(snap):
+    cols = {}
+
+    def col(item_id):
+        if item_id not in cols:
+            cols[item_id] = 1 + max((col(b) for b in snap.after[item_id] if b in snap.items), default=-1)
+        return cols[item_id]
+
+    for item_id in snap.items:
+        col(item_id)
+    return cols
+
+
+def _stage_times(snap, stage_id):
+    item_ids = [i for i, item in snap.items.items() if item["stage_id"] == stage_id]
+    runs = [run for i in item_ids for run in snap.runs[i]]
+    starts = [run["started_at"] for run in runs if run["started_at"]]
+    ends = [run["completed_at"] for run in runs if run["completed_at"]]
+    finished = item_ids and all(snap.status[i] in FINISHED_ITEM_STATUSES for i in item_ids)
+    return (min(starts) if starts else None, max(ends) if finished and ends else None)
+
+
+def _stage_payload(snap, stage, cols):
+    item_ids = [i for i, item in snap.items.items() if item["stage_id"] == stage["id"]]
+    cards = {}
+    for item_id in item_ids:
+        key = _executor_key(snap.runs[item_id])
+        cards.setdefault(key, []).append(_item_payload(snap, item_id, cols))
+    started, completed = _stage_times(snap, stage["id"])
+    return {
+        "id": stage["id"],
+        "category": stage["category_code"],
+        "title": stage["title"],
+        "progress": _progress([snap.status[i] for i in item_ids]),
+        "started_at": started,
+        "completed_at": completed,
+        "cards": [
+            {"executor": key[0], "session_id": key[1], "agent_ref": key[2], "items": items}
+            for key, items in cards.items()
+        ],
+    }
+
+
+def _executor_key(runs):
+    """카드 구분 — 마지막 primary/retry 수행의 실행 주체, 없으면 미정"""
+    attempts = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES]
+    if not attempts:
+        return (None, None, None)
+    last = attempts[-1]
+    return (last["executor"], last["session_id"], last["agent_ref"])
+
+
+def _item_payload(snap, item_id, cols):
+    item, runs = snap.items[item_id], snap.runs[item_id]
+    counted = [run["done_count"] for run in runs if run["done_count"] is not None]
+    failed = [run["fail_reason"] for run in runs if run["status"] == "failed"]
+    return {
+        "id": item_id,
+        "title": item["title"],
+        "status": snap.status[item_id],
+        "col": cols[item_id],
+        "target_count": item["target_count"],
+        "done_count": counted[-1] if counted else None,
+        "reason": item["skip_reason"] or (failed[-1] if failed else None),
+        "asks": snap.asks[item_id],
+        "runs": [{key: run[key] for key in RUN_KEYS} for run in runs],
+    }
+
+
+def _ask_payload(con, row):
+    ask = {key: row[key] for key in ("id", "kind", "question", "status", "version", "run_id",
+                                     "answer_option_id", "answer_text", "answered_at")}
+    ask["options"] = [dict(r) for r in con.execute(
+        "SELECT id, seq, label, detail, recommended FROM ask_options WHERE ask_id=? ORDER BY seq", (row["id"],))]
+    return ask
+
+
+def _missed_parallel(snap):
+    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍"""
+    spans = {i: _span(snap.runs[i]) for i in snap.items}
+    ready = {i: _ready_at(snap, i) for i in snap.items}
+    ancestors = {i: _ancestors(snap, i) for i in snap.items}
+    pairs = []
+    for a, b in combinations(sorted(snap.items), 2):
+        if not (spans[a] and spans[b]) or ready[a] != ready[b]:
+            continue
+        if a in ancestors[b] or b in ancestors[a]:
+            continue
+        if spans[a][1] <= spans[b][0] or spans[b][1] <= spans[a][0]:
+            pairs.append([a, b])
+    return pairs
+
+
+def _span(runs):
+    """primary/retry 수행 (최초 시작, 마지막 끝). 끝나지 않았으면 None"""
+    attempts = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["started_at"]]
+    if not attempts or any(run["completed_at"] is None for run in attempts):
+        return None
+    return (min(run["started_at"] for run in attempts), max(run["completed_at"] for run in attempts))
+
+
+def _ready_at(snap, item_id):
+    """시작 가능 시각 — 선행 항목의 마지막 끝 시각, 선행 없으면 None"""
+    spans = [_span(snap.runs[before]) for before in snap.after[item_id]]
+    return max((span[1] for span in spans if span), default=None)
+
+
+def _ancestors(snap, item_id):
+    seen, stack = set(), list(snap.after[item_id])
+    while stack:
+        node = stack.pop()
+        if node not in seen:
+            seen.add(node)
+            stack.extend(snap.after[node])
+    return seen
