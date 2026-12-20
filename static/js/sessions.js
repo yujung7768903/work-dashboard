@@ -115,7 +115,7 @@ export function openDetail(target) {
   if (target.footer) dialog.append(target.footer);
   if (!dialog.open) dialog.showModal();
   if (!target.todo && !target.session) {
-    fillPanes(panes, { session: null, messages: [], todos: [], worktrees: [], categories: [] }, target);
+    fillPanes(panes, { session: null, messages: [], todos: [], worktrees: [] }, target);
     draw();
     tree.setTarget({ todoId: null, solo: target.solo });
     return;
@@ -150,7 +150,7 @@ export function openDetail(target) {
 function fillPanes(panes, context, target) {
   const built = {
     [OVERVIEW_TAB]: overviewPane(context.todos),
-    [SESSION_TAB]: sessionPane({ ...context, notice: target.notice }),
+    [SESSION_TAB]: sessionPane(context),
     [WORKTREE_TAB]: worktreePane(context.worktrees),
   };
   Object.entries(built).forEach(([key, pane]) => {
@@ -162,11 +162,8 @@ function fillPanes(panes, context, target) {
 
 // 두 갈래 입력을 같은 모양으로 맞춘다 — 이후 렌더는 어디서 열렸는지 모른다
 async function loadContext(target) {
-  const categories = await api.getCategories();
-  const common = { categories };
   if (target.session) {
-    const detail = await api.getSession(target.session.id);
-    return { ...detail, ...common };
+    return api.getSession(target.session.id);
   }
   const { todo, sessions, worktrees } = await api.getTodo(target.todo.id);
   // 할일에서 열면 세션 탭은 그 할일을 마지막으로 잡은 세션을 보여준다
@@ -176,7 +173,6 @@ async function loadContext(target) {
     messages: detail?.messages ?? [],
     todos: [todo],
     worktrees,
-    ...common,
     // 할일에서 열면 세션 탭 머리도 개요와 같은 할일 표기를 쓴다
     fromTodo: true,
   };
@@ -702,29 +698,21 @@ function sessionPane(context) {
   const compose = composeSection(context.session, live);
   compose.render(context.messages, context.pending_question);
   pane.append(
-    headBlock(context.session, context.categories, context.fromTodo ? context.todos[0] : null),
-    classifyRow(context),
+    headBlock(context.session, context.fromTodo ? context.todos[0] : null),
     live,
     compose.node
   );
   return pane;
 }
 
-function headBlock(session, categories, todo) {
+function headBlock(session, todo) {
   const head = element("div", "dlg-head");
-  // 할일에서 열었으면 개요 탭과 같은 "#id | 제목". 세션에서 열었으면 그 세션 할일의 트리(맨 위 할일)+카테고리
+  // 할일에서 열었으면 개요 탭과 같은 "#id | 제목". 세션에서 열었으면 그 세션 할일의 트리(맨 위 할일)
   const title = element(
     "p",
     "dlg-title",
     todo ? `#${todo.id} | ${todo.title}` : session.root_title || UNCLASSIFIED_LABEL
   );
-  const category = todo ? null : categories.find((item) => item.id === session.category_id);
-  if (category) {
-    const pill = element("span", "session-cat", category.name);
-    // 색은 보드 라벨과 같은 --cat 규약. 없으면 CSS 기본 회색
-    if (category.color) pill.style.setProperty("--cat", category.color);
-    title.append(pill);
-  }
 
   const idRow = element("div", "session-id");
   const code = element("code", null, session.claude_session_id);
@@ -743,59 +731,6 @@ function metaLine(session) {
   return [session.cwd || t("session.noCwd"), session.git_branch || t("session.noBranch"), session.state].join(
     " · "
   );
-}
-
-function classifyRow(context) {
-  const { session } = context;
-  const row = element("div", "session-classify");
-  const select = targetSelect(session, context.categories);
-  // 방금 저장하고 다시 그린 팝업이면 끝났다는 안내를 이어서 보인다
-  const status = element("p", "session-status", context.notice ?? "");
-
-  const save = element("button", null, t("session.classifySave"));
-  save.addEventListener("click", async () => {
-    const fields = classifyFields(select.value);
-    if (!fields) {
-      status.textContent = t("session.classifyRequired");
-      return;
-    }
-    try {
-      status.textContent = t("session.classifying");
-      save.disabled = true;
-      await api.classifySession(session.id, fields);
-      save.disabled = false;
-      // 닫지 않고 같은 곳에서 다시 그린다 — 머리의 소속과 선택이 새 분류를 따라가고, 끝났다는 안내가 남는다
-      openDetail({
-        ...openedTarget,
-        tab: SESSION_TAB,
-        notice: t("session.classified"),
-      });
-    } catch (error) {
-      save.disabled = false;
-      status.textContent = error.message;
-    }
-  });
-  row.append(select, save, status);
-  return row;
-}
-
-function classifyFields(value) {
-  const [kind, id] = value.split(":");
-  if (kind === "c") return { category_id: Number(id) };
-  return null;
-}
-
-// 세션 분류는 카테고리만이다 — 어느 트리 일인지는 세션이 잡은 할일이 정한다
-function targetSelect(session, categories) {
-  const select = element("select", "session-target");
-  const placeholder = new Option(t("session.classifyPlaceholder"), "");
-  placeholder.disabled = true;
-  placeholder.selected = true;
-  select.add(placeholder);
-  categories.forEach((category) =>
-    select.add(new Option(category.name, `c:${category.id}`, false, session.category_id === category.id))
-  );
-  return select;
 }
 
 // known 은 이미 보여준 발화의 열쇠 집합. 없으면(첫 그림) 새 줄 표시를 안 한다

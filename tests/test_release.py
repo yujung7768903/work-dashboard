@@ -231,7 +231,6 @@ class ReleasedContextTest(unittest.TestCase):
         self.con = temp_db()
         self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
-        session_repo.classify(self.con, SID, category_name="개발")
 
     def test_no_linked_todo_stays_quiet(self):
         self.assertEqual("", session_link.released_context(self.con, SID))
@@ -267,7 +266,6 @@ class PromptHookTest(unittest.TestCase):
         self.con = temp_db(self.path)
         self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
-        session_repo.classify(self.con, SID, category_name="개발")
 
     def _run_hook(self):
         env = dict(os.environ, WORK_DASHBOARD_DB=self.path)

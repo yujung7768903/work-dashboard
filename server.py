@@ -33,7 +33,6 @@ from app.repositories import graph as graph_repo
 from app.repositories import gtasks_state
 from app.repositories import labels as label_repo
 from app.repositories import todos as todo_repo
-from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
 from app.services import (
     browse,
@@ -54,7 +53,6 @@ from app.services import (
     session_message,
     session_name,
     session_results,
-    spawn_link,
     task_report,
     todo_start,
     todo_tree,
@@ -383,14 +381,6 @@ def _route_patch(con, head, item_id, body):
     if head == "gtasks-categories":
         category_repo.set_gtasks_enabled(con, item_id, bool(body.get("enabled")))
         return gtasks_setup.panel(con)
-    if head == "sessions":
-        # 세션 분류는 카테고리만이다 — 워크스페이스는 없어졌다(사용자 결정 11-18). 옛 화면이 workspace_id 를
-        # 보내도 무시한다
-        session = session_repo.classify_by_ids(con, item_id, category_id=body.get("category_id"))
-        # 매니저 spawn 이 임시 자리에 만들어 둔 할일은 분류한 카테고리로 따라간다
-        spawn_link.follow_classification(con, session["claude_session_id"], session["category_id"])
-        session = session_repo.get_by_row_id(con, item_id)
-        return {**session, "created_todo": None}
     raise UnknownEndpoint("알 수 없는 엔드포인트")
 
 

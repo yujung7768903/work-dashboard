@@ -74,7 +74,6 @@ CREATE TABLE IF NOT EXISTS sessions(
     claude_session_id TEXT NOT NULL UNIQUE,
     cwd TEXT,
     git_branch TEXT,
-    category_id INTEGER REFERENCES categories(id),
     state TEXT NOT NULL DEFAULT 'idle',
     last_prompt TEXT,
     started_at TEXT NOT NULL,
@@ -465,6 +464,7 @@ def _migrate(con):
     _seed_categories(con)
     _seed_stage_categories(con)
     _progress_cutover(con)
+    _drop_session_category(con)
 
 
 @contextmanager
@@ -548,6 +548,14 @@ def _move_links_to_runs(con):
         con.execute("DROP TABLE session_todos")
         con.execute(SESSION_TODOS_VIEW)
         con.execute(GRAPH_EDGES_VIEW)
+
+
+def _drop_session_category(con):
+    """세션 카테고리 제거. 카테고리는 할일에만"""
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(sessions)")}
+    if "category_id" in columns:
+        con.execute("ALTER TABLE sessions DROP COLUMN category_id")
+        con.commit()
 
 
 def _rename_paused_status(con):

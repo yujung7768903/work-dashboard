@@ -37,6 +37,11 @@ class SessionSchemaTest(unittest.TestCase):
         }
         self.assertTrue({"sessions", "session_todos"} <= names)
 
+    def test_session_has_no_category_column(self):
+        con = temp_db()
+        columns = {row["name"] for row in con.execute("PRAGMA table_info(sessions)")}
+        self.assertNotIn("category_id", columns)
+
     def test_session_state_default_is_idle(self):
         con = temp_db()
         con.execute(
@@ -78,15 +83,10 @@ class SessionRepoTest(unittest.TestCase):
         self.assertEqual(created["state"], STATE_IDLE)
         self.assertEqual(created["cwd"], "/tmp")
 
-    def test_register_twice_updates_and_keeps_classification(self):
+    def test_register_twice_updates_location(self):
         session_repo.register(self.con, SID, cwd="/a")
-        self.con.execute(
-            "UPDATE sessions SET category_id=1 WHERE claude_session_id=?", (SID,)
-        )
-        self.con.commit()
         again = session_repo.register(self.con, SID, cwd="/b")
         self.assertEqual(again["cwd"], "/b")
-        self.assertEqual(again["category_id"], 1)
 
     def test_register_rejects_blank_id(self):
         with self.assertRaises(Validation):
@@ -128,7 +128,7 @@ class SessionRepoTest(unittest.TestCase):
         self.assertEqual(updated["last_prompt"], "여러 줄 지시")
 
 
-class SessionClassifyTest(unittest.TestCase):
+class SessionLinkTodoTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
         self.dev = category_repo.get_by_name(self.con, "개발")["id"]
@@ -136,17 +136,6 @@ class SessionClassifyTest(unittest.TestCase):
         # 워크스페이스는 없다 — 트리 맨 위 할일
         self.workspace = todo_repo.create(self.con, "KT 동시성", category_id=self.dev)
         session_repo.register(self.con, SID, cwd="/tmp")
-
-    def test_classify_category_only(self):
-        result = session_repo.classify(self.con, SID, category_name="운영")
-        self.assertEqual(result["category_id"], self.ops)
-        self.assertIsNone(result["workspace_id"])
-
-    def test_classify_ignores_workspace(self):
-        """옛 호출이 workspace_id 를 넘겨도 무시한다 — 분류는 카테고리만이다"""
-        result = session_repo.classify(self.con, SID, category_name="운영", workspace_id=MISSING_ID)
-        self.assertEqual(result["category_id"], self.ops)
-        self.assertIsNone(result["workspace_id"])
 
     def test_tree_comes_from_the_linked_todo(self):
         todo = todo_repo.create(self.con, "락", parent_id=self.workspace["id"])
@@ -163,38 +152,6 @@ class SessionClassifyTest(unittest.TestCase):
         session_repo.link_todo(self.con, SID, first["id"])
         session_repo.link_todo(self.con, SID, later["id"])
         self.assertEqual(session_repo.get(self.con, SID)["root_id"], other["id"])
-
-    def test_classify_rejects_bad_input(self):
-        for exc, why, call in (
-            (Validation, "카테고리 없음",
-             lambda: session_repo.classify(self.con, SID)),
-            (Validation, "워크스페이스만 줌 — 무시하므로 카테고리 없음과 같다",
-             lambda: session_repo.classify(self.con, SID, workspace_id=MISSING_ID)),
-            (NotFound, "없는 카테고리",
-             lambda: session_repo.classify(self.con, SID, category_name="없는카테고리")),
-            (NotFound, "없는 세션",
-             lambda: session_repo.classify(self.con, "gone", category_name="운영")),
-        ):
-            with self.subTest(why=why):
-                with self.assertRaises(exc):
-                    call()
-
-    def test_classify_by_ids_for_dashboard(self):
-        row_id = session_repo.get(self.con, SID)["id"]
-        result = session_repo.classify_by_ids(self.con, row_id, category_id=self.ops)
-        self.assertEqual(result["category_id"], self.ops)
-
-    def test_classify_by_ids_rejects_bad_input(self):
-        row_id = session_repo.get(self.con, SID)["id"]
-        for exc, why, call in (
-            (NotFound, "없는 세션",
-             lambda: session_repo.classify_by_ids(self.con, MISSING_ID, category_id=self.ops)),
-            (Validation, "카테고리 없음",
-             lambda: session_repo.classify_by_ids(self.con, row_id)),
-        ):
-            with self.subTest(why=why):
-                with self.assertRaises(exc):
-                    call()
 
     def test_link_todo_ignores_duplicate(self):
         todo = todo_repo.create(self.con, "락", parent_id=self.workspace["id"])
@@ -218,21 +175,13 @@ class SessionClassifyTest(unittest.TestCase):
         with self.assertRaises(NotFound):
             session_repo.link_todo(self.con, SID, MISSING_ID)
 
-    def test_count_unclassified(self):
-        session_repo.register(self.con, "sess-2")
-        session_repo.set_last_prompt(self.con, "sess-2", "무엇을 하나")
-        session_repo.classify(self.con, SID, category_name="운영")
-        self.assertEqual(session_repo.count_unclassified(self.con), 1)
-
     def test_list_active_carries_names(self):
         session_repo.set_last_prompt(self.con, SID, "무엇을 하나")
-        session_repo.classify(self.con, SID, category_name="개발")
         todo = todo_repo.create(self.con, "락", parent_id=self.workspace["id"])
         session_repo.link_todo(self.con, SID, todo["id"])
         row = session_repo.list_active(self.con)[0]
         self.assertEqual(row["root_title"], "KT 동시성")
         self.assertEqual(row["workspace_name"], "KT 동시성", "옛 CLI 용 별칭")
-        self.assertEqual(row["category_name"], "개발")
 
     def test_list_active_excludes_promptless(self):
         """spare(예열용) 프로세스도 SessionStart 로 등록된다 — 목록에 뜨면 안 됨"""
@@ -241,9 +190,6 @@ class SessionClassifyTest(unittest.TestCase):
     def test_list_active_excludes_empty_prompt(self):
         session_repo.set_last_prompt(self.con, SID, "")
         self.assertEqual(session_repo.list_active(self.con), [])
-
-    def test_count_unclassified_excludes_promptless(self):
-        self.assertEqual(session_repo.count_unclassified(self.con), 0)
 
 
 class SessionSweepTest(unittest.TestCase):
@@ -307,25 +253,9 @@ class SessionLinkTest(unittest.TestCase):
         self.assertIsNone(session_link.jira_from_branch("master"))
         self.assertIsNone(session_link.jira_from_branch(None))
 
-    def test_attach_by_branch_finds_the_tree(self):
-        """브랜치로 알 수 있는 것은 카테고리까지. 할일을 잡아야 그 트리 일감이 된다"""
-        session_repo.register(self.con, SID)
-        attached = session_link.attach_by_branch(self.con, SID, "feature/KT-1530-lock")
-        self.assertEqual(attached["category_id"], self.workspace["category_id"])
-        self.assertIsNone(attached["workspace_id"])
-
-    def test_attach_by_branch_returns_none_without_match(self):
-        session_repo.register(self.con, SID)
-        self.assertIsNone(session_link.attach_by_branch(self.con, SID, "master"))
-
-    def test_attach_by_branch_unknown_jira(self):
-        session_repo.register(self.con, SID)
-        self.assertIsNone(session_link.attach_by_branch(self.con, SID, "AB-1"))
-
     def test_classified_context_has_tree_note(self):
         """할일을 아직 안 잡았어도 브랜치 Jira 로 트리 컨텍스트(맨 위 할일 note)는 되찾아 준다"""
         session_repo.register(self.con, SID, git_branch="KT-1530")
-        session_link.attach_by_branch(self.con, SID, "KT-1530")
         text = session_link.render_context(self.con, SID)
         self.assertIn('state="classified"', text)
         self.assertIn("미연결:", text)
@@ -362,7 +292,7 @@ class SessionLinkTest(unittest.TestCase):
         session_repo.register(self.con, SID)
         session_repo.set_last_prompt(self.con, SID, "무엇을 하나")
         payload = session_link.active_payload(self.con)
-        self.assertEqual(payload["unclassified_count"], 1)
+        self.assertEqual(list(payload), ["sessions"])
         self.assertEqual(len(payload["sessions"]), 1)
 
 

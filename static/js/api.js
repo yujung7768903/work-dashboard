@@ -44,7 +44,6 @@ export const getNext = () => request("GET", "/next");
 export const getCategories = () => request("GET", "/categories");
 export const getSessions = () => request("GET", "/sessions");
 export const getSession = (id) => request("GET", `/sessions/${id}`);
-export const classifySession = (id, fields) => request("PATCH", `/sessions/${id}`, fields);
 export const getUsage = () => request("GET", "/usage");
 export const getWorktrees = (groupBy) => request("GET", `/worktrees?group_by=${groupBy}`);
 export const applyWorktree = (repo, branch) =>

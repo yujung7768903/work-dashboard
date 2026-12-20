@@ -332,9 +332,9 @@ button:disabled { color: var(--line); cursor: default; }
 #todo-view button.active { background: var(--softer); color: var(--accent); }
 
 /* 카테고리 색을 쓰는 요소들. --cat 은 JS 가 인라인으로 덮고, 없으면 기본값 */
-.group, .ws-card, .kanban-card, .session-cat { --cat: #aab0c4; }  /* 분류 전 = 옅은 회색 */
+.group, .ws-card, .kanban-card { --cat: #aab0c4; }  /* 분류 전 = 옅은 회색 */
 .cat-pill { --cat: #4e5468; }               /* 전체 라벨 = 중립 회색 */
-.group, .ws-card, .kanban-card, .cat-pill, .session-cat {
+.group, .ws-card, .kanban-card, .cat-pill {
   --cat-bg: color-mix(in srgb, var(--cat) var(--cat-mix), var(--surface));
   --cat-ink: color-mix(in srgb, var(--cat) 72%, var(--fg));
 }
@@ -1393,12 +1393,6 @@ html:has(#dir-browse-modal[open]) {
   font-size: var(--fs-body); font-weight: 700;
   line-height: var(--lh-heading); letter-spacing: -0.02em;
 }
-/* 제목 옆 카테고리 라벨. 보드 카드와 같은 --cat 규약을 쓴다 */
-.session-cat {
-  margin-left: var(--sp-8); padding: var(--sp-2) var(--sp-8); border-radius: var(--r-pill);
-  background-color: var(--cat-bg); color: var(--cat-ink);
-  font-size: var(--fs-micro); font-weight: 600; letter-spacing: 0;
-}
 .dlg-section { margin-top: var(--sp-20); }
 /* 팝업의 섹션 이름(History·착수 조건·note·Commit·최근 대화)은 같은 depth 라 같은 모양이다.
    본문 크기·본문 색을 그대로 쓴다 — 옅게 줄이면 이름이 아니라 곁가지로 읽힌다.
@@ -1449,9 +1443,6 @@ html:has(#dir-browse-modal[open]) {
   margin: var(--sp-4) 0 0; color: var(--muted); font-size: var(--fs-sm);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 세션 id 줄과 같은 폭을 쓰도록 select 가 남는 자리를 전부 먹는다 */
-.session-classify { display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; }
-.session-classify select { flex: 1; min-width: 0; }
 .session-status {
   flex-basis: 100%; margin: 0; color: var(--danger); font-size: var(--fs-sm);
 }

@@ -5,7 +5,6 @@
 1) 출처(원래 세션·매니저 할일)를 남기고 — 원래 세션이 잡고 있던 할일이 새 할일의 상위(계기) 제안이 된다
 2) 할일을 바로 만들어 수행 행(link_todo → progress.claim)으로 잇는다. 할일 통합 뒤 매니저 할일에서 띄운 세션이면 새 할일이 아니라
    그 할일의 단계(role='step')를 만들어 잇는다. 카테고리는 원래 세션 할일의 것, 모르면 임시 카테고리.
-   세션이 나중에 분류되면 그 임시 할일만 분류한 카테고리로 옮긴다(follow_classification)
 매니저는 이 모듈을 import 해 부른다(~/work/manager manager.py _launch)
 """
 import re
@@ -14,11 +13,9 @@ from app.constants import (
     SPAWN_FALLBACK_CATEGORY,
     SPAWN_NOTE_CHARS,
     SPAWN_PROVISIONAL_LINE,
-    SPAWN_PROVISIONAL_MARK,
     SPAWN_TODO_MARK,
-    STATUS_DONE,
 )
-from app.db import ROLE_STEP, UNIFIED_FLAG, meta_get, now, transaction
+from app.db import ROLE_STEP, UNIFIED_FLAG, meta_get, transaction
 from app.errors import NotFound
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
@@ -28,7 +25,6 @@ from app.services import auto_classify
 
 HELPER_PREFIX = re.compile(r"^보조\d+\s*\|\s*")
 PROVISIONAL_LINE = SPAWN_PROVISIONAL_LINE
-PROVISIONAL_MARK = SPAWN_PROVISIONAL_MARK  # 옛 줄도 이 머리로 시작한다
 
 
 def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task_id=None, detail=None):
@@ -98,39 +94,9 @@ def _step_note(task, manager_task_id, detail):
     return "\n".join(lines)
 
 
-def follow_classification(con, claude_session_id, category_id):
-    """세션이 분류되면 spawn 이 임시 자리에 만든 그 세션의 할일만 그 카테고리로 따라 옮긴다 → 옮긴 할일 id.
-    다른 할일은 건드리지 않는다 — 오래 산 세션이 여러 트리의 할일을 거쳐 왔을 수 있다"""
-    moved = []
-    if category_id is None:
-        return moved
-    for todo_id in session_repo.linked_todo_ids(con, claude_session_id):
-        todo = todo_repo.get(con, todo_id)
-        if not _provisional(todo) or category_id == todo["category_id"]:
-            continue
-        with transaction(con):
-            con.execute("UPDATE todos SET category_id=?, updated_at=? WHERE id=?", (category_id, now(), todo_id))
-        todo_repo.update(con, todo_id, note=_settled(todo["note"]))
-        moved.append(todo_id)
-    return moved
-
-
 def clean_title(title):
     """세션 이름 '보조N | 제목' 의 번호는 그 세션의 것이지 할일 제목이 아니다"""
     return HELPER_PREFIX.sub("", (title or "").strip()) or (title or "").strip()
-
-
-def _provisional(todo):
-    note = todo.get("note") or ""
-    return (
-        todo["status"] != STATUS_DONE
-        and note.startswith(SPAWN_TODO_MARK)
-        and PROVISIONAL_MARK in note
-    )
-
-
-def _settled(note):
-    return "\n".join(line for line in (note or "").splitlines() if not line.startswith(PROVISIONAL_MARK))
 
 
 def _note(origin, manager_task_id, detail):

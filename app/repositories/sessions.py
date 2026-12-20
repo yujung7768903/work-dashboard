@@ -5,9 +5,7 @@ from app import progress
 from app.constants import (
     ENDED_RETENTION_DAYS,
     LAST_PROMPT_MAX_CHARS,
-    SCOPE_REQUIRED_MSG,
     SESSION_STATES,
-    SPAWN_PROVISIONAL_MARK,
     STALE_IDLE_HOURS,
     STATE_ENDED,
     STATE_IDLE,
@@ -19,7 +17,6 @@ from app.constants import (
 )
 from app.db import now, transaction
 from app.errors import NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.services import lineage
 
@@ -30,17 +27,15 @@ ACTIVE_STATES = (STATE_WORKING, STATE_IDLE)
 LATEST_LINKED = """FROM session_todos st JOIN todos t ON t.id = st.todo_id
                    WHERE st.session_id = s.id
                    ORDER BY st.created_at DESC, st.todo_id DESC LIMIT 1"""
-WITH_NAMES = f"""SELECT s.*, c.name AS category_name,
-                (SELECT t.id {LATEST_LINKED}) AS linked_todo_id
-            FROM sessions s
-            LEFT JOIN categories c ON c.id = s.category_id"""
+WITH_NAMES = f"""SELECT s.*, (SELECT t.id {LATEST_LINKED}) AS linked_todo_id
+            FROM sessions s"""
 # 데몬이 미리 띄우는 spare 프로세스도 SessionStart 로 등록된다. 프롬프트가 한 번도
 # 없던 세션은 목록·미분류 집계 양쪽에서 같이 빠져야 개수와 목록이 어긋나지 않는다.
 PROMPTED = "COALESCE(last_prompt,'') <> ''"
 
 
 def register(con, claude_session_id, cwd=None, git_branch=None):
-    """없으면 생성, 있으면 위치·시각만 갱신. 분류는 건드리지 않음"""
+    """없으면 생성, 있으면 위치·시각만 갱신"""
     session_id = _clean_id(claude_session_id)
     stamp = now()
     existing = find(con, session_id)
@@ -142,38 +137,6 @@ def list_waiting(con):
     return [_named(con, r) for r in rows]
 
 
-def classify(con, claude_session_id, category_name=None, workspace_id=None):
-    """세션을 카테고리로 분류. workspace_id 는 옛 호출이 깨지지 않게 받기만 하고 무시한다 —
-    워크스페이스는 없어졌다(사용자 결정 11-18). 세션이 어느 트리 일감인지는 할일 연결로 정해진다
-    """
-    del workspace_id
-    get(con, claude_session_id)
-    category_id = _resolve_category(con, category_name)
-    with transaction(con):
-        con.execute(
-            "UPDATE sessions SET category_id=?, last_seen_at=? WHERE claude_session_id=?",
-            (category_id, now(), claude_session_id),
-        )
-    return get(con, claude_session_id)
-
-
-def classify_by_ids(con, session_row_id, category_id=None, workspace_id=None):
-    """대시보드에서 손으로 고칠 때. 내부 정수 id 로 받음. workspace_id 는 무시한다(classify 와 같음)"""
-    del workspace_id
-    if not _row_by_id(con, session_row_id):
-        raise NotFound("세션을 찾을 수 없습니다")
-    if category_id is not None:
-        category_repo.get(con, category_id)
-    else:
-        raise Validation(SCOPE_REQUIRED_MSG)
-    with transaction(con):
-        con.execute(
-            "UPDATE sessions SET category_id=?, last_seen_at=? WHERE id=?",
-            (category_id, now(), session_row_id),
-        )
-    return _row_by_id(con, session_row_id)
-
-
 def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
     """세션이 할일을 맡음 → 수행 행. 중복 연결은 기존 행 그대로.
 
@@ -201,25 +164,9 @@ def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
             progress.record_past_run(con, session["id"], todo_id)
         if claim:
             _claim(con, todo_id, target, stamp)
-        _inherit_category(con, session["id"], todo_id)
     # 매니저가 띄운 세션이면 출처 세션의 할일을 이 할일의 상위(계기)로 제안한다 — 처음 잡을 때만
     if fresh:
         graph_repo.apply_origin(con, claude_session_id, todo_id)
-
-
-def _inherit_category(con, session_row_id, todo_id):
-    """미분류 세션이 할일을 잡으면 그 할일의 카테고리를 받는다. 트랜잭션은 부르는 쪽.
-
-    할일을 잡았다는 것이 이 세션이 무슨 일을 하는지에 대한 가장 확실한 근거다 — 보조 세션은
-    spawn 이 할일을 이어 주지만 스스로 classify 를 안 하고 끝나 미분류로 남았다(11-18 46건).
-    이미 분류된 세션은 덮지 않고, spawn 임시 자리 할일의 카테고리는 사람이 고른 게 아니라 받지 않는다
-    """
-    con.execute(
-        "UPDATE sessions SET category_id=(SELECT category_id FROM todos WHERE id=?)"
-        " WHERE id=? AND category_id IS NULL"
-        " AND NOT EXISTS (SELECT 1 FROM todos WHERE id=? AND instr(COALESCE(note,''), ?) > 0)",
-        (todo_id, session_row_id, todo_id, SPAWN_PROVISIONAL_MARK),
-    )
 
 
 def _claim(con, todo_id, target, stamp):
@@ -257,18 +204,8 @@ def linked_todo_ids(con, claude_session_id):
     ]
 
 
-def count_unclassified(con):
-    return con.execute(
-        "SELECT COUNT(*) AS n FROM sessions WHERE category_id IS NULL"
-        f" AND {PROMPTED}"
-        f" AND state IN ({_placeholders(ACTIVE_STATES)})",
-        ACTIVE_STATES,
-    ).fetchone()["n"]
-
-
 def list_active(con):
-    """working/idle 중 프롬프트가 한 번이라도 있던 세션만.
-    카테고리·워크스페이스 이름을 붙여 목록용으로 반환"""
+    """working/idle 중 프롬프트가 한 번이라도 있던 세션만. 목록용"""
     rows = con.execute(
         f"""{WITH_NAMES}
             WHERE s.state IN ({_placeholders(ACTIVE_STATES)})
@@ -503,12 +440,6 @@ def _named(con, row):
     session["workspace_id"] = None
     session["workspace_name"] = session["root_title"]
     return session
-
-
-def _resolve_category(con, category_name):
-    if not category_name:
-        raise Validation(SCOPE_REQUIRED_MSG)
-    return category_repo.get_by_name(con, category_name)["id"]
 
 
 def _require_todo(con, todo_id):

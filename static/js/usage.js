@@ -677,11 +677,8 @@ function renderSessions(payload) {
     item.appendChild(tag("div", "u-sess-mark"));
     const body = tag("div", "u-sess-body");
     const scope = tag("div", "u-sess-scope", session.root_title || UNCLASSIFIED_LABEL);
-    // 카테고리·경과시간은 없어도 빈 칸으로 둔다. 조건부로 빼면 줄마다 열이 어긋난다
-    scope.append(
-      tag("span", "u-sess-cat", session.category_name || ""),
-      tag("span", "u-sess-ago", agoText(session.last_seen_at) || "")
-    );
+    // 경과시간은 없어도 빈 칸으로 둔다. 조건부로 빼면 줄마다 열이 어긋난다
+    scope.append(tag("span", "u-sess-ago", agoText(session.last_seen_at) || ""));
     body.append(scope, tag("p", "u-sess-prompt", session.last_prompt || t("usage.noPrompt")));
     item.appendChild(body);
     item.addEventListener("click", () => openDetail({ session }));
@@ -689,11 +686,6 @@ function renderSessions(payload) {
   });
   if (folded && !sessionsExpanded) {
     box.appendChild(tag("p", "u-caption", t("usage.moreSessions", { count: folded })));
-  }
-  if (payload.unclassified_count) {
-    box.appendChild(
-      tag("p", "u-sess-warn", t("session.unclassifiedCount", { count: payload.unclassified_count }))
-    );
   }
 }
 
