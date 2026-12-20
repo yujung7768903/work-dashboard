@@ -74,7 +74,7 @@ class AttachTest(unittest.TestCase):
 
 
 class ViewTest(unittest.TestCase):
-    """뷰 manager_tasks 가 할일의 마지막 질문을 싣는다"""
+    """뷰 manager_tasks 가 할일의 열린 질문, 없으면 마지막 질문을 싣는다"""
 
     def setUp(self):
         self.con = temp_db()
@@ -102,6 +102,14 @@ class ViewTest(unittest.TestCase):
         self.assertEqual((row["ask_status"], row["answer"], row["answer_choice"], row["answer_via"]),
                          ("answered", "가안", "A", "ui"))
         self.assertIsNone(row["delivered_at"])
+
+    def test_open_ask_wins_over_later_record(self):
+        from app.progress import record_answer
+
+        _, ask = attach_ask(self.con, "s1", "confirm", "로그인 해 주세요", None, None)
+        record_answer(self.con, self.todo, "confirm", "진행 상황", "하는 중", via="ui:progress", session_id="s1")
+        row = self.row()
+        self.assertEqual((row["ask_id"], row["ask_status"]), (ask, "open"))
 
 
 if __name__ == "__main__":

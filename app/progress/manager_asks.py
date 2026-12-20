@@ -44,8 +44,8 @@ def child_todo(con, parent_id, title, row_id=None, session_id=None):
     if row_id is None:
         row_id = con.execute(
             "INSERT INTO todos(category_id, workspace_id, title, status, sort_order, created_at, updated_at, parent_id,"
-            " origin, mgr_session_id) SELECT category_id, workspace_id, ?, 'todo',"
-            " (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM todos), ?, ?, id, ?, ? FROM todos WHERE id=?",
+            " origin, mgr_session_id, priority) SELECT category_id, workspace_id, ?, 'todo',"
+            " (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM todos), ?, ?, id, ?, ?, priority FROM todos WHERE id=?",
             (title, stamp, stamp, CHILD_ORIGIN, session_id, parent_id),
         ).lastrowid
     else:

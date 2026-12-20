@@ -1066,7 +1066,7 @@ def _add_manager_columns(con):
 
 # 매니저 할일 칸(mgr_*)·뷰 manager_tasks — 매니저 코드는 연결마다 이 뷰를 TEMP VIEW tasks 로 덮어 SQL 을 그대로 씀
 # - 할일 상태는 todos.status 하나, 매니저 할일·대시보드 할일을 구분하지 않음 → 뷰는 모든 할일
-# - 질문 칸은 그 할일의 마지막 질문(todo_asks), 읽기만 함. 질문 열기·답·취소는 app.progress.asks
+# - 질문 칸은 그 할일의 열린 질문, 없으면 마지막 질문(todo_asks), 읽기만 함. 질문 열기·답·취소는 app.progress.asks
 MANAGER_TASK_PLAIN = (
     "source", "source_ref", "session_id", "official", "reason", "notified_at", "plan", "plan_status", "plan_at",
     "open_target", "due_at", "due_unsure", "snooze_until", "hold_until", "hold_session", "handoff", "remind_at",
@@ -1108,7 +1108,8 @@ def manager_tasks_view_sql():
         "a.answer, a.answered_at, a.answered_via AS answer_via, a.delivered_at, "
         f"(SELECT {OPTION_KEY.format('o')} FROM ask_options o WHERE o.id = a.answer_option_id) AS answer_choice, "
         "t.id AS todo_id, t.origin, t.legacy_task_id, t.role, t.parent_id, t.queue_pos "
-        "FROM todos t LEFT JOIN todo_asks a ON a.id = (SELECT MAX(id) FROM todo_asks WHERE todo_id = t.id)"
+        "FROM todos t LEFT JOIN todo_asks a ON a.id = COALESCE((SELECT id FROM todo_asks WHERE todo_id = t.id"
+        " AND status = 'open'), (SELECT MAX(id) FROM todo_asks WHERE todo_id = t.id))"
     )
 
 
