@@ -4,6 +4,7 @@ import { t } from "./i18n.js";
 import { linkify } from "./linkify.js";
 import { decisionCard, labelled } from "./decision-answer.js";
 import { prereqChip, prereqList } from "./prereq.js";
+import { loadProgressMap } from "./progress-map.js";
 import { reportCard } from "./task-report.js";
 import { permissionCard } from "./permission-answer.js";
 import { todoActions, todoLabels, todoTags } from "./todo-actions.js";
@@ -245,6 +246,11 @@ function todoBlock(todo) {
   block.permissionSlot = element("div", "dlg-permissions");
   block.permissionSlot.hidden = true;
   fillTodoBlock(block, todo);
+  // 진행 지도는 계획이 있을 때만 맨 위에 끼운다
+  loadProgressMap(todo.id, (section) => {
+    block.mapSlot = section;
+    block.prepend(section);
+  });
   loadPermissions(block.permissionSlot, todo.id);
   loadDecisions(block.decisionSlot, todo.id);
   return block;
@@ -386,6 +392,7 @@ function fillTodoBlock(block, todo) {
   if (todo.needs_title) title.append(rawTitleMark());
   title.append(editButton(block, todo));
   block.replaceChildren(
+    ...(block.mapSlot ? [block.mapSlot] : []),
     title,
     // 붙은 라벨만 제목 바로 아래 한 줄로 — 별도 칸을 두지 않는다(사용자 지시 11-19). 켜고 끄기는 수정 화면에서
     ...todoTags(todo),
