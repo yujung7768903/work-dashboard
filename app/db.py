@@ -13,6 +13,7 @@ from app.constants import (
     DB_PATH_ENV,
     DEFAULT_DB_PATH,
     SEED_CATEGORIES,
+    STAGE_CATEGORIES,
 )
 from app.errors import Validation
 
@@ -73,18 +74,11 @@ CREATE TABLE IF NOT EXISTS sessions(
     claude_session_id TEXT NOT NULL UNIQUE,
     cwd TEXT,
     git_branch TEXT,
-    category_id INTEGER REFERENCES categories(id),
     state TEXT NOT NULL DEFAULT 'idle',
     last_prompt TEXT,
     started_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
     ended_at TEXT
-);
-CREATE TABLE IF NOT EXISTS session_todos(
-    session_id INTEGER NOT NULL REFERENCES sessions(id),
-    todo_id INTEGER NOT NULL REFERENCES todos(id),
-    created_at TEXT NOT NULL,
-    PRIMARY KEY(session_id, todo_id)
 );
 -- 한도 %는 어디에도 이력이 남지 않는다(사이드카는 매번 덮어씀). 추이를 그리려면
 -- 우리가 스냅샷을 쌓아야 한다. source_ts 는 사이드카의 timestamp 라, 같은 스냅샷이
@@ -164,15 +158,98 @@ CREATE TABLE IF NOT EXISTS edges(
 );
 CREATE INDEX IF NOT EXISTS edges_by_dst ON edges(dst_kind, dst_id, relation);
 CREATE INDEX IF NOT EXISTS edges_by_src ON edges(src_kind, src_id, relation);
--- 수행(세션 → 할일)은 session_todos 가 정본이다. 두 곳에 적지 않고 뷰로 합쳐 한 그래프로 본다
-CREATE VIEW IF NOT EXISTS graph_edges AS
-    SELECT id, src_kind, src_id, dst_kind, dst_id, relation, basis, evidence, state,
-           created_by, created_at, updated_at
-    FROM edges
-    UNION ALL
-    SELECT NULL, 'session', s.claude_session_id, 'todo', CAST(st.todo_id AS TEXT), 'performs',
-           NULL, NULL, 'confirmed', 'session', st.created_at, st.created_at
-    FROM session_todos st JOIN sessions s ON s.id = st.session_id;
+-- 진행 지도: 할일 → 단계 → 세부 할일 → 수행. 상태·진행률·열은 저장하지 않고 계산
+CREATE TABLE IF NOT EXISTS stage_categories(
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS todo_stages(
+    id INTEGER PRIMARY KEY,
+    todo_id INTEGER NOT NULL REFERENCES todos(id) ON DELETE CASCADE,
+    category_code TEXT NOT NULL REFERENCES stage_categories(code),
+    title TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    is_record INTEGER NOT NULL DEFAULT 0 CHECK(is_record IN (0,1)), -- 이전 기록 단계, 지도·진행률 제외
+    created_at TEXT NOT NULL,
+    UNIQUE(todo_id, seq)
+);
+CREATE TABLE IF NOT EXISTS stage_items(
+    id INTEGER PRIMARY KEY,
+    stage_id INTEGER NOT NULL REFERENCES todo_stages(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    target_count INTEGER CHECK(target_count IS NULL OR target_count > 0),
+    skip_reason TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(stage_id, seq)
+);
+CREATE TABLE IF NOT EXISTS item_dependencies(
+    item_id INTEGER NOT NULL REFERENCES stage_items(id) ON DELETE CASCADE,
+    after_item_id INTEGER NOT NULL REFERENCES stage_items(id) ON DELETE CASCADE,
+    PRIMARY KEY(item_id, after_item_id),
+    CHECK(item_id <> after_item_id)
+);
+CREATE TRIGGER IF NOT EXISTS item_dependencies_same_todo
+BEFORE INSERT ON item_dependencies
+WHEN (SELECT s.todo_id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE i.id = NEW.item_id)
+  IS NOT (SELECT s.todo_id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE i.id = NEW.after_item_id)
+BEGIN
+    SELECT RAISE(ABORT, 'dependency across todos');
+END;
+CREATE TABLE IF NOT EXISTS stage_item_runs(
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES stage_items(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL DEFAULT 'primary' CHECK(purpose IN ('primary','cross_check','retry')),
+    status TEXT NOT NULL DEFAULT 'planned'
+        CHECK(status IN ('planned','running','done','failed','cancelled')),
+    executor TEXT CHECK(executor IN ('session','subagent','external')), -- planned 에서만 NULL(미정)
+    provider TEXT,
+    model TEXT,
+    session_id INTEGER REFERENCES sessions(id),
+    agent_ref TEXT,
+    cwd TEXT,
+    result TEXT,
+    fail_reason TEXT,
+    done_count INTEGER CHECK(done_count IS NULL OR done_count >= 0),
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT,
+    CHECK(status <> 'failed' OR fail_reason IS NOT NULL),
+    CHECK((status IN ('done','failed','cancelled')) = (completed_at IS NOT NULL)),
+    CHECK(status = 'planned' OR started_at IS NOT NULL),
+    CHECK(status = 'planned' OR executor IS NOT NULL),
+    CHECK(executor IS NULL OR executor <> 'subagent' OR agent_ref IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_running_primary
+    ON stage_item_runs(item_id, purpose) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS stage_item_runs_by_session ON stage_item_runs(session_id);
+CREATE TABLE IF NOT EXISTS item_asks(
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES stage_items(id) ON DELETE CASCADE,
+    run_id INTEGER REFERENCES stage_item_runs(id), -- 답을 돌려보낼 수행
+    kind TEXT NOT NULL CHECK(kind IN ('decision','confirm')),
+    question TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','answered','cancelled')),
+    answer_option_id INTEGER REFERENCES ask_options(id),
+    answer_text TEXT,
+    answered_via TEXT,
+    answered_at TEXT,
+    delivered_at TEXT,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    CHECK(status <> 'answered' OR answered_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_ask ON item_asks(item_id) WHERE status = 'open';
+CREATE TABLE IF NOT EXISTS ask_options(
+    id INTEGER PRIMARY KEY,
+    ask_id INTEGER NOT NULL REFERENCES item_asks(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    detail TEXT,
+    recommended INTEGER NOT NULL DEFAULT 0 CHECK(recommended IN (0,1)),
+    UNIQUE(ask_id, seq)
+);
 -- 매니저 spawn 이 띄운 세션이 어디서 왔는지. 띄우는 순간에는 그 세션의 할일이 아직 없을 수 있어
 -- 출처만 적어 두고, 세션이 할일을 잡으면(link_todo) 출처 세션의 할일을 상위 제안으로 잇는다
 CREATE TABLE IF NOT EXISTS session_origins(
@@ -201,8 +278,31 @@ CREATE TABLE IF NOT EXISTS gtasks_state(
     updated_at TEXT NOT NULL
 );
 """
+# 세션 ↔ 할일 연결. 수행 행에서 계산, 세션·할일별 최초 시각
+SESSION_TODOS_VIEW = """
+CREATE VIEW IF NOT EXISTS session_todos AS
+    SELECT r.session_id AS session_id, s.todo_id AS todo_id, MIN(r.created_at) AS created_at
+    FROM stage_item_runs r
+    JOIN stage_items i ON i.id = r.item_id
+    JOIN todo_stages s ON s.id = i.stage_id
+    WHERE r.session_id IS NOT NULL
+    GROUP BY r.session_id, s.todo_id
+"""
+# 관계 그래프 = edges + 수행(session_todos). 그래프 DB 로 옮길 때 관계로 그대로 내보냄
+GRAPH_EDGES_VIEW = """
+CREATE VIEW IF NOT EXISTS graph_edges AS
+    SELECT id, src_kind, src_id, dst_kind, dst_id, relation, basis, evidence, state,
+           created_by, created_at, updated_at
+    FROM edges
+    UNION ALL
+    SELECT NULL, 'session', s.claude_session_id, 'todo', CAST(st.todo_id AS TEXT), 'performs',
+           NULL, NULL, 'confirmed', 'session', st.created_at, st.created_at
+    FROM session_todos st JOIN sessions s ON s.id = st.session_id
+"""
+SCHEMA += SESSION_TODOS_VIEW + ";" + GRAPH_EDGES_VIEW + ";"
 
 SEEDED_FLAG = "categories_seeded"
+PROGRESS_FLAG = "progress_tables"
 
 
 def now():
@@ -362,11 +462,16 @@ def _migrate(con):
     _drop_subtasks_table(con)
     _migrate_parent_edges(con)
     _seed_categories(con)
+    _seed_stage_categories(con)
+    _progress_cutover(con)
+    _drop_session_category(con)
 
 
 @contextmanager
 def transaction(con):
-    """실패 시 롤백. 짧게 유지"""
+    """실패 시 롤백. 짧게 유지. 첫 문장 전에 BEGIN — 안쪽 progress.write 가 따로 커밋하지 않게"""
+    if not con.in_transaction:
+        con.execute("BEGIN")
     try:
         yield con
         con.commit()
@@ -403,6 +508,63 @@ def _seed_categories(con):
             (name, order, palette_color(order), stamp),
         )
     meta_set(con, SEEDED_FLAG, stamp)
+
+
+def _seed_stage_categories(con):
+    """진행 지도 단계 카테고리. 고정 목록이라 매번 빠진 것만 채움"""
+    con.executemany("INSERT OR IGNORE INTO stage_categories(code, name) VALUES(?,?)", STAGE_CATEGORIES)
+    con.commit()
+
+
+def _progress_cutover(con):
+    """session_todos 테이블 → 수행 행 VIEW. 옛 테이블이 있으면 백업 후 한 트랜잭션으로, 한 번만"""
+    if meta_get(con, PROGRESS_FLAG):
+        return
+    if _is_legacy_links(con):
+        _backup(con, "progress")
+    from app.progress import record_past_run, write  # app.progress 가 app.db 를 import
+
+    with write(con):
+        if meta_get(con, PROGRESS_FLAG):
+            return
+        if _is_legacy_links(con):
+            _move_links_to_runs(con, record_past_run)
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_FLAG, now()))
+
+
+def _is_legacy_links(con):
+    row = con.execute("SELECT type FROM sqlite_master WHERE name='session_todos'").fetchone()
+    return bool(row) and row["type"] == "table"
+
+
+def _backup(con, label):
+    """DB 파일 옆 <db>.bak-<label>-<YYYYMMDDHHMMSS>"""
+    path = con.execute("PRAGMA database_list").fetchone()["file"]
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    target = sqlite3.connect(f"{path}.bak-{label}-{stamp}")
+    try:
+        con.backup(target)
+    finally:
+        target.close()
+
+
+def _move_links_to_runs(con, record_past_run):
+    """연결마다 이전 기록 항목의 done 수행, 그 뒤 테이블을 VIEW 로 교체. 트랜잭션은 부르는 쪽"""
+    links = con.execute("SELECT session_id, todo_id, created_at FROM session_todos ORDER BY created_at").fetchall()
+    for link in links:
+        record_past_run(con, link["session_id"], link["todo_id"], at=link["created_at"])
+    con.execute("DROP VIEW IF EXISTS graph_edges")
+    con.execute("DROP TABLE session_todos")
+    con.execute(SESSION_TODOS_VIEW)
+    con.execute(GRAPH_EDGES_VIEW)
+
+
+def _drop_session_category(con):
+    """세션 카테고리 제거. 카테고리는 할일에만"""
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(sessions)")}
+    if "category_id" in columns:
+        con.execute("ALTER TABLE sessions DROP COLUMN category_id")
+        con.commit()
 
 
 def _rename_paused_status(con):

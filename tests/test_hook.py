@@ -9,7 +9,7 @@ from app.db import connect
 from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_link
+from app.services import auto_classify, session_link
 from tests.support import temp_db_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,9 +74,16 @@ class HookTest(unittest.TestCase):
         _, out = self.run_hook("UserPromptSubmit", {"session_id": SID, "prompt": "x"})
         self.assertEqual(out.strip(), "")
 
+    def test_hook_does_not_classify_session(self):
+        self.run_hook("SessionStart", {"session_id": SID, "cwd": "/tmp"})
+        self.run_hook("UserPromptSubmit", {"session_id": SID, "prompt": "운영 배포 점검"})
+        code, _ = self.run_hook("Stop", {"session_id": SID, "cwd": "/tmp"})
+        self.assertEqual(code, 0)
+        self.assertNotIn("category_id", session_repo.get(self.con, SID))
+        self.assertFalse(hasattr(auto_classify, "auto_classify_session"))
+
     def test_prompt_submit_silent_after_classified(self):
         self.run_hook("SessionStart", {"session_id": SID, "cwd": "/tmp"})
-        session_repo.classify(self.con, SID, category_name="운영")
         _, out = self.run_hook("UserPromptSubmit", {"session_id": SID, "prompt": "x"})
         self.assertEqual(out.strip(), "")
 

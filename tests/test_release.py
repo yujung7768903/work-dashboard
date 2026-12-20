@@ -7,7 +7,7 @@ import time
 import unittest
 import unittest.mock
 
-from app.constants import STATUS_DONE, STATUS_TODO
+from app.constants import STATUS_TODO
 from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -43,16 +43,24 @@ class FinishTest(unittest.TestCase):
         session_repo.link_todo(self.con, SID, todo["id"])
         return todo["id"]
 
-    def test_linked_todos_become_done(self):
+    def test_session_runs_finish_and_todo_stays_open(self):
         todo_id = self._linked_todo()
         result = release.finish(self.con, SID)
-        self.assertEqual([todo_id], result["todos"])
-        self.assertEqual(STATUS_DONE, todo_repo.get(self.con, todo_id)["status"])
+        self.assertEqual([], result["todos"])
+        self.assertEqual(1, len(result["runs"]))
+        self.assertEqual("done", self.con.execute("SELECT status FROM stage_item_runs").fetchone()[0])
+        self.assertEqual("doing", todo_repo.get(self.con, todo_id)["status"])
 
-    def test_already_done_todo_is_not_reported_again(self):
+    def test_close_todos_marks_linked_todo_done(self):
         todo_id = self._linked_todo()
-        todo_repo.update(self.con, todo_id, status=STATUS_DONE)
-        self.assertEqual([], release.finish(self.con, SID)["todos"])
+        result = release.finish(self.con, SID, close_todos=True)
+        self.assertEqual([todo_id], result["todos"])
+        self.assertEqual("done", todo_repo.get(self.con, todo_id)["status"])
+
+    def test_finished_runs_are_not_reported_again(self):
+        self._linked_todo()
+        release.finish(self.con, SID)
+        self.assertEqual([], release.finish(self.con, SID)["runs"])
 
     def test_unlinked_todo_is_untouched(self):
         other = todo_repo.create(self.con, "남의 할일", category_id=self.category)
@@ -231,7 +239,6 @@ class ReleasedContextTest(unittest.TestCase):
         self.con = temp_db()
         self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
-        session_repo.classify(self.con, SID, category_name="개발")
 
     def test_no_linked_todo_stays_quiet(self):
         self.assertEqual("", session_link.released_context(self.con, SID))
@@ -267,7 +274,6 @@ class PromptHookTest(unittest.TestCase):
         self.con = temp_db(self.path)
         self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
-        session_repo.classify(self.con, SID, category_name="개발")
 
     def _run_hook(self):
         env = dict(os.environ, WORK_DASHBOARD_DB=self.path)
@@ -325,9 +331,9 @@ class CliTest(unittest.TestCase):
         todo = todo_repo.create(con, "할일", category_id=category_repo.get_by_name(con, "개발")["id"])
         session_repo.link_todo(con, SID, todo["id"])
         out = self._dash(path, "finish", SID)
-        self.assertIn(f"완료한 할일: {todo['id']}. {todo['title']}", out)
+        self.assertIn("완료한 할일: (없음)", out)
+        self.assertIn("끝낸 수행: 1건", out)
         self.assertIn("종료한 프로세스: (없음)", out)
-        self.assertEqual(STATUS_DONE, todo_repo.get(con, todo["id"])["status"])
 
     def test_finish_says_where_it_looked_when_it_found_nothing(self):
         """(없음) 만 찍으면 서버가 남은 것을 아무도 모른다"""

@@ -12,7 +12,7 @@ from unittest import mock
 
 import dash
 import server
-from app import evidence
+from app import evidence, progress
 from app.constants import (
     DB_PATH_ENV,
     NODE_DOC,
@@ -252,9 +252,7 @@ class ResultFixture(unittest.TestCase):
         self.session_row = session_repo.find(self.con, SID)["id"]
 
     def link(self, todo, at):
-        self.con.execute("INSERT INTO session_todos(session_id, todo_id, created_at) VALUES(?,?,?)",
-                         (self.session_row, todo["id"], at))
-        self.con.commit()
+        progress.record_past_run(self.con, self.session_row, todo["id"], at=at)
 
     def results_of(self, todo):
         forest = todo_tree.forest(self.con)

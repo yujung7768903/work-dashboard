@@ -44,34 +44,17 @@ class SpawnLinkTest(unittest.TestCase):
         self.assertEqual((edges[0]["src_id"], edges[0]["dst_id"], edges[0]["state"]),
                          (str(origin["id"]), str(todo["id"]), EDGE_PROPOSED))
 
-    def test_spawn_without_origin_goes_to_fallback_category_and_follows_classification(self):
+    def test_spawn_without_origin_goes_to_fallback_category(self):
         category_repo.create(self.con, SPAWN_FALLBACK_CATEGORY)
         todo = spawn_link.on_spawn(self.con, "spawned-2", "보조1 | 팀즈 문의 확인", None, 166, "한국일보 체크 시 미노출")
         fallback = category_repo.get_by_name(self.con, SPAWN_FALLBACK_CATEGORY)
         self.assertEqual(todo["category_id"], fallback["id"])
         self.assertIn(spawn_link.PROVISIONAL_LINE, todo["note"])
-        # 세션이 분류되면 임시 할일만 그 카테고리로 따라간다
-        self.assertEqual(spawn_link.follow_classification(self.con, "spawned-2", self.other["id"]), [todo["id"]])
-        moved = todo_repo.get(self.con, todo["id"])
-        self.assertEqual(moved["category_id"], self.other["id"])
-        self.assertNotIn(spawn_link.PROVISIONAL_LINE, moved["note"])
-        # 한 번 자리를 잡으면 다시 분류해도 옮기지 않는다
-        self.assertEqual(spawn_link.follow_classification(self.con, "spawned-2", self.category["id"]), [])
 
-    def test_old_provisional_line_still_follows(self):
-        """워크스페이스가 있던 때 note 에 남은 임시 자리 줄도 알아본다"""
-        todo = spawn_link.on_spawn(self.con, "spawned-5", "보조1 | 옛 할일")
-        old = "자리: 임시 카테고리 — 이 세션이 분류하면 그 워크스페이스·카테고리로 옮겨진다"
-        todo_repo.update(self.con, todo["id"], note=todo["note"].replace(spawn_link.PROVISIONAL_LINE, old))
-        self.assertEqual(spawn_link.follow_classification(self.con, "spawned-5", self.other["id"]), [todo["id"]])
-
-    def test_category_only_classification_moves_category(self):
+    def test_missing_fallback_uses_first_category(self):
         # 임시 카테고리가 지워졌으면 맨 앞 카테고리 — 할일은 카테고리 없이 만들 수 없다
         todo = spawn_link.on_spawn(self.con, "spawned-3", "보조2 | 로그 확인")
         self.assertEqual(todo["category_id"], self.category["id"])
-        target = category_repo.list_all(self.con)[1]
-        spawn_link.follow_classification(self.con, "spawned-3", target["id"])
-        self.assertEqual(todo_repo.get(self.con, todo["id"])["category_id"], target["id"])
 
     def test_session_that_already_holds_a_todo_gets_no_new_one(self):
         self._origin()
@@ -84,13 +67,6 @@ class SpawnLinkTest(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0], before)
         # 출처는 남아 이미 잡은 할일에도 상위 제안이 붙는다
         self.assertTrue(any(e["created_by"] == BY_SPAWN for e in graph_repo.list_edges(self.con)))
-
-    def test_ordinary_todos_do_not_follow_classification(self):
-        loose = todo_repo.create(self.con, "보통 할일", category_id=self.category["id"])
-        session_repo.register(self.con, "sess", cwd="/tmp")
-        session_repo.link_todo(self.con, "sess", loose["id"])
-        self.assertEqual(spawn_link.follow_classification(self.con, "sess", self.other["id"]), [])
-        self.assertEqual(todo_repo.get(self.con, loose["id"])["category_id"], self.category["id"])
 
     def test_manager_tab_strips_the_new_spawn_paragraph(self):
         self.assertIn("DASH_TODO", manager_links.SPAWN_SUFFIXES)

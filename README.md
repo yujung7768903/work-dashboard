@@ -9,7 +9,7 @@ file. No frameworks, no bundler, no `pip install`.
 Work is a forest of todos. A todo with no parent is the top of its own tree;
 background, purpose and goal live in that top todo's note, and the steps of a
 todo (derived requests, decisions, confirmations) hang under it. Every Claude
-Code session is registered, gets a category, and is linked by the manager to
+Code session is registered and is linked by the manager to
 the todo (or step) it is working on, so the tree always shows what is running and
 the next session knows where things stand. There are no workspaces and no board
 any more.
@@ -48,7 +48,7 @@ token and cost trends.
 - **Worktree lifecycle** — see each git worktree's state and commits, and start,
   restart or stop its dev server from the worktree tab.
 - **One-command merge** — status check → pull the target branch in → run tests →
-  merge → release the todo, the server and the branch, in that order.
+  merge → release the todo, the session's runs, the server and the branch, in that order.
 - **Manager view** — read-only list of what runs without you (crontab, the
   manager's periodic check, SRE checks) with next run and last result, plus the
   manager's helper sessions and the decisions waiting for you, and a daily
@@ -210,7 +210,7 @@ Clicking a todo row or a session row opens the same dialog with three tabs:
 | Dialog tab | What it holds |
 | --- | --- |
 | Overview | Title, history, preconditions and the full context note. URLs in the note open in a new tab; absolute paths (`~/…`, `/…`) open the file manager on the machine running the server |
-| Session | Session id, location, the last 10 exchanges, workspace/category assignment, and an input box that sends text to the running Claude session. While Claude waits on a multiple-choice question, the choices appear as buttons: picking fills the box, Send answers. An ended session is relaunched with `--resume` |
+| Session | Session id, location, the last 10 exchanges, and an input box that sends text to the running Claude session. While Claude waits on a multiple-choice question, the choices appear as buttons: picking fills the box, Send answers. An ended session is relaunched with `--resume` |
 | Worktree | The worktrees this todo used — state, history and commits |
 
 ## The CLI
@@ -249,10 +249,12 @@ python3 dash.py show-note <todo-id>                  # the full context note
 ```
 
 `link-todo` declares that the session has started that todo and moves it to
-`doing`. Link only what is actually being worked on — `merge` closes every todo
-linked to the session, so a follow-up todo created for later stays unlinked
-until the session that picks it up links it. `--past` links a finished history
-session and leaves the status alone.
+`doing`, and records a running run for that session on the todo's progress map
+(a "계획 세우기" item when there is no plan yet). `merge` closes every todo
+linked to the session and finishes its running runs; `finish` only finishes the
+runs and leaves the todo's status alone. `--past` links a finished
+history session as a done run under the todo's "이전 기록" stage and leaves the
+status alone.
 
 Session arguments may be omitted: the CLI falls back to `CLAUDE_CODE_SESSION_ID`,
 which Claude Code sets for every process a session spawns.
@@ -264,7 +266,7 @@ python3 dash.py merge                        # check → pull target in → test
 python3 dash.py merge --message "title"      # merge commit title
 python3 dash.py merge --test "npm test"      # a repository without tests/__main__.py
 python3 dash.py merge --no-test
-python3 dash.py finish [--worktree PATH]     # release only: todo done + server stopped
+python3 dash.py finish [--worktree PATH]     # release only: session runs done + server stopped
 python3 dash.py statusline <session> [--cwd PATH]
 ```
 
@@ -299,10 +301,10 @@ one depends on the state of the board.
 | --- | --- | --- |
 | `classified` | The session holds a todo, or the branch's Jira ID names one | The top todo's note, the tree's todos, and scope rules |
 | `unclassified` | Anything else | Location, branch, categories, open trees, and that filing is not the session's job |
-| `released` | Every todo this session claimed is `done` | Take new requests as a new todo, not on top of a finished one |
+| `released` | Every todo this session claimed is `done`, or the session has no planned or running run left | Take new requests as a new todo, not on top of a finished one |
 
-Sessions do not classify themselves or add todos. The dashboard assigns the
-session's category, and the manager links the session to its todo (or a step of
+Sessions do not classify themselves or add todos. Categories belong to todos
+only, and the manager links the session to its todo (or a step of
 it). The hook only reminds a session whose todos are all done not to pile new
 work on them.
 
@@ -467,8 +469,7 @@ and nothing is allowed automatically.
 ### Session names follow todo titles
 
 A session linked to a todo is named `#<id> | <title>`, the same name a todo's
-**Start** gives its job at launch. Linking a todo (`link-todo`, or classifying a session into a
-workspace from the web) and editing a title (the dialog, `edit-todo`, the summary
+**Start** gives its job at launch. Linking a todo (`link-todo`) and editing a title (the dialog, `edit-todo`, the summary
 that replaces an auto-created title) rename every session holding that todo: a
 background job through its `state.json`, a live interactive session through the
 same unix socket as messages, with `{"type":"control","action":"rename"}` — what
@@ -676,7 +677,12 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 | `todos` | A todo (`role` NULL), a step of its parent todo (`role='step'`), or a hidden record (other roles). `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's decision/confirmation state; the view `manager_tasks` shows them under the manager's names. `google_task_id` links the Google task |
 | `labels`, `todo_labels` | Labels describe a todo's nature; a todo can carry several |
 | `sessions` | Claude Code sessions, registered and updated by the hooks |
-| `session_todos` | Which todo a session claimed. A session's tree is derived from here |
+| `stage_categories` | The nine fixed stage categories (plan, research, analysis, architecture, design, build, debug, qa, docs) |
+| `todo_stages`, `stage_items` | A todo's plan: stages, each classified by one category, holding items. `is_record=1` marks the "이전 기록" stage kept out of the map and progress |
+| `item_dependencies` | Which item has to finish before another; both items must belong to the same todo, and cycles are rejected |
+| `stage_item_runs` | One execution of an item — who (session, subagent, external tool), when, result or failure reason. Planned runs exist before they start |
+| `item_asks`, `ask_options` | A confirmation or decision on an item; at most one open per item |
+| `session_todos` | View over `stage_item_runs`: which todo a session worked on and when it first did. A session's tree is derived from here |
 | `worktrees` | Worktree history, kept after the directory is merged away or deleted |
 | `transcript_scans` | How far result collection has read each transcript (subagent transcripts included), so a hook reads only the new tail |
 | `usage_samples` | Rate-limit and token samples behind the usage view |
@@ -696,6 +702,7 @@ work-dashboard/
 ├── app/
 │   ├── constants.py      # every magic number lives here
 │   ├── db.py             # connection, schema, transactions
+│   ├── progress/         # progress map: plan and run writes, asks, derived values
 │   ├── repositories/     # per-entity storage and consistency rules
 │   └── services/         # logic spanning several entities
 ├── hooks/                # Claude Code hooks

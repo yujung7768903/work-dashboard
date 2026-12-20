@@ -1,6 +1,6 @@
 """병합으로 작업이 끝났을 때의 리소스 해제.
 
-세 가지가 남는다 — 연결된 할일, 그 워크트리를 쓰던 서버 프로세스, 워크트리 디렉토리.
+세 가지가 남는다 — 세션의 running 수행(병합이면 연결된 할일까지), 그 워크트리를 쓰던 서버 프로세스, 워크트리 디렉토리.
 앞의 둘은 여기서 처리하고, 워크트리 제거는 에이전트의 ExitWorktree 가 맡는다
 (에이전트의 cwd 가 그 안이라 밖에서 지우면 셸이 깨진다).
 """
@@ -10,6 +10,7 @@ import signal
 import subprocess
 import time
 
+from app import progress
 from app.constants import STATUS_DONE, TEST_SERVER_PORTS
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -39,8 +40,8 @@ LSOF_TIMEOUT_SEC = 5
 CWD_PATTERN = re.compile(r'"cwd"\s*:\s*"([^"]+)"')
 
 
-def finish(con, claude_session_id, worktree=None):
-    """할일을 done 으로 내리고 그 워크트리의 서버를 종료.
+def finish(con, claude_session_id, worktree=None, close_todos=False):
+    """세션의 running 수행을 끝내고 그 워크트리의 서버를 종료. close_todos 면 연결된 할일도 done (병합 경로).
 
     무엇을 했는지와 어디를 봤는지(looked) 를 돌려준다 — 못 찾았을 때 조용히 끝나면
     서버가 남은 것을 아무도 모른다
@@ -49,7 +50,8 @@ def finish(con, claude_session_id, worktree=None):
     looked = _candidates(worktree, claude_session_id, session["cwd"])
     root = _first_worktree(looked)
     return {
-        "todos": _finish_todos(con, claude_session_id),
+        "todos": finish_todo_ids(con, session_repo.linked_todo_ids(con, claude_session_id)) if close_todos else [],
+        "runs": progress.finish_session_runs(con, session["id"]),
         "killed": kill_serving(root),
         "worktree": root,
         "looked": looked,
@@ -90,15 +92,10 @@ def last_worktree_cwd(claude_session_id, root=None):
     return worktrees[-1] if worktrees else ""
 
 
-def _finish_todos(con, claude_session_id):
-    return finish_todo_ids(con, session_repo.linked_todo_ids(con, claude_session_id))
-
-
 def finish_todo_ids(con, todo_ids):
     """이미 done 인 것은 건드리지 않는다.
 
-    세션 단위(_finish_todos)와 워크트리 적용(worktrees.apply) 양쪽이 같은 done 처리를
-    쓴다 — 후자는 세션이 아니라 작업 위치로 할일을 찾으므로 id 목록을 직접 받는다
+    병합(finish close_todos)과 워크트리 적용(worktrees.apply)이 같이 씀 — 후자는 작업 위치로 할일을 찾아 id 목록을 직접 받음
     """
     finished = []
     for todo_id in todo_ids:

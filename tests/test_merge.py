@@ -71,11 +71,15 @@ class MergeTest(MergeRepoCase):
         self.assertEqual("merge: 기능 하나", subjects[0])  # --no-ff 로 병합 커밋이 남는다
         self.assertEqual({"merge: 기능 하나", "feat: 기능 하나", "chore: 초기"}, set(subjects))
 
-    def test_linked_todo_becomes_done(self):
+    def test_merge_closes_todo_and_runs(self):
         todo_id = self._linked_todo()
         commit(self.worktree, "a.txt", "feat: 기능")
-        self._merge(no_test=True)
+        result = self._merge(no_test=True)
+        self.assertEqual([todo_id], result["release"]["todos"])
+        self.assertEqual(1, len(result["release"]["runs"]))
         self.assertEqual(STATUS_DONE, todo_repo.get(self.con, todo_id)["status"])
+        status = self.con.execute("SELECT status FROM stage_item_runs").fetchone()[0]
+        self.assertEqual("done", status)
 
     def test_master_is_merged_in_before_the_test_runs(self):
         """대상 브랜치를 먼저 들이므로 병합 뒤 다시 테스트할 필요가 없다"""

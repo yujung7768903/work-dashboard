@@ -38,7 +38,6 @@ def start_todo(con, todo_id, launcher=None, cwd=None):
     session_id = launched.get("session_id") or ""
     if session_id:
         session_repo.register(con, session_id, cwd=cwd)
-        _classify(con, session_id, todo)
         session_repo.link_todo(con, session_id, todo_id)
     return {
         "job_id": launched["job_id"],
@@ -171,13 +170,6 @@ def _rules(cwd):
             finish,
         ]
     )
-
-
-def _classify(con, session_id, todo):
-    """띄운 세션을 그 할일의 카테고리로 분류 — 미분류면 세션 목록에서 소속 불명"""
-    category = con.execute("SELECT name FROM categories WHERE id=?", (todo.get("category_id"),)).fetchone()
-    if category:
-        session_repo.classify(con, session_id, category_name=category["name"])
 
 
 def _main_checkout(cwd):

@@ -6,6 +6,7 @@ from app.constants import (
     ONBOARDING_DECLINED_FLAG,
     STATUS_DONE,
 )
+from app import progress
 from app.db import meta_get, meta_set
 from app.repositories import categories as category_repo
 from app.repositories import labels as label_repo
@@ -71,16 +72,6 @@ def jira_from_branch(branch):
     return match.group(0).upper() if match else None
 
 
-def attach_by_branch(con, claude_session_id, branch):
-    """브랜치 Jira 가 적힌 할일을 찾으면 확인 없이 그 할일의 카테고리로 분류. 못 찾으면 None.
-    워크스페이스 jira_id 는 이관이 맨 위 할일 note 로 옮겼다(lineage.todo_by_jira)"""
-    found = lineage.todo_by_jira(con, jira_from_branch(branch))
-    if not found or found.get("category_id") is None:
-        return None
-    category = category_repo.get(con, found["category_id"])
-    return session_repo.classify(con, claude_session_id, category_name=category["name"])
-
-
 def render_context(con, claude_session_id):
     """주입할 블록. 세션이 없으면 빈 문자열"""
     session = session_repo.find(con, claude_session_id)
@@ -96,7 +87,7 @@ def render_context(con, claude_session_id):
 
 
 def released_context(con, claude_session_id):
-    """잡은 할일이 전부 done 인 세션에만 주입. 새 할일을 연결하면 저절로 조용해진다.
+    """잡은 할일이 전부 done 이거나 남은 수행이 없는 세션에만 주입. 새 할일을 연결하면 저절로 조용해진다.
 
     별도 플래그를 두지 않는 이유 — 플래그와 실제 할일 상태가 어긋나면 믿을 것은 할일 쪽이다
     """
@@ -106,7 +97,8 @@ def released_context(con, claude_session_id):
     todo_ids = session_repo.linked_todo_ids(con, claude_session_id)
     if not todo_ids:
         return ""
-    if any(todo_repo.get(con, todo_id)["status"] != STATUS_DONE for todo_id in todo_ids):
+    all_done = all(todo_repo.get(con, todo_id)["status"] == STATUS_DONE for todo_id in todo_ids)
+    if not all_done and progress.has_open_runs(con, session["id"]):
         return ""
     return "\n".join(
         [
@@ -139,7 +131,6 @@ def active_payload(con):
     """폴링 응답. 조회할 때마다 정리도 함께 수행"""
     session_repo.sweep(con)
     return {
-        "unclassified_count": session_repo.count_unclassified(con),
         "sessions": session_repo.list_active(con),
     }
 

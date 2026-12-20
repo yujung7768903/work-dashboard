@@ -84,18 +84,6 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("남아", err)
 
-    def test_rm_category_with_sessions_demands_force(self):
-        """세션이 붙어 있으면 무엇이 바뀌는지 알리고 --force 를 요구한다"""
-        con = connect()  # 세션 등록은 훅의 일이라 CLI 에 없다
-        session_repo.register(con, "sess-cli")
-        session_repo.classify(con, "sess-cli", category_name="운영")
-        code, _, err = self.run_cli("rm-category", "2")
-        self.assertEqual(code, 1)
-        self.assertIn("--force", err)
-        code, out, _ = self.run_cli("rm-category", "2", "--force")
-        self.assertEqual(code, 0)
-        self.assertIn("삭제됨", out)
-
     def test_rm_category_without_occupants_succeeds(self):
         code, out, _ = self.run_cli("rm-category", "2")
         self.assertEqual(code, 0)

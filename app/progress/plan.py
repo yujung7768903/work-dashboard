@@ -1,0 +1,263 @@
+"""계획 등록과 수행 기록. 진행 지도의 쓰기는 이 모듈과 asks 에만 둔다"""
+from collections import defaultdict, deque
+
+from app.db import now
+from app.progress.errors import PlanError, StaleError
+from app.progress.tx import write
+
+PLANNING_STAGE = ("plan", "계획")
+PLANNING_ITEM = "계획 세우기"
+RECORD_STAGE = ("plan", "이전 기록")
+RECORD_ITEM = "이전 기록"
+FINISHED_STATUSES = ("done", "failed", "cancelled")
+SESSION_END_STATUSES = ("done", "cancelled")
+EXECUTORS = ("session", "subagent", "external")
+RUN_FIELDS = ("executor", "purpose", "provider", "model", "agent_ref")
+
+
+def register_plan(con, todo_id, stages, session_id=None):
+    """단계·항목·선행·계획 행을 한 번에 추가. 순환이면 전체 롤백 후 PlanError.
+    key 없는 항목은 위치 key "<단계 순번>.<항목 순번>" (0부터)"""
+    stage_ids, item_ids, run_ids = [], {}, []
+    pending_after = []
+    with write(con):
+        for stage_no, stage in enumerate(stages):
+            stage_id = _insert_stage(con, todo_id, stage["category"], stage["title"])
+            stage_ids.append(stage_id)
+            for item_no, item in enumerate(stage.get("items", [])):
+                item_id = _insert_item(con, stage_id, item["title"], item.get("target_count"))
+                item_ids[item.get("key") or f"{stage_no}.{item_no}"] = item_id
+                pending_after.append((item_id, item.get("after", [])))
+                for run in item.get("runs") or [{}]:
+                    run_ids.append(_insert_planned_run(con, item_id, run, session_id))
+        for item_id, after in pending_after:
+            for ref in after:
+                con.execute(
+                    "INSERT OR IGNORE INTO item_dependencies(item_id, after_item_id) VALUES(?,?)",
+                    (item_id, _resolve_item(con, todo_id, ref, item_ids)),
+                )
+        _reject_cycle(con, todo_id)
+    return {"stage_ids": stage_ids, "item_ids": item_ids, "run_ids": run_ids}
+
+
+def claim(con, session_id, todo_id, cwd=None):
+    """세션이 할일을 맡음 → 그 세션의 수행 id. 이미 맡았으면 기존 행"""
+    with write(con):
+        existing = con.execute(
+            "SELECT r.id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
+            " JOIN todo_stages s ON s.id = i.stage_id"
+            " WHERE s.todo_id=? AND r.session_id=? AND r.status IN ('planned','running')"
+            " ORDER BY r.status = 'running' DESC, r.id LIMIT 1",
+            (todo_id, session_id),
+        ).fetchone()
+        if existing:
+            return existing[0]
+        stamp = now()
+        return con.execute(
+            "INSERT INTO stage_item_runs(item_id, status, executor, session_id, cwd, created_at, started_at)"
+            " VALUES(?, 'running', 'session', ?, ?, ?, ?)",
+            (_free_planning_item(con, todo_id), session_id, cwd, stamp, stamp),
+        ).lastrowid
+
+
+def record_past_run(con, session_id, todo_id, at=None):
+    """끝난 세션의 소급 연결 → 이전 기록 항목의 done 수행. 이미 있으면 그 id"""
+    with write(con):
+        item_id = _record_item(con, todo_id)
+        existing = con.execute(
+            "SELECT id FROM stage_item_runs WHERE item_id=? AND session_id=?", (item_id, session_id)
+        ).fetchone()
+        if existing:
+            return existing[0]
+        stamp = at or now()
+        return con.execute(
+            "INSERT INTO stage_item_runs(item_id, status, executor, session_id, created_at, started_at, completed_at)"
+            " VALUES(?, 'done', 'session', ?, ?, ?, ?)",
+            (item_id, session_id, stamp, stamp, stamp),
+        ).lastrowid
+
+
+def start_run(con, run_id, *, session_id=None, agent_ref=None, executor=None, cwd=None, model=None, provider=None):
+    """planned → running. 빈 칸만 채움"""
+    with write(con):
+        row = con.execute("SELECT executor, agent_ref FROM stage_item_runs WHERE id=?", (run_id,)).fetchone()
+        if row:
+            _check_executor(row["executor"] or executor, row["agent_ref"] or agent_ref, required=True)
+        changed = con.execute(
+            "UPDATE stage_item_runs SET status='running', started_at=?, version=version+1,"
+            " session_id=COALESCE(session_id, ?), agent_ref=COALESCE(agent_ref, ?),"
+            " executor=COALESCE(executor, ?), cwd=COALESCE(cwd, ?), model=COALESCE(model, ?),"
+            " provider=COALESCE(provider, ?)"
+            " WHERE id=? AND status='planned'",
+            (now(), session_id, agent_ref, executor, cwd, model, provider, run_id),
+        ).rowcount
+    if not changed:
+        raise StaleError(f"planned 가 아닌 수행: {run_id}")
+
+
+def finish_run(con, run_id, status, *, result=None, fail_reason=None, done_count=None):
+    """running → done|failed|cancelled"""
+    if status not in FINISHED_STATUSES:
+        raise PlanError(f"끝 상태는 {FINISHED_STATUSES} 중 하나: {status!r}")
+    if status == "failed" and not (fail_reason or "").strip():
+        raise PlanError("실패에는 이유가 필요함")
+    with write(con):
+        changed = con.execute(
+            "UPDATE stage_item_runs SET status=?, completed_at=?, result=?, fail_reason=?,"
+            " done_count=?, version=version+1 WHERE id=? AND status='running'",
+            (status, now(), result, fail_reason, done_count, run_id),
+        ).rowcount
+    if not changed:
+        raise StaleError(f"running 이 아닌 수행: {run_id}")
+
+
+def finish_session_runs(con, session_id, status="done"):
+    """세션의 running 수행을 done(작업 끝) 또는 cancelled(그냥 닫힘) 으로. 끝낸 id 목록"""
+    if status not in SESSION_END_STATUSES:
+        raise PlanError(f"세션 종료 상태는 {SESSION_END_STATUSES} 중 하나: {status!r}")
+    with write(con):
+        ids = [
+            row[0]
+            for row in con.execute(
+                "SELECT id FROM stage_item_runs WHERE session_id=? AND status='running' ORDER BY id",
+                (session_id,),
+            )
+        ]
+        con.executemany(
+            "UPDATE stage_item_runs SET status=?, completed_at=?, version=version+1 WHERE id=?",
+            [(status, now(), run_id) for run_id in ids],
+        )
+    return ids
+
+
+def skip_item(con, item_id, reason):
+    """건너뛰기 결정. 이유 필수"""
+    if not (reason or "").strip():
+        raise PlanError("건너뛰는 이유가 비어 있음")
+    with write(con):
+        changed = con.execute(
+            "UPDATE stage_items SET skip_reason=? WHERE id=?", (reason.strip(), item_id)
+        ).rowcount
+    if not changed:
+        raise PlanError(f"없는 세부 할일: {item_id}")
+
+
+def _insert_stage(con, todo_id, category, title, is_record=0):
+    seq = con.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM todo_stages WHERE todo_id=?", (todo_id,)
+    ).fetchone()[0]
+    if not con.execute("SELECT 1 FROM stage_categories WHERE code=?", (category,)).fetchone():
+        raise PlanError(f"없는 단계 카테고리: {category!r}")
+    return con.execute(
+        "INSERT INTO todo_stages(todo_id, category_code, title, seq, is_record, created_at) VALUES(?,?,?,?,?,?)",
+        (todo_id, category, title, seq, is_record, now()),
+    ).lastrowid
+
+
+def _insert_item(con, stage_id, title, target_count=None):
+    seq = con.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM stage_items WHERE stage_id=?", (stage_id,)
+    ).fetchone()[0]
+    return con.execute(
+        "INSERT INTO stage_items(stage_id, title, seq, target_count, created_at) VALUES(?,?,?,?,?)",
+        (stage_id, title, seq, target_count, now()),
+    ).lastrowid
+
+
+def _check_executor(executor, agent_ref, required):
+    """실행 주체 규칙 — 정해진 값, 서브에이전트는 agent_ref 필수, running 부터는 필수"""
+    if executor is None:
+        if required:
+            raise PlanError("실행 주체(executor)가 필요함")
+        return
+    if executor not in EXECUTORS:
+        raise PlanError(f"실행 주체는 {EXECUTORS} 중 하나: {executor!r}")
+    if executor == "subagent" and not agent_ref:
+        raise PlanError("서브에이전트 수행에는 agent_ref 가 필요함")
+
+
+def _insert_planned_run(con, item_id, run, session_id):
+    fields = {key: run.get(key) for key in RUN_FIELDS}
+    fields["purpose"] = fields["purpose"] or "primary"
+    _check_executor(fields["executor"], fields["agent_ref"], required=False)
+    owner = session_id if fields["executor"] == "session" else None
+    return con.execute(
+        "INSERT INTO stage_item_runs(item_id, purpose, executor, provider, model, agent_ref, session_id, created_at)"
+        " VALUES(?,?,?,?,?,?,?,?)",
+        (item_id, fields["purpose"], fields["executor"], fields["provider"], fields["model"],
+         fields["agent_ref"], owner, now()),
+    ).lastrowid
+
+
+def _resolve_item(con, todo_id, ref, item_ids):
+    """같은 호출의 key 또는 같은 할일의 기존 항목 id → 항목 id"""
+    if isinstance(ref, str) and ref in item_ids:
+        return item_ids[ref]
+    if isinstance(ref, int) and con.execute(
+        "SELECT 1 FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE i.id=? AND s.todo_id=?",
+        (ref, todo_id),
+    ).fetchone():
+        return ref
+    raise PlanError(f"선행 항목을 찾을 수 없음: {ref!r}")
+
+
+def _reject_cycle(con, todo_id):
+    """할일 선행 그래프 위상 정렬, 남는 노드가 있으면 순환"""
+    edges = con.execute(
+        "SELECT d.after_item_id, d.item_id FROM item_dependencies d"
+        " JOIN stage_items i ON i.id = d.item_id JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=?",
+        (todo_id,),
+    ).fetchall()
+    successors, indegree = defaultdict(list), defaultdict(int)
+    for before, after in edges:
+        successors[before].append(after)
+        indegree[after] += 1
+        indegree.setdefault(before, 0)
+    ready = deque(node for node, degree in indegree.items() if degree == 0)
+    seen = 0
+    while ready:
+        node = ready.popleft()
+        seen += 1
+        for nxt in successors[node]:
+            indegree[nxt] -= 1
+            if indegree[nxt] == 0:
+                ready.append(nxt)
+    if seen < len(indegree):
+        raise PlanError("cycle")
+
+
+def _free_planning_item(con, todo_id):
+    """running 수행이 없는 계획 세우기 항목. 모두 차 있으면 하나 더 — 항목당 running 하나"""
+    row = con.execute(
+        "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
+        " WHERE s.todo_id=? AND s.category_code=? AND s.is_record=0 AND i.title=?"
+        " AND NOT EXISTS (SELECT 1 FROM stage_item_runs r"
+        "   WHERE r.item_id = i.id AND r.purpose='primary' AND r.status='running')"
+        " ORDER BY i.id LIMIT 1",
+        (todo_id, PLANNING_STAGE[0], PLANNING_ITEM),
+    ).fetchone()
+    if row:
+        return row[0]
+    stage = con.execute(
+        "SELECT id FROM todo_stages WHERE todo_id=? AND category_code=? AND title=? AND is_record=0 ORDER BY seq LIMIT 1",
+        (todo_id, *PLANNING_STAGE),
+    ).fetchone()
+    stage_id = stage[0] if stage else _insert_stage(con, todo_id, *PLANNING_STAGE)
+    return _insert_item(con, stage_id, PLANNING_ITEM)
+
+
+def _record_item(con, todo_id):
+    return _find_or_create_item(con, todo_id, RECORD_STAGE, RECORD_ITEM, is_record=1)
+
+
+def _find_or_create_item(con, todo_id, stage, item_title, is_record):
+    category, stage_title = stage
+    row = con.execute(
+        "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
+        " WHERE s.todo_id=? AND s.category_code=? AND s.is_record=? AND i.title=? ORDER BY i.id LIMIT 1",
+        (todo_id, category, is_record, item_title),
+    ).fetchone()
+    if row:
+        return row[0]
+    stage_id = _insert_stage(con, todo_id, category, stage_title, is_record)
+    return _insert_item(con, stage_id, item_title)

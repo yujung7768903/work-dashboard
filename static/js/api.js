@@ -44,7 +44,6 @@ export const getNext = () => request("GET", "/next");
 export const getCategories = () => request("GET", "/categories");
 export const getSessions = () => request("GET", "/sessions");
 export const getSession = (id) => request("GET", `/sessions/${id}`);
-export const classifySession = (id, fields) => request("PATCH", `/sessions/${id}`, fields);
 export const getUsage = () => request("GET", "/usage");
 export const getWorktrees = (groupBy) => request("GET", `/worktrees?group_by=${groupBy}`);
 export const applyWorktree = (repo, branch) =>
@@ -117,8 +116,7 @@ export const answerPermission = (body) => request("POST", "/permission-answer", 
 
 export const createCategory = (name) => request("POST", "/categories", { name });
 export const updateCategory = (id, fields) => request("PATCH", `/categories/${id}`, fields);
-export const deleteCategory = (id, force = false) =>
-  request("DELETE", `/categories/${id}${force ? "?force=1" : ""}`);
+export const deleteCategory = (id) => request("DELETE", `/categories/${id}`);
 
 export const getLabels = () => request("GET", "/labels");
 export const createLabel = (name) => request("POST", "/labels", { name });

@@ -34,12 +34,11 @@ from app.constants import (
     SESSION_ID_ENV,
     STALE_JUDGE_BATCH,
     STATUS_DOING,
-    STATE_ENDED,
     STATUS_DONE,
 )
 from app import evidence as evidence_refs
 from app.db import connect
-from app.errors import DomainError, NeedsConfirm, Validation
+from app.errors import DomainError, Validation
 from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
@@ -179,11 +178,6 @@ def _build_parser():
 
     remove_category = sub.add_parser("rm-category")
     remove_category.add_argument("category_id", type=int)
-    remove_category.add_argument(
-        "--force",
-        action="store_true",
-        help="분류된 세션이 있어도 미분류로 내리고 삭제",
-    )
     remove_category.set_defaults(handler=_cmd_rm_category)
 
     sessions = sub.add_parser("sessions", help="활성 세션 목록")
@@ -236,7 +230,7 @@ def _build_parser():
     )
     merge_cmd.set_defaults(handler=_cmd_merge)
 
-    finish = sub.add_parser("finish", help="병합 후 리소스 해제 (할일 done·서버 종료)")
+    finish = sub.add_parser("finish", help="리소스 해제 — 세션의 수행 행 종료·서버 종료 (할일 상태는 그대로)")
     _add_session_arg(finish)
     finish.add_argument("--worktree", default=None, help="기본값은 세션의 작업 위치")
     finish.set_defaults(handler=_cmd_finish)
@@ -314,13 +308,10 @@ def _build_parser():
 
     auto_cls = sub.add_parser(
         "auto-classify",
-        help="미분류 세션·임시 카테고리 할일 일괄 분류 (기본은 판정만 보여주는 dry-run)",
+        help="임시 카테고리 할일 일괄 분류 (기본은 판정만 보여주는 dry-run)",
     )
     auto_cls.add_argument(
         "--apply", action="store_true", help="판정대로 실제로 적는다 (애매한 건은 그대로 남김)"
-    )
-    auto_cls.add_argument(
-        "--all", action="store_true", dest="show_all", help="끝난 세션의 애매한 건도 전부 나열"
     )
     _add_json_flag(auto_cls)
     auto_cls.set_defaults(handler=_cmd_auto_classify)
@@ -540,11 +531,8 @@ def _cmd_edit_todo(con, args):
 
 
 def _cmd_rm_category(con, args):
-    """세션이 붙어 있으면 무엇이 바뀌는지 알리고 --force 를 요구한다"""
-    try:
-        category_repo.delete(con, args.category_id, force=args.force)
-    except NeedsConfirm as error:
-        raise NeedsConfirm(f"{error} 확인했으면 --force 로 다시 실행하세요")
+    """할일·워크스페이스가 남은 카테고리는 거부"""
+    category_repo.delete(con, args.category_id)
     print("삭제됨")
 
 
@@ -556,10 +544,8 @@ def _cmd_sessions(con, args):
     if not payload["sessions"]:
         print("돌고 있는 세션이 없음")
     for session in payload["sessions"]:
-        scope = session.get("root_title") or session["category_name"] or "분류 전"
+        scope = session.get("root_title") or "할일 없음"
         print(f"[{session['state']}] {scope} / {session['last_prompt'] or '(지시 없음)'}")
-    if payload["unclassified_count"]:
-        print(f"분류 전 {payload['unclassified_count']}건")
 
 
 def _cmd_show_todo(con, args):
@@ -607,6 +593,7 @@ def _cmd_finish(con, args):
 def _print_release(con, result):
     """해제 결과. merge 와 finish 가 같은 형식으로 찍어야 읽는 쪽이 헷갈리지 않는다"""
     print("완료한 할일: " + (_finished_labels(con, result["todos"]) or "(없음)"))
+    print(f"끝낸 수행: {len(result['runs'])}건")
     for pid, command in result["killed"]:
         print(f"종료한 프로세스: {pid} {command}")
     if not result["killed"]:
@@ -616,9 +603,7 @@ def _print_release(con, result):
 
 
 def _finished_labels(con, todo_ids):
-    return ", ".join(
-        f"{todo_id}. {todo_repo.get(con, todo_id)['title']}" for todo_id in todo_ids
-    )
+    return ", ".join(f"{todo_id}. {todo_repo.get(con, todo_id)['title']}" for todo_id in todo_ids)
 
 
 def _cmd_statusline(con, args):
@@ -858,9 +843,7 @@ def _cmd_auto_classify(con, args):
         _emit_json(report)
         return
     items = report["items"]
-    print(f"학습한 할일 {report['training_size']}건 · 대상 {len(items)}건"
-          f" (세션 {sum(i['kind'] == 'session' for i in items)}"
-          f" · 임시 카테고리 할일 {sum(i['kind'] == 'todo' for i in items)})")
+    print(f"학습한 할일 {report['training_size']}건 · 임시 카테고리 할일 {len(items)}건")
     counts = {}
     for item in items:
         if item["category"]:
@@ -870,16 +853,13 @@ def _cmd_auto_classify(con, args):
     for (category, source), count in sorted(counts.items(), key=lambda kv: -kv[1]):
         print(f"  {category} {count}건 ({source})")
     left = [item for item in items if not item["category"]]
-    shown = [i for i in left if args.show_all or i["state"] != STATE_ENDED]
-    print(f"미분류로 남김 {len(left)}건 — 아래는 {'전부' if args.show_all else '끝나지 않은 것'} {len(shown)}건:")
-    for item in shown:
-        label = "세션" if item["kind"] == "session" else "할일"
-        print(f"  {label} #{item['id']} [{item['state']}] {item['text'][:60]} — {item['reason']}")
+    print(f"미분류로 남김 {len(left)}건:")
+    for item in left:
+        print(f"  할일 #{item['id']} [{item['state']}] {item['text'][:60]} — {item['reason']}")
     if report["applied"] is None:
         print("dry-run — 적지 않았다. 적으려면 --apply")
     else:
-        applied = report["applied"]
-        print(f"적용: 세션 {applied['sessions']}건 · 할일 {applied['todos']}건")
+        print(f"적용: 할일 {report['applied']['todos']}건")
 
 
 def _emit_json(payload):

@@ -100,7 +100,7 @@ def merge(con, claude_session_id, worktree=None, message=None, test=None, no_tes
     steps.append(_push(main_root, target))
 
     try:
-        released = release.finish(con, claude_session_id, worktree=root)
+        released = release.finish(con, claude_session_id, worktree=root, close_todos=True)
     except DomainError as error:
         # 병합은 끝났다. 해제 실패를 그냥 올리면 단계 출력이 사라져 병합까지 실패한 것처럼 보인다
         return _aborted(steps, f"병합은 됐고 해제만 실패함 — {error}")

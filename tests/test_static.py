@@ -2,7 +2,7 @@ import os
 import unittest
 
 import server
-from app.errors import Conflict, NotFound, Validation
+from app.errors import Conflict, NotFound, UnknownEndpoint, Validation
 from app.repositories import categories as category_repo
 from tests.support import temp_db
 
@@ -106,7 +106,6 @@ class RouteTest(unittest.TestCase):
         session_repo.register(self.con, "route-sess", cwd="/tmp")
         session_repo.set_last_prompt(self.con, "route-sess", "무엇을 하나")
         payload = server.route(self.con, "GET", "/api/sessions", {}, {})
-        self.assertEqual(payload["unclassified_count"], 1)
         self.assertEqual(len(payload["sessions"]), 1)
 
     def test_todo_endpoint_carries_note_and_sessions(self):
@@ -124,36 +123,9 @@ class RouteTest(unittest.TestCase):
             [row["claude_session_id"] for row in payload["sessions"]], ["route-sess"]
         )
 
-    def test_patch_session_classifies(self):
-        from app.repositories import sessions as session_repo
-
-        session_repo.register(self.con, "route-sess")
-        row_id = session_repo.get(self.con, "route-sess")["id"]
-        ops = category_repo.get_by_name(self.con, "운영")["id"]
-        payload = server.route(
-            self.con, "PATCH", f"/api/sessions/{row_id}", {}, {"category_id": ops}
-        )
-        self.assertEqual(payload["category_id"], ops)
-
-    def test_patch_session_ignores_workspace_and_keeps_the_todo(self):
-        """세션 분류는 카테고리만이다. 옛 화면이 workspace_id 를 보내도 무시하고 할일은 그대로 둔다"""
-        from app.repositories import sessions as session_repo
-        from app.repositories import todos as todo_repo
-
-        dev = category_repo.get_by_name(self.con, "개발")["id"]
-        ops = category_repo.get_by_name(self.con, "운영")["id"]
-        todo = todo_repo.create(self.con, "그대로 둘 일", category_id=dev)
-        session_repo.register(self.con, "route-sess")
-        row_id = session_repo.get(self.con, "route-sess")["id"]
-        session_repo.link_todo(self.con, "route-sess", todo["id"])
-        payload = server.route(
-            self.con, "PATCH", f"/api/sessions/{row_id}", {}, {"category_id": ops, "workspace_id": 99}
-        )
-        self.assertEqual(payload["category_id"], ops)
-        self.assertIsNone(payload["workspace_id"])
-        self.assertEqual(payload["root_title"], "그대로 둘 일")
-        self.assertIsNone(payload["created_todo"])
-        self.assertEqual(todo_repo.get(self.con, todo["id"])["category_id"], dev)
+    def test_patch_session_is_gone(self):
+        with self.assertRaises(UnknownEndpoint):
+            server.route(self.con, "PATCH", "/api/sessions/1", {}, {"category_id": 1})
 
     def test_delete_todo_endpoint(self):
         ops = category_repo.get_by_name(self.con, "운영")["id"]

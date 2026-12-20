@@ -14,6 +14,12 @@ DB_PATH_ENV = "WORK_DASHBOARD_DB"
 
 UNASSIGNED_LABEL = "미분류"
 SEED_CATEGORIES = ("개발", "운영", "장애 대응", "개발환경 개선", "스킬 개발", "프로세스 개선")
+# 진행 지도 단계 카테고리 (코드, 이름). 고정 목록
+STAGE_CATEGORIES = (
+    ("plan", "기획"), ("research", "조사"), ("analysis", "분석"),
+    ("architecture", "설계"), ("design", "디자인"), ("build", "제작"),
+    ("debug", "디버깅"), ("qa", "QA"), ("docs", "문서작성"),
+)
 
 # 화면 언어. 문구는 코드가 아니라 static/lang/<코드>.json 에 키-값으로 모여 있고,
 # 네 파일이 서로 같은 자격이다. 코드 목록이 화면과 갈라지거나 번역이 빠지면
@@ -47,7 +53,7 @@ FIRST_SORT_ORDER = 1
 
 # 여러 자리에서 같은 말을 해야 하는 사용자용 문구. 화면에는 alert 로, CLI 에는
 # 그대로 찍히므로 설명이 아니라 사용자에게 보내는 문장으로 쓴다
-# 분류 대상 누락: 할일 생성·세션 분류 세 곳
+# 분류 대상 누락: 할일 생성
 SCOPE_REQUIRED_MSG = "카테고리나 워크스페이스 중 하나를 선택해 주세요"
 PRIORITY_INVALID_MSG = "우선순위는 1 이상 정수로 입력해 주세요"
 # 트리(상위 할일). 화면 alert 와 CLI 가 같은 문장을 쓴다
@@ -288,7 +294,7 @@ TOOLS_CLI_TIMEOUT_SEC = 15
 # ── 할일 관계 그래프 ─────────────────────────────────────────────────────
 # 노드는 (종류, id) 쌍. 할일·세션은 제 테이블이 있고, 맥락·근거 문서는 graph_nodes 에 있다.
 # id 는 모두 글자로 다룬다 — 세션 id 는 UUID, 문서 id 는 'jira:PFD-6350' 같은 정규화 키라서다.
-# 관계는 edges 한 곳에 둔다. 수행만 예외 — session_todos 를 그대로 쓰고 graph_edges 뷰로 합친다
+# 관계는 edges 한 곳에 둔다. 수행만 예외 — 수행 행(stage_item_runs)에서 계산한 session_todos 뷰를 graph_edges 뷰로 합친다
 # (두 곳에 적으면 세션 연결·해제 경로마다 맞춰야 하고, 어긋나면 어느 쪽이 맞는지 모른다)
 NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION = "todo", "context", "doc", "session"
 NODE_KINDS = (NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION)
@@ -303,7 +309,7 @@ RELATIONS = (REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, 
 # 순환을 막는 관계. 상위가 고리면 루트에서 닿지 않는 가지가 생기고, 선행이 고리면 아무것도 먼저 못 한다
 ACYCLIC_RELATIONS = (REL_PARENT, REL_PRECEDES)
 # 관계마다 허용하는 (출발, 도착) 종류. 맥락은 워크스페이스 아래 루트라 누구의 하위도 아니다.
-# 수행은 session_todos 가 정본이라 여기 없다 — edges 에 직접 쓰지 않는다
+# 수행은 수행 행(stage_item_runs)이 정본이라 여기 없다 — edges 에 직접 쓰지 않는다
 RELATION_KINDS = {
     REL_PARENT: ((NODE_TODO, NODE_CONTEXT), (NODE_TODO,)),
     REL_PRECEDES: ((NODE_TODO,), (NODE_TODO,)),
