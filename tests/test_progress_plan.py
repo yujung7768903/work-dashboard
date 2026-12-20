@@ -98,13 +98,22 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(claim(self.con, self.session, self.todo), claim(self.con, self.session, self.todo))
         self.assertEqual(count(self.con, "stage_item_runs"), 1)
 
-    def test_claim_with_existing_plan_reuses_planning_item(self):
+    def test_claim_with_existing_plan_adds_planning_item(self):
         register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [{"title": "A"}]}])
         claim(self.con, self.session, self.todo)
-        other = make_session(self.con, "s2")
-        claim(self.con, other, self.todo)
         self.assertEqual(count(self.con, "stage_items WHERE title='계획 세우기'"), 1)
-        self.assertEqual(count(self.con, "stage_item_runs WHERE session_id IS NOT NULL"), 2)
+
+    def test_concurrent_sessions_each_get_running_run(self):
+        claim(self.con, self.session, self.todo)
+        claim(self.con, make_session(self.con, "s2"), self.todo)
+        self.assertEqual(count(self.con, "stage_item_runs WHERE status='running'"), 2)
+        self.assertEqual(count(self.con, "todo_stages"), 1)
+
+    def test_finished_planning_item_is_reused(self):
+        first = claim(self.con, self.session, self.todo)
+        finish_run(self.con, first, "done")
+        claim(self.con, make_session(self.con, "s2"), self.todo)
+        self.assertEqual(count(self.con, "stage_items WHERE title='계획 세우기'"), 1)
 
     def test_claim_returns_session_planned_run(self):
         out = register_plan(self.con, self.todo, [{"category": "build", "title": "제작", "items": [

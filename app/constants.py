@@ -294,7 +294,7 @@ TOOLS_CLI_TIMEOUT_SEC = 15
 # ── 할일 관계 그래프 ─────────────────────────────────────────────────────
 # 노드는 (종류, id) 쌍. 할일·세션은 제 테이블이 있고, 맥락·근거 문서는 graph_nodes 에 있다.
 # id 는 모두 글자로 다룬다 — 세션 id 는 UUID, 문서 id 는 'jira:PFD-6350' 같은 정규화 키라서다.
-# 관계는 edges 한 곳에 둔다. 수행만 예외 — session_todos 를 그대로 쓰고 graph_edges 뷰로 합친다
+# 관계는 edges 한 곳에 둔다. 수행만 예외 — 수행 행(stage_item_runs)에서 계산한 session_todos 뷰를 graph_edges 뷰로 합친다
 # (두 곳에 적으면 세션 연결·해제 경로마다 맞춰야 하고, 어긋나면 어느 쪽이 맞는지 모른다)
 NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION = "todo", "context", "doc", "session"
 NODE_KINDS = (NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION)
@@ -309,7 +309,7 @@ RELATIONS = (REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, 
 # 순환을 막는 관계. 상위가 고리면 루트에서 닿지 않는 가지가 생기고, 선행이 고리면 아무것도 먼저 못 한다
 ACYCLIC_RELATIONS = (REL_PARENT, REL_PRECEDES)
 # 관계마다 허용하는 (출발, 도착) 종류. 맥락은 워크스페이스 아래 루트라 누구의 하위도 아니다.
-# 수행은 session_todos 가 정본이라 여기 없다 — edges 에 직접 쓰지 않는다
+# 수행은 수행 행(stage_item_runs)이 정본이라 여기 없다 — edges 에 직접 쓰지 않는다
 RELATION_KINDS = {
     REL_PARENT: ((NODE_TODO, NODE_CONTEXT), (NODE_TODO,)),
     REL_PRECEDES: ((NODE_TODO,), (NODE_TODO,)),

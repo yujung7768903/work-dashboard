@@ -1,6 +1,6 @@
 """같은 일 두 카드를 하나로 합친다 — 중복(duplicate) 제안을 확인했을 때.
 
-남길 할일(keep)로 합칠 할일(drop)의 세션·단계·하위·근거·관련 연결을 옮기고, drop 은 끝냄(매니저 할일이면 무효)
+남길 할일(keep)로 합칠 할일(drop)의 진행 단계(수행)·단계·하위·근거·관련 연결을 옮기고, drop 은 끝냄(매니저 할일이면 무효)
 으로 닫는다. drop 을 선행으로 기다리던 할일은 keep 을 기다리게 바꾼다 — 그대로 두면 drop 이 닫히는 순간
 keep 이 안 끝났는데도 풀린다. 중복 연결(keep → drop)은 확정으로 남아 '#drop 은 #keep 으로 합침' 기록이 된다
 """
@@ -18,8 +18,7 @@ def merge(con, keep, drop):
     keep, drop = int(keep), int(drop)
     k, d = str(keep), str(drop)
     stamp = now()
-    con.execute("UPDATE OR IGNORE session_todos SET todo_id=? WHERE todo_id=?", (keep, drop))
-    con.execute("DELETE FROM session_todos WHERE todo_id=?", (drop,))
+    _move_stages(con, keep, drop)
     for edge in [dict(r) for r in con.execute(
             "SELECT * FROM edges WHERE ((src_kind=? AND src_id=?) OR (dst_kind=? AND dst_id=?)) AND relation<>?",
             (NODE_TODO, d, NODE_TODO, d, REL_DUPLICATE))]:
@@ -42,6 +41,12 @@ def merge(con, keep, drop):
         " note=TRIM(COALESCE(note, '') || char(10) || ?),"
         " mgr_status=CASE WHEN mgr_kind IS NOT NULL THEN 'invalid' ELSE mgr_status END WHERE id=?",
         (stamp, stamp, f"{MERGED_MARK} #{keep} 로 합침", drop))
+
+
+def _move_stages(con, keep, drop):
+    """drop 의 단계(수행 포함)를 keep 뒤에 이어 붙임"""
+    offset = con.execute("SELECT COALESCE(MAX(seq), 0) FROM todo_stages WHERE todo_id=?", (keep,)).fetchone()[0]
+    con.execute("UPDATE todo_stages SET todo_id=?, seq=seq+? WHERE todo_id=?", (keep, offset, drop))
 
 
 def _move(con, edge, d, k, stamp):

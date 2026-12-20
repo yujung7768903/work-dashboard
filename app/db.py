@@ -81,12 +81,6 @@ CREATE TABLE IF NOT EXISTS sessions(
     last_seen_at TEXT NOT NULL,
     ended_at TEXT
 );
-CREATE TABLE IF NOT EXISTS session_todos(
-    session_id INTEGER NOT NULL REFERENCES sessions(id),
-    todo_id INTEGER NOT NULL REFERENCES todos(id),
-    created_at TEXT NOT NULL,
-    PRIMARY KEY(session_id, todo_id)
-);
 -- 한도 %는 어디에도 이력이 남지 않는다(사이드카는 매번 덮어씀). 추이를 그리려면
 -- 우리가 스냅샷을 쌓아야 한다. source_ts 는 사이드카의 timestamp 라, 같은 스냅샷이
 -- 두 번 들어오는 걸 PK 가 그대로 막아준다
@@ -165,15 +159,6 @@ CREATE TABLE IF NOT EXISTS edges(
 );
 CREATE INDEX IF NOT EXISTS edges_by_dst ON edges(dst_kind, dst_id, relation);
 CREATE INDEX IF NOT EXISTS edges_by_src ON edges(src_kind, src_id, relation);
--- 수행(세션 → 할일)은 session_todos 가 정본이다. 두 곳에 적지 않고 뷰로 합쳐 한 그래프로 본다
-CREATE VIEW IF NOT EXISTS graph_edges AS
-    SELECT id, src_kind, src_id, dst_kind, dst_id, relation, basis, evidence, state,
-           created_by, created_at, updated_at
-    FROM edges
-    UNION ALL
-    SELECT NULL, 'session', s.claude_session_id, 'todo', CAST(st.todo_id AS TEXT), 'performs',
-           NULL, NULL, 'confirmed', 'session', st.created_at, st.created_at
-    FROM session_todos st JOIN sessions s ON s.id = st.session_id;
 -- 진행 지도: 할일 → 단계 → 세부 할일 → 수행. 상태·진행률·열은 저장하지 않고 계산
 CREATE TABLE IF NOT EXISTS stage_categories(
     code TEXT PRIMARY KEY,
@@ -294,8 +279,31 @@ CREATE TABLE IF NOT EXISTS gtasks_state(
     updated_at TEXT NOT NULL
 );
 """
+# 세션 ↔ 할일 연결. 수행 행에서 계산, 세션·할일별 최초 시각
+SESSION_TODOS_VIEW = """
+CREATE VIEW IF NOT EXISTS session_todos AS
+    SELECT r.session_id AS session_id, s.todo_id AS todo_id, MIN(r.created_at) AS created_at
+    FROM stage_item_runs r
+    JOIN stage_items i ON i.id = r.item_id
+    JOIN todo_stages s ON s.id = i.stage_id
+    WHERE r.session_id IS NOT NULL
+    GROUP BY r.session_id, s.todo_id
+"""
+# 관계 그래프 = edges + 수행(session_todos). 그래프 DB 로 옮길 때 관계로 그대로 내보냄
+GRAPH_EDGES_VIEW = """
+CREATE VIEW IF NOT EXISTS graph_edges AS
+    SELECT id, src_kind, src_id, dst_kind, dst_id, relation, basis, evidence, state,
+           created_by, created_at, updated_at
+    FROM edges
+    UNION ALL
+    SELECT NULL, 'session', s.claude_session_id, 'todo', CAST(st.todo_id AS TEXT), 'performs',
+           NULL, NULL, 'confirmed', 'session', st.created_at, st.created_at
+    FROM session_todos st JOIN sessions s ON s.id = st.session_id
+"""
+SCHEMA += SESSION_TODOS_VIEW + ";" + GRAPH_EDGES_VIEW + ";"
 
 SEEDED_FLAG = "categories_seeded"
+PROGRESS_FLAG = "progress_tables"
 
 
 def now():
@@ -456,6 +464,7 @@ def _migrate(con):
     _migrate_parent_edges(con)
     _seed_categories(con)
     _seed_stage_categories(con)
+    _progress_cutover(con)
 
 
 @contextmanager
@@ -503,6 +512,42 @@ def _seed_stage_categories(con):
     """진행 지도 단계 카테고리. 고정 목록이라 매번 빠진 것만 채움"""
     con.executemany("INSERT OR IGNORE INTO stage_categories(code, name) VALUES(?,?)", STAGE_CATEGORIES)
     con.commit()
+
+
+def _progress_cutover(con):
+    """session_todos 테이블 → 수행 행 VIEW. 옛 테이블이 있으면 백업 후 한 트랜잭션으로, 한 번만"""
+    if meta_get(con, PROGRESS_FLAG):
+        return
+    kind = con.execute("SELECT type FROM sqlite_master WHERE name='session_todos'").fetchone()
+    if kind and kind["type"] == "table":
+        _backup(con, "progress")
+        _move_links_to_runs(con)
+    meta_set(con, PROGRESS_FLAG)
+
+
+def _backup(con, label):
+    """DB 파일 옆 <db>.bak-<label>-<YYYYMMDDHHMMSS>"""
+    path = con.execute("PRAGMA database_list").fetchone()["file"]
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    target = sqlite3.connect(f"{path}.bak-{label}-{stamp}")
+    try:
+        con.backup(target)
+    finally:
+        target.close()
+
+
+def _move_links_to_runs(con):
+    """연결마다 이전 기록 항목의 done 수행, 그 뒤 테이블을 VIEW 로 교체"""
+    from app.progress import record_past_run, write  # app.progress 가 app.db 를 import
+
+    links = con.execute("SELECT session_id, todo_id, created_at FROM session_todos ORDER BY created_at").fetchall()
+    with write(con):
+        for link in links:
+            record_past_run(con, link["session_id"], link["todo_id"], at=link["created_at"])
+        con.execute("DROP VIEW IF EXISTS graph_edges")
+        con.execute("DROP TABLE session_todos")
+        con.execute(SESSION_TODOS_VIEW)
+        con.execute(GRAPH_EDGES_VIEW)
 
 
 def _rename_paused_status(con):

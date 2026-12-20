@@ -6,6 +6,7 @@ from app.constants import (
     ONBOARDING_DECLINED_FLAG,
     STATUS_DONE,
 )
+from app import progress
 from app.db import meta_get, meta_set
 from app.repositories import categories as category_repo
 from app.repositories import labels as label_repo
@@ -96,7 +97,7 @@ def render_context(con, claude_session_id):
 
 
 def released_context(con, claude_session_id):
-    """잡은 할일이 전부 done 인 세션에만 주입. 새 할일을 연결하면 저절로 조용해진다.
+    """잡은 할일이 전부 done 이거나 남은 수행이 없는 세션에만 주입. 새 할일을 연결하면 저절로 조용해진다.
 
     별도 플래그를 두지 않는 이유 — 플래그와 실제 할일 상태가 어긋나면 믿을 것은 할일 쪽이다
     """
@@ -106,7 +107,8 @@ def released_context(con, claude_session_id):
     todo_ids = session_repo.linked_todo_ids(con, claude_session_id)
     if not todo_ids:
         return ""
-    if any(todo_repo.get(con, todo_id)["status"] != STATUS_DONE for todo_id in todo_ids):
+    all_done = all(todo_repo.get(con, todo_id)["status"] == STATUS_DONE for todo_id in todo_ids)
+    if not all_done and progress.has_open_runs(con, session["id"]):
         return ""
     return "\n".join(
         [

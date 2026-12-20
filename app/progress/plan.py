@@ -49,18 +49,11 @@ def claim(con, session_id, todo_id, cwd=None):
         ).fetchone()
         if existing:
             return existing[0]
-        item_id = _planning_item(con, todo_id)
         stamp = now()
-        # ponytail: 다른 세션이 이미 running 이면 계획 행으로 연결만 — 항목당 running 하나 제약
-        busy = con.execute(
-            "SELECT 1 FROM stage_item_runs WHERE item_id=? AND purpose='primary' AND status='running'",
-            (item_id,),
-        ).fetchone()
-        status, started = ("planned", None) if busy else ("running", stamp)
         return con.execute(
             "INSERT INTO stage_item_runs(item_id, status, executor, session_id, cwd, created_at, started_at)"
-            " VALUES(?, ?, 'session', ?, ?, ?, ?)",
-            (item_id, status, session_id, cwd, stamp, started),
+            " VALUES(?, 'running', 'session', ?, ?, ?, ?)",
+            (_free_planning_item(con, todo_id), session_id, cwd, stamp, stamp),
         ).lastrowid
 
 
@@ -210,8 +203,24 @@ def _reject_cycle(con, todo_id):
         raise PlanError("cycle")
 
 
-def _planning_item(con, todo_id):
-    return _find_or_create_item(con, todo_id, PLANNING_STAGE, PLANNING_ITEM, is_record=0)
+def _free_planning_item(con, todo_id):
+    """running 수행이 없는 계획 세우기 항목. 모두 차 있으면 하나 더 — 항목당 running 하나"""
+    row = con.execute(
+        "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
+        " WHERE s.todo_id=? AND s.category_code=? AND s.is_record=0 AND i.title=?"
+        " AND NOT EXISTS (SELECT 1 FROM stage_item_runs r"
+        "   WHERE r.item_id = i.id AND r.purpose='primary' AND r.status='running')"
+        " ORDER BY i.id LIMIT 1",
+        (todo_id, PLANNING_STAGE[0], PLANNING_ITEM),
+    ).fetchone()
+    if row:
+        return row[0]
+    stage = con.execute(
+        "SELECT id FROM todo_stages WHERE todo_id=? AND category_code=? AND title=? AND is_record=0 ORDER BY seq LIMIT 1",
+        (todo_id, *PLANNING_STAGE),
+    ).fetchone()
+    stage_id = stage[0] if stage else _insert_stage(con, todo_id, *PLANNING_STAGE)
+    return _insert_item(con, stage_id, PLANNING_ITEM)
 
 
 def _record_item(con, todo_id):

@@ -10,11 +10,13 @@ from app.progress.plan import (
     skip_item,
     start_run,
 )
-from app.progress.view import columns, item_status, map_payload, progress, stage_times
+from app.progress.tx import write
+from app.progress.view import columns, has_open_runs, item_status, map_payload, progress, stage_times
 
 __all__ = [
     "answer_ask", "cancel_ask", "mark_delivered", "open_ask",
     "PlanError", "StaleError",
     "claim", "finish_run", "finish_session_runs", "record_past_run", "register_plan", "skip_item", "start_run",
-    "columns", "item_status", "map_payload", "progress", "stage_times",
+    "columns", "has_open_runs", "item_status", "map_payload", "progress", "stage_times",
+    "write",
 ]

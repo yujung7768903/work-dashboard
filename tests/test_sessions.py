@@ -33,7 +33,7 @@ class SessionSchemaTest(unittest.TestCase):
         con = temp_db()
         names = {
             row["name"]
-            for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            for row in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")
         }
         self.assertTrue({"sessions", "session_todos"} <= names)
 

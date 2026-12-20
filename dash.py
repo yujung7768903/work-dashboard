@@ -606,19 +606,13 @@ def _cmd_finish(con, args):
 
 def _print_release(con, result):
     """해제 결과. merge 와 finish 가 같은 형식으로 찍어야 읽는 쪽이 헷갈리지 않는다"""
-    print("완료한 할일: " + (_finished_labels(con, result["todos"]) or "(없음)"))
+    print(f"끝낸 수행: {len(result['runs'])}건")
     for pid, command in result["killed"]:
         print(f"종료한 프로세스: {pid} {command}")
     if not result["killed"]:
         print(f"종료한 프로세스: (없음) — {_why_nothing_killed(result)}")
     if result["worktree"]:
         print(f"남은 정리: ExitWorktree 로 워크트리 제거 — {result['worktree']}")
-
-
-def _finished_labels(con, todo_ids):
-    return ", ".join(
-        f"{todo_id}. {todo_repo.get(con, todo_id)['title']}" for todo_id in todo_ids
-    )
 
 
 def _cmd_statusline(con, args):

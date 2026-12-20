@@ -1,6 +1,7 @@
 """세션 저장·조회. 훅이 부르므로 없는 세션에는 예외 대신 None 을 돌려주는 함수를 따로 둠"""
 from datetime import datetime, timedelta, timezone
 
+from app import progress
 from app.constants import (
     ENDED_RETENTION_DAYS,
     LAST_PROMPT_MAX_CHARS,
@@ -174,7 +175,7 @@ def classify_by_ids(con, session_row_id, category_id=None, workspace_id=None):
 
 
 def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
-    """중복 연결은 무시. PK 가 (session_id, todo_id).
+    """세션이 할일을 맡음 → 수행 행. 중복 연결은 기존 행 그대로.
 
     연결하며 할일의 상태도 정한다. 기본은 doing(착수 선언)이고, 이미 끝난 작업을
     뒤늦게 연결하는 것이면 done 을 넘긴다 — 무엇이 끝난 것인지는 작업 내용을 본
@@ -183,19 +184,21 @@ def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
     doing 은 status=todo·review 인 것만 바꾼다. 이미 done 인 할일이 연결만으로 되살아나면 안 된다.
 
     claim=False 는 끝난 히스토리 세션을 소급 연결할 때 쓴다 — 그건 착수 선언이 아니라
-    기록이므로 상태를 건드리면 안 된다 (온보딩이 추정해 넣은 상태가 뒤집힌다)
+    기록이므로 상태를 건드리면 안 된다 (온보딩이 추정해 넣은 상태가 뒤집힌다).
+    소급 연결·done 연결은 이전 기록 항목의 done 수행, 착수는 running 수행
     """
     session = get(con, claude_session_id)
     _require_todo(con, todo_id)
     target = _validated_link_status(status)
     stamp = now()
-    with transaction(con):
-        cursor = con.execute(
-            "INSERT OR IGNORE INTO session_todos(session_id, todo_id, created_at)"
-            " VALUES(?,?,?)",
-            (session["id"], todo_id, stamp),
-        )
-        fresh = cursor.rowcount > 0
+    with progress.write(con):
+        fresh = not con.execute(
+            "SELECT 1 FROM session_todos WHERE session_id=? AND todo_id=?", (session["id"], todo_id)
+        ).fetchone()
+        if claim and target != STATUS_DONE:
+            progress.claim(con, session["id"], todo_id, cwd=session["cwd"])
+        else:
+            progress.record_past_run(con, session["id"], todo_id)
         if claim:
             _claim(con, todo_id, target, stamp)
         _inherit_category(con, session["id"], todo_id)
@@ -477,7 +480,8 @@ def sweep(con):
         ).rowcount
         deleted = con.execute(
             """DELETE FROM sessions WHERE state=? AND ended_at IS NOT NULL
-               AND ended_at<? AND id NOT IN (SELECT session_id FROM session_todos)""",
+               AND ended_at<?
+               AND id NOT IN (SELECT session_id FROM stage_item_runs WHERE session_id IS NOT NULL)""",
             (STATE_ENDED, delete_before),
         ).rowcount
     return {"expired": expired, "deleted": deleted}

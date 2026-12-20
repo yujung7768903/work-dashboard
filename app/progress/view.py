@@ -16,6 +16,14 @@ def item_status(con, item_id):
     return _status(skip[0] if skip else None, runs, bool(open_ask))
 
 
+def has_open_runs(con, session_id):
+    """세션에 planned·running 수행이 남았는지"""
+    return bool(con.execute(
+        "SELECT 1 FROM stage_item_runs WHERE session_id=? AND status IN ('planned','running') LIMIT 1",
+        (session_id,),
+    ).fetchone())
+
+
 def progress(con, todo_id):
     """{"done", "total", "percent"} — 이전 기록 단계 제외, 항목 없으면 percent None"""
     snap = _load(con, todo_id)
