@@ -1,0 +1,231 @@
+"""tracker — 끝난 할일을 사실로 찾아 닫고 근거를 남김
+
+- 근거: 병합(merged) · 운영 배포(deployed) · 보조 완료 보고(report) · Jira 완료(jira) · 세부 할일 모두 완료(items)
+- 운영 배포 워크플로가 있는 저장소는 배포까지 끝나야 끝남, 그 밖은 병합이면 끝남
+- 걸린 PR 이 하나라도 열려 있거나, 병합이 그 할일의 마지막 수행 시작보다 앞이면 닫지 않음
+"""
+import os
+import re
+import subprocess
+from datetime import datetime, timezone
+
+from app import evidence as refs
+from app import progress
+from app.db import now
+from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
+from app.tracking import github
+
+KINDS = ("merged", "deployed", "report", "jira", "items")
+OPEN = "status NOT IN ('done','invalid')"
+VIA = "tracker"  # 닫으며 답한 확인 질문의 answered_via
+ANSWER_KINDS = ("confirm", "action")  # 근거로 답하는 질문, 그 밖은 취소
+DEFAULT_BRANCHES = ("main", "master", "HEAD")
+WORKTREE = re.compile(r"^(.*?)/\.claude/worktrees/([^/]+)")
+GITHUB_REMOTE = re.compile(r"github[\w.-]*[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+GIT_TIMEOUT_SEC = 5
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS todo_closures(
+  id INTEGER PRIMARY KEY,
+  todo_id INTEGER NOT NULL REFERENCES todos(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('merged','deployed','report','jira','items')),
+  evidence TEXT NOT NULL CHECK (length(trim(evidence)) > 0),
+  created_at TEXT NOT NULL,
+  reported_at TEXT
+);
+CREATE INDEX IF NOT EXISTS todo_closures_unreported ON todo_closures(reported_at);
+"""
+
+
+def migrate(con):
+    con.executescript(SCHEMA)
+    con.commit()
+
+
+def close(con, todo_id, kind, evidence):
+    """할일을 done 으로 닫고 근거 한 줄을 남김. 열린 확인 질문은 근거로 답하고 결정 질문은 취소 → closure id"""
+    if kind not in KINDS:
+        raise progress.PlanError(f"근거 종류는 {KINDS} 중 하나: {kind!r}")
+    ask = progress.open_ask_of(con, todo_id)
+    if ask and ask["kind"] in ANSWER_KINDS:
+        progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA, status="done")
+    else:
+        progress.set_status(con, todo_id, "done")
+    with progress.write(con):
+        return con.execute(
+            "INSERT INTO todo_closures(todo_id, kind, evidence, created_at) VALUES (?,?,?,?)",
+            (todo_id, kind, evidence, now())).lastrowid
+
+
+def take_unreported(con):
+    """아직 알리지 않은 닫힘 [{todo_id, title, kind, evidence, created_at}] — 알린 것으로 찍음"""
+    with progress.write(con):
+        rows = [dict(r) for r in con.execute(
+            "SELECT c.id, c.todo_id, t.title, c.kind, c.evidence, c.created_at FROM todo_closures c"
+            " JOIN todos t ON t.id = c.todo_id WHERE c.reported_at IS NULL ORDER BY c.id")]
+        con.executemany("UPDATE todo_closures SET reported_at=? WHERE id=?", [(now(), r["id"]) for r in rows])
+    return rows
+
+
+def close_jira(con, done_keys):
+    """Jira 완료 키가 출처인 열린 할일을 닫음 → 닫은 [{todo_id, kind, evidence}]"""
+    keys = {k.strip().upper() for k in done_keys if k and k.strip()}
+    out = []
+    for row in con.execute(f"SELECT id, mgr_source_ref FROM todos WHERE {OPEN} AND mgr_source='jira'").fetchall():
+        key = (row["mgr_source_ref"] or "").strip().upper()
+        if key in keys:
+            out.append(_closed(con, row["id"], "jira", f"Jira {key} 완료"))
+    return out
+
+
+def track(con, gh=github):
+    """열린 할일마다 끝남 근거를 찾아 닫음 → 닫은 [{todo_id, kind, evidence}]"""
+    out = []
+    for row in con.execute(
+            f"SELECT id, mgr_open_target FROM todos WHERE {OPEN} AND COALESCE(role, '') = '' ORDER BY id").fetchall():
+        found = items_done(con, row["id"]) or merge_evidence(con, row, gh)
+        if found:
+            out.append(_closed(con, row["id"], *found))
+    return out
+
+
+def prereq_met(condition, facts, ask_fn=None):
+    """외부 조건 글이 사실로 맞는가 → True·False·None(모름)"""
+    return None  # ponytail: blocked 조건 칸이 생기면 조건 글·사실을 모델에 한 번 물음
+
+
+def items_done(con, todo_id):
+    """계획 항목을 뺀 세부 할일이 모두 done·skipped 이고 done 이 하나 이상 → ('items', 근거)"""
+    ids = [r[0] for r in con.execute(
+        "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=? AND s.is_record=0"
+        " AND NOT (s.category_code=? AND s.title=? AND i.title=?)", (todo_id, *PLANNING_STAGE, PLANNING_ITEM))]
+    statuses = [progress.item_status(con, i) for i in ids]
+    if statuses and "done" in statuses and set(statuses) <= {"done", "skipped"}:
+        return "items", f"세부 할일 {len(statuses)}개 모두 완료"
+    return None
+
+
+def merge_evidence(con, row, gh=github):
+    """병합·운영 배포 근거 → ('merged'|'deployed', 근거) 또는 None"""
+    runs = _runs(con, row["id"])
+    merges, any_open = [], False
+    seen = set()
+    for slug, number in _pr_refs(con, row, runs):
+        if (slug, number) not in seen:
+            seen.add((slug, number))
+            any_open |= _add_pr(merges, slug, gh.pr(slug, number))
+    for slug, branch in _branches(runs):
+        for pr in gh.branch_prs(slug, branch):
+            if (slug, pr.get("number")) not in seen:
+                seen.add((slug, pr.get("number")))
+                any_open |= _add_pr(merges, slug, pr)
+    merges += _local_merges(con, runs)
+    if any_open or not merges:
+        return None
+    started = max((_time(r["started_at"]) for r in runs if r["started_at"]), default=None)
+    merged = max((m["at"] for m in merges if m["at"]), default=None)
+    if started and (merged is None or merged < started):
+        return None
+    deploys = [(m, gh.prd_workflow(m["slug"])) for m in merges if m["slug"]]
+    deploys = [(m, w) for m, w in deploys if w]
+    if not deploys:
+        return "merged", " · ".join(m["label"] for m in merges)
+    lines = []
+    for merge, workflow in deploys:
+        last = gh.last_success(merge["slug"], workflow["id"])
+        if not (last and merge["sha"] and gh.contains(merge["slug"], last["head_sha"], merge["sha"])):
+            return None
+        lines.append(f"{merge['label']} → 운영 배포 {workflow.get('name') or workflow.get('path')}"
+                     f" {(last.get('created_at') or '')[:10]}")
+    return "deployed", " · ".join(lines)
+
+
+def _closed(con, todo_id, kind, evidence):
+    close(con, todo_id, kind, evidence)
+    return {"todo_id": todo_id, "kind": kind, "evidence": evidence}
+
+
+def _add_pr(merges, slug, pr):
+    """PR 하나 → 열려 있으면 True. 병합이면 merges 에 더함"""
+    state = ((pr or {}).get("state") or "").upper()
+    if state == "MERGED":
+        merges.append({"slug": slug, "sha": ((pr.get("mergeCommit") or {}).get("oid")), "at": _time(pr.get("mergedAt")),
+                       "label": f"PR {slug}#{pr.get('number')} 병합"})
+    return state == "OPEN"
+
+
+def _runs(con, todo_id):
+    return [dict(r) for r in con.execute(
+        "SELECT COALESCE(r.cwd, s.cwd) AS cwd, s.git_branch AS branch, s.claude_session_id AS sid, r.started_at"
+        " FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id JOIN todo_stages st ON st.id = i.stage_id"
+        " LEFT JOIN sessions s ON s.id = r.session_id WHERE st.todo_id=? AND r.started_at IS NOT NULL", (todo_id,))]
+
+
+def _pr_refs(con, row, runs):
+    """산출물 PR — 할일 대상 주소, 할일 근거 문서, 수행 세션 결과 문서 → [(slug, 번호)]"""
+    keys = [k for k in refs.extract(row["mgr_open_target"] or "") if k.startswith(f"{refs.PR}:")]
+    keys += [r[0] for r in con.execute(
+        "SELECT dst_id FROM edges WHERE src_kind='todo' AND src_id=? AND dst_kind='doc' AND dst_id LIKE 'pr:%'",
+        (str(row["id"]),))]
+    sids = sorted({r["sid"] for r in runs if r["sid"]})
+    if sids:
+        keys += [r[0] for r in con.execute(
+            "SELECT dst_id FROM edges WHERE src_kind='session' AND relation='result' AND dst_kind='doc'"
+            f" AND dst_id LIKE 'pr:%' AND src_id IN ({','.join('?' * len(sids))})", sids)]
+    out = []
+    for key in dict.fromkeys(keys):
+        slug, _, number = key[len(refs.PR) + 1:].partition("#")
+        if number.isdigit():
+            out.append((slug, int(number)))
+    return out
+
+
+def _branches(runs):
+    """수행 세션의 (저장소 slug, 브랜치) — 기본 브랜치·저장소 모름은 뺌"""
+    out = []
+    for run in runs:
+        cwd = run["cwd"] or ""
+        tree = WORKTREE.match(cwd)
+        branch = run["branch"] or (f"worktree-{tree.group(2)}" if tree else None)
+        slug = _slug(tree.group(1) if tree else cwd)
+        if slug and branch and branch not in DEFAULT_BRANCHES and (slug, branch) not in out:
+            out.append((slug, branch))
+    return out
+
+
+def _local_merges(con, runs):
+    """대시보드가 병합한 워크트리"""
+    paths = sorted({r["cwd"] for r in runs if r["cwd"] and WORKTREE.match(r["cwd"])})
+    if not paths:
+        return []
+    rows = con.execute(
+        "SELECT repo, branch, merged_at, merge_hash FROM worktrees WHERE merged_at IS NOT NULL"
+        f" AND path IN ({','.join('?' * len(paths))})", paths).fetchall()
+    return [{"slug": _slug(r["repo"]), "sha": r["merge_hash"], "at": _time(r["merged_at"]),
+             "label": f"{os.path.basename(r['repo'])} 에 {r['branch']} 병합({(r['merge_hash'] or '')[:7]})"} for r in rows]
+
+
+_SLUGS = {}
+
+
+def _slug(path):
+    """로컬 저장소 → GitHub owner/repo, 모르면 None"""
+    if not path:
+        return None
+    if path not in _SLUGS:
+        try:
+            url = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True,
+                                 timeout=GIT_TIMEOUT_SEC).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            url = ""
+        match = GITHUB_REMOTE.search(url)
+        _SLUGS[path] = match.group(1) if match else None
+    return _SLUGS[path]
+
+
+def _time(text):
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)

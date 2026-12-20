@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """작업 대시보드 CLI. 파싱·위임·출력만 하고 도메인 로직은 갖지 않음"""
 import argparse
+import contextlib
+import fcntl
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime
 
@@ -37,8 +40,8 @@ from app.constants import (
     STATUS_DONE,
 )
 from app import evidence as evidence_refs
-from app.db import connect
-from app import ranking
+from app.db import connect, resolve_path
+from app import ranking, tracking
 from app.errors import DomainError, Validation
 from app.progress import cli as plan_cli
 from app.repositories import categories as category_repo
@@ -339,6 +342,10 @@ def _build_parser():
     rank_cmd.add_argument("--stale", action="store_true", help="다시 판정할 열린 할일 전부를 차례로")
     rank_cmd.add_argument("--hint", help="이번 판정에 함께 넘길 메모(예: 사용자가 급하다고 함)")
     rank_cmd.set_defaults(handler=_cmd_rank)
+
+    track_cmd = sub.add_parser(
+        "track", help="tracker — 끝난 할일을 근거(병합·운영 배포·세부 할일 완료)로 닫고 rank --stale 을 띄움")
+    track_cmd.set_defaults(handler=_cmd_track)
 
     plan_cli.register(sub)
 
@@ -850,18 +857,48 @@ def _cmd_context_add(con, args):
     print(ranking.contexts.add(con, args.todo_id, args.source, args.body))
 
 
+def _single(name):
+    """같은 DB 로 name 이 이미 돌면 None, 아니면 쥔 잠금 파일"""
+    lock = open(f"{resolve_path()}.{name}.lock", "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
+def _cmd_track(con, args):
+    lock = _single("track")
+    if lock is None:
+        print("track 이 이미 도는 중 — 건너뜀", file=sys.stderr)
+        return
+    with lock:
+        closed = tracking.track(con)
+    stale = ranking.stale_ids(con)
+    if stale:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "rank", "--stale"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    _emit_json({"closed": closed, "rank_stale": len(stale)})
+
+
 def _cmd_rank(con, args):
     if (args.todo_id is None) == (not args.stale):
         raise Validation("할일 id 나 --stale 중 하나")
+    lock = _single("rank-stale") if args.stale else contextlib.nullcontext()
+    if lock is None:
+        print("rank --stale 이 이미 도는 중 — 건너뜀", file=sys.stderr)
+        return
     ids = ranking.stale_ids(con) if args.stale else [args.todo_id]
     results, failed = [], []
-    for todo_id in ids:
-        result = ranking.rank(con, todo_id, args.hint)
-        if result is None:
-            failed.append(todo_id)
-            print(f"할일 {todo_id} 판정 실패 — 바꾸지 않음", file=sys.stderr)
-        else:
-            results.append(result)
+    with lock:
+        for todo_id in ids:
+            result = ranking.rank(con, todo_id, args.hint)
+            if result is None:
+                failed.append(todo_id)
+                print(f"할일 {todo_id} 판정 실패 — 바꾸지 않음", file=sys.stderr)
+            else:
+                results.append(result)
     _emit_json(results if args.stale else (results[0] if results else None))
     return EXIT_ERROR if failed else None
 
