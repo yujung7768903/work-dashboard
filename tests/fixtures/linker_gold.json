@@ -1,5 +1,5 @@
 {
-  "about": "할일 자리 판정 정답셋. 각 항목은 그 할일이 생긴 시각 기준으로 어디에 붙었어야 하는지. target 은 받아들이는 id 목록(null 은 새 트리), action 은 받아들이는 판정. sure=false 는 라벨이 사용자 확인 전 추정이 강한 것 — 엄격 점수에서 뺀다. 11-26 사용자 원문 기준: 같은 Confluence 페이지 스타일 수정·엄지공주 머리 잔수정은 단계 relabeled 는 1차 재현에서 모델이 라벨보다 나은 자리를 찾아 받아들인 것",
+  "about": "할일 자리 판정 정답셋. 각 항목은 그 할일이 생긴 시각 기준으로 어디에 붙었어야 하는지. target 은 받아들이는 id 목록(null 은 새 트리, 빈 목록은 할일 아님), action 은 받아들이는 판정(chat 은 할일 아님). request 가 있는 항목은 DB 할일이 아니라 그 요청 글을 at 시각 기준으로 판정한다. sure=false 는 라벨이 사용자 확인 전 추정이 강한 것 — 엄격 점수에서 뺀다. 11-26 사용자 원문 기준: 같은 Confluence 페이지 스타일 수정·엄지공주 머리 잔수정은 단계 relabeled 는 1차 재현에서 모델이 라벨보다 나은 자리를 찾아 받아들인 것",
   "groups": {
     "bamboo": [389, 971, 973, 978, 979, 980, 981, 982, 983, 984, 985, 986, 987, 989, 990, 991, 992, 993, 994, 997, 998, 999, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1017, 1019, 1020, 1021]
   },
@@ -61,6 +61,14 @@
     {"id": 1013, "action": ["same", "step"], "target": [1007, 389], "kind": "", "sure": true, "why": "인력거 이어서"},
     {"id": 1017, "action": ["task", "step"], "target": ["bamboo"], "kind": "enhance", "sure": true, "why": "엿팔기 상호작용"},
     {"id": 1019, "action": ["step", "same"], "target": ["bamboo"], "kind": "", "sure": true, "why": "궁녀 빗자루 끝 수정"},
-    {"id": 1020, "action": ["step"], "target": ["bamboo"], "kind": "", "sure": true, "why": "도감에 머리 형태 모음"}
+    {"id": 1020, "action": ["step"], "target": ["bamboo"], "kind": "", "sure": true, "why": "도감에 머리 형태 모음"},
+    {"id": "chat-1", "request": {"title": "SQLite WAL 이랑 rollback journal 차이가 뭐야?", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["chat"], "target": [], "kind": "", "sure": true, "why": "할일 아님 — 개념 설명"},
+    {"id": "chat-2", "request": {"title": "지금 돌고 있는 세션 몇 개야?", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["chat"], "target": [], "kind": "", "sure": true, "why": "할일 아님 — 상태 묻기"},
+    {"id": "chat-3", "request": {"title": "Lake Formation 이랑 IAM 만으로 거는 것 중 뭐가 나아? 의견만", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["chat"], "target": [], "kind": "", "sure": true, "why": "할일 아님 — 의견 나누기"},
+    {"id": "chat-4", "request": {"title": "아까 그 PR 왜 실패했는지 한 줄로 말해줘", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["chat"], "target": [], "kind": "", "sure": true, "why": "할일 아님 — 이미 아는 것 설명"},
+    {"id": "chat-5", "request": {"title": "이 에러 메시지 무슨 뜻이야? ModuleNotFoundError: No module named 'app'", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["chat"], "target": [], "kind": "", "sure": true, "why": "할일 아님 — 뜻 설명"},
+    {"id": "ask-task-1", "request": {"title": "대시보드 진행률이 왜 안 뜨는지 봐줄 수 있어?", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["task", "step"], "target": [null], "kind": "", "sure": true, "why": "할일 — 질문 꼴이지만 조사·수정이 따른다"},
+    {"id": "ask-task-2", "request": {"title": "HMAP 일별 PV 집계 쿼리 만들어 줄래?", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["task", "step"], "target": [null], "kind": "", "sure": true, "why": "할일 — 산출물(쿼리)이 남는다"},
+    {"id": "ask-task-3", "request": {"title": "Datadog 이랑 Pinpoint 비교 조사해서 정리해줘", "body": ""}, "at": "2026-12-01T00:00:00+00:00", "action": ["task"], "target": [null], "kind": "", "sure": true, "why": "할일 — 조사 정리 산출물"}
   ]
 }

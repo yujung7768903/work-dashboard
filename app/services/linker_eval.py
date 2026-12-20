@@ -5,6 +5,8 @@ linker 를 다시 돌려 맞혔는지 센다. DB 는 읽기만 한다.
 
 현재 구조(spawn·매니저가 실제로 붙인 자리)도 같은 기준으로 채점해 기준선으로 같이 낸다 —
 생긴 뒤 LIVE_WINDOW_MIN 분 안에 생긴 상위 연결만 '그때 붙은 자리' 로 본다(나중에 사람이 묶은 것은 빼고)
+
+request 가 있는 정답은 DB 할일 대신 그 요청 글을 at 시각 기준으로 판정 — 할일 아님 맞힘·할일 오판률 집계
 """
 import argparse
 import json
@@ -72,10 +74,14 @@ def judge_one(db_path, gold_item, ask=linker.ask):
     con = sqlite3.connect(db_path)
     con.row_factory = sqlite3.Row
     try:
-        item, created_at = item_input(con, gold_item["id"])
-        data = linker.facts(con, item, as_of=created_at, exclude=[gold_item["id"]])
-        verdict = ask(data)
-        live = live_placement(con, gold_item["id"], created_at)
+        if "request" in gold_item:
+            data = linker.facts(con, gold_item["request"], as_of=gold_item["at"])
+            verdict, live = ask(data), None
+        else:
+            item, created_at = item_input(con, gold_item["id"])
+            data = linker.facts(con, item, as_of=created_at, exclude=[gold_item["id"]])
+            verdict = ask(data)
+            live = live_placement(con, gold_item["id"], created_at)
     finally:
         con.close()
     return {"id": gold_item["id"], "verdict": verdict, "live": live, "candidates": len(data["candidates"])}
@@ -89,11 +95,12 @@ def score(gold_items, results):
         if not result:
             continue
         verdict = result["verdict"]
-        tree1 = verdict["target"] in item["accept"]
+        tree1 = verdict["target"] in item["accept"] or (not item["accept"] and verdict["action"] == linker.CHAT)
         tree3 = tree1 or any(alt in item["accept"] for alt in verdict["alternatives"])
         action = verdict["action"] in item["action"]
         rows.append({
-            "id": item["id"], "sure": item["sure"], "tree1": tree1, "tree3": tree3, "action": action,
+            "id": item["id"], "sure": item["sure"], "gold_chat": linker.CHAT in item["action"],
+            "pred_chat": verdict["action"] == linker.CHAT, "tree1": tree1, "tree3": tree3, "action": action,
             "both": tree1 and action, "confidence": verdict["confidence"],
             "live_tree": result["live"] in item["accept"],
             "pred": f"{verdict['action']}→{verdict['target']}({verdict['kind']})", "reason": verdict["reason"],
@@ -114,6 +121,12 @@ def summary(rows):
             "깊이(action)": rate(sub, "action"),
             "트리+깊이": rate(sub, "both"),
         }
+    chat = [r for r in rows if r["gold_chat"]]
+    tasks = [r for r in rows if not r["gold_chat"]]
+    out["할일 아님"] = {
+        "할일 아님 맞힘": rate(chat, "pred_chat"),
+        "할일을 할일 아님으로 오판": rate(tasks, "pred_chat"),
+    }
     out["확신 구간별 트리+깊이"] = {
         f"{low:.1f}~{min(high, 1.0):.1f}": rate([r for r in rows if low <= r["confidence"] < high], "both")
         for low, high in BINS
@@ -130,7 +143,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     gold = load_gold()
     if args.only:
-        wanted = {int(x) for x in args.only.split(",")}
+        wanted = {int(x) if x.isdigit() else x for x in args.only.split(",")}
         gold = [g for g in gold if g["id"] in wanted]
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         results = list(pool.map(lambda g: judge_one(args.db, g), gold))

@@ -1,5 +1,5 @@
 """할일 자리 판정 — 새 요청이 기존 할일의 단계인지, 같은 할일을 이어서 하는 것인지, 새 할일인지 정하고
-새 할일이면 어느 트리에 어떤 관계로 붙는지 찾는다.
+새 할일이면 어느 트리에 어떤 관계로 붙는지 찾는다. 단순 질문·논의는 할일 아님(chat)으로 가른다.
 
 규칙·키워드로 나누지 않는 이유(사용자 11-26): 단계와 새 할일의 경계는 말이 아니라 의미로 갈린다.
 '같은 Confluence 페이지 스타일 수정'·'엄지공주 머리 잔수정' 은 단계인데, 제목만 보면 새 일처럼 보인다.
@@ -35,7 +35,8 @@ from app.constants import (
     STALE_JUDGE_MODEL,
 )
 
-ACTIONS = ("same", "step", "task")
+ACTIONS = ("chat", "same", "step", "task")
+CHAT = "chat"  # 할일 아님 — 단순 질문·논의
 KINDS = ("derived", "fix", "enhance", "verify", "counterpart", "part", "none")
 # 판정 kind → 상위 연결 기준(create_edge parent basis), none 은 기준 미정 → 배경
 KIND_BASIS = {
@@ -188,6 +189,8 @@ def parse(text):
         return _unknown(f"모르는 action: {action}")
     kind = str(data.get("kind") or "none").strip().lower()
     confidence = _unit(data.get("confidence"))
+    if action == CHAT:
+        return {**_unknown(str(data.get("reason", "")).strip()), "action": CHAT, "confidence": confidence}
     return {
         "action": action,
         "target": _int(data.get("target")),
@@ -324,7 +327,10 @@ PROMPT = """너는 한 사람의 할일 트리를 관리한다. 새 요청이 �
 {past}
 
 ## 판정 기준
-action 은 셋 중 하나다.
+action 은 넷 중 하나다.
+- chat: 할일이 아니다. 답 한 번으로 끝나는 질문·설명 요청·의견 나누기로, 코드·문서·설정을 바꾸지 않고 남길 산출물도 없다.
+  예: 개념 설명, 지금 상태 묻기, 방법 비교 의견. 무언가를 만들거나 고치거나 조사해 정리해 달라는 요청이면 chat 이 아니다.
+  target·kind·similar 는 비운다.
 - same: 기존 할일을 그대로 이어서 하는 것(중단된 일 재개·'이어서'·같은 일을 다시 맡김·같은 확인을 다시 함).
   새 행이 필요 없다. target 은 그 원래 할일.
 - step: 기존 할일의 산출물을 그 할일의 완료 조건 안에서 다듬는 하위 수정·확인·결정. 자기 완료 조건이 따로 없다.
@@ -348,6 +354,6 @@ similar 는 '끝난 옛 일' 중 이번 요청과 같은 종류의 일을 했던
 제목 낱말이 겹치는 것만으로는 아니다. similar_confidence 는 그 묶음이 맞을 확률 0~1.
 
 JSON 하나만 출력한다:
-{{"action": "same|step|task", "target": 123, "kind": "...", "alternatives": [456], "confidence": 0.0, "reason": "한 줄",
+{{"action": "chat|same|step|task", "target": 123, "kind": "...", "alternatives": [456], "confidence": 0.0, "reason": "한 줄",
  "similar": [789], "similar_confidence": 0.0}}
 """
