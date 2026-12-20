@@ -38,6 +38,7 @@ from app.constants import (
 )
 from app import evidence as evidence_refs
 from app.db import connect
+from app import ranking
 from app.errors import DomainError, Validation
 from app.progress import cli as plan_cli
 from app.repositories import categories as category_repo
@@ -324,6 +325,19 @@ def _build_parser():
     )
     _add_json_flag(auto_cls)
     auto_cls.set_defaults(handler=_cmd_auto_classify)
+
+    context_cmd = sub.add_parser("context", help="할일 맥락(배경·목표·추가 요구) — 한 줄씩 쌓음")
+    context_sub = context_cmd.add_subparsers(dest="context_op", required=True)
+    context_add = context_sub.add_parser("add", help="맥락 한 줄 추가")
+    context_add.add_argument("todo_id", type=int)
+    context_add.add_argument("--source", required=True, choices=ranking.contexts.SOURCES)
+    context_add.add_argument("--body", required=True)
+    context_add.set_defaults(handler=_cmd_context_add)
+
+    rank_cmd = sub.add_parser("rank", help="ranker — 할일 단계(1~4)·줄 자리를 모델이 정함. 실패하면 바꾸지 않고 종료 코드 1")
+    rank_cmd.add_argument("todo_id", type=int)
+    rank_cmd.add_argument("--hint", help="이번 판정에 함께 넘길 메모(예: 사용자가 급하다고 함)")
+    rank_cmd.set_defaults(handler=_cmd_rank)
 
     plan_cli.register(sub)
 
@@ -829,6 +843,18 @@ def _cmd_judge_stale(con, args):
             f"{item['todo_id']}. {item['title']}: {item['verdict']}"
             f" {item['confidence']:.2f} {change} — {item['reason']}"
         )
+
+
+def _cmd_context_add(con, args):
+    print(ranking.contexts.add(con, args.todo_id, args.source, args.body))
+
+
+def _cmd_rank(con, args):
+    result = ranking.rank(con, args.todo_id, args.hint)
+    if result is None:
+        print(f"할일 {args.todo_id} 판정 실패 — 바꾸지 않음", file=sys.stderr)
+        return EXIT_ERROR
+    _emit_json(result)
 
 
 def _cmd_link_judge(con, args):

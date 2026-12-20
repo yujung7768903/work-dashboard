@@ -154,16 +154,20 @@ def ask(data, claude_bin=CLAUDE_BIN, model=STALE_JUDGE_MODEL):
     """`claude -p` 한 번. 실패·파싱 불가는 확신 0 — 반영 쪽에서 아무것도 하지 않게"""
     text = prompt(data)  # 프롬프트 조립 오류는 모델 실패로 덮지 않고 그대로 드러낸다
     try:
-        # 사용자 설정(훅)을 읽지 않고 중립 폴더에서 부른다 — 11-26 재현 때 워크트리에서 그냥 부르니 호출마다
-        # 세션 시작 훅이 대시보드에 세션을 등록하고(112건) 그 워크트리의 할일 맥락을 주입해 판정까지 오염시켰다
-        result = subprocess.run(
-            [claude_bin, "-p", "--strict-mcp-config", "--setting-sources", "local", "--no-session-persistence",
-             "--model", model, text],
-            capture_output=True, text=True, timeout=TIMEOUT_SEC, cwd=tempfile.gettempdir(),
-        )
+        return parse(call_model(text, claude_bin, model))
     except Exception as error:  # 실행 파일 없음·시간 초과
         return _unknown(f"모델 호출 실패: {error}")
-    return parse(result.stdout)
+
+
+def call_model(text, claude_bin=CLAUDE_BIN, model=STALE_JUDGE_MODEL):
+    """`claude -p` 한 번 → stdout. 실행 실패·시간 초과는 예외"""
+    # 사용자 설정(훅)을 읽지 않고 중립 폴더에서 부른다 — 11-26 재현 때 워크트리에서 그냥 부르니 호출마다
+    # 세션 시작 훅이 대시보드에 세션을 등록하고(112건) 그 워크트리의 할일 맥락을 주입해 판정까지 오염시켰다
+    return subprocess.run(
+        [claude_bin, "-p", "--strict-mcp-config", "--setting-sources", "local", "--no-session-persistence",
+         "--model", model, text],
+        capture_output=True, text=True, timeout=TIMEOUT_SEC, cwd=tempfile.gettempdir(),
+    ).stdout
 
 
 def parse(text):
