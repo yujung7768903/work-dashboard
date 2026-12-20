@@ -95,6 +95,61 @@ def set_status(con, todo_id, status):
             _change(con, todo_id, status)
 
 
+def record_answer(con, todo_id, kind, question, answer, *, via, session_id=None):
+    """열지 않고 바로 답한 질문 한 건 → ask id. 할일 status 는 그대로"""
+    if kind not in ASK_KINDS:
+        raise PlanError(f"질문 종류는 {ASK_KINDS} 중 하나: {kind!r}")
+    if not (answer or "").strip():
+        raise PlanError("답 문장이 비었음")
+    with write(con):
+        stamp = now()
+        return con.execute(
+            "INSERT INTO todo_asks(todo_id, session_id, kind, question, status, answer, answered_via, answered_at,"
+            " created_at) VALUES(?,?,?,?,'answered',?,?,?,?)",
+            (todo_id, session_id, kind, question, answer, via, stamp, stamp),
+        ).lastrowid
+
+
+def revise_answer(con, ask_id, *, option_id=None, text=None, via):
+    """답한 질문의 답을 고침. 전달 시각은 지움 — 다시 전달"""
+    if option_id is None and not (text or "").strip():
+        raise PlanError("선택지나 답 문장이 필요함")
+    with write(con):
+        answer = text
+        if option_id is not None:
+            option = con.execute("SELECT label FROM ask_options WHERE id=? AND ask_id=?", (option_id, ask_id)).fetchone()
+            if not option:
+                raise PlanError(f"이 질문의 선택지가 아님: {option_id}")
+            answer = text if (text or "").strip() else option["label"]
+        cursor = con.execute(
+            "UPDATE todo_asks SET answer_option_id=?, answer=?, answered_via=?, answered_at=?, delivered_at=NULL,"
+            " version=version+1 WHERE id=? AND status='answered'",
+            (option_id, answer, via, now(), ask_id),
+        )
+        if not cursor.rowcount:
+            raise StaleError(f"답한 질문이 아님: {ask_id}")
+
+
+def edit_ask(con, ask_id, *, question=None, options=None):
+    """열린 질문의 본문·선택지 고침. 선택지는 통째로 바꿈"""
+    with write(con):
+        if not con.execute("SELECT 1 FROM todo_asks WHERE id=? AND status='open'", (ask_id,)).fetchone():
+            raise StaleError(f"열린 질문이 아님: {ask_id}")
+        if question is not None:
+            if not question.strip():
+                raise PlanError("질문이 비었음")
+            con.execute("UPDATE todo_asks SET question=? WHERE id=?", (question, ask_id))
+        if options is not None:
+            if any(not (option.get("label") or "").strip() for option in options):
+                raise PlanError("선택지 라벨이 비었음")
+            con.execute("DELETE FROM ask_options WHERE ask_id=?", (ask_id,))
+            con.executemany(
+                "INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)",
+                [(ask_id, seq, o["label"], o.get("detail"), int(bool(o.get("recommended"))))
+                 for seq, o in enumerate(options, start=1)],
+            )
+
+
 def mark_delivered(con, ask_id):
     """답을 세션에 전달한 시각"""
     with write(con):

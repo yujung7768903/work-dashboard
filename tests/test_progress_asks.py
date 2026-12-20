@@ -2,7 +2,8 @@
 import unittest
 
 from app.progress import (
-    PlanError, StaleError, answer_ask, cancel_ask, mark_delivered, open_ask, register_plan, set_status,
+    PlanError, StaleError, answer_ask, cancel_ask, edit_ask, mark_delivered, open_ask, record_answer, register_plan,
+    revise_answer, set_status,
 )
 from tests.support import temp_db
 from tests.test_progress_plan import make_todo
@@ -98,6 +99,25 @@ class AsksTest(unittest.TestCase):
         set_status(self.con, self.todo, "done")
         with self.assertRaises(PlanError):
             open_ask(self.con, self.todo, "confirm", "확인?")
+
+    def test_record_answer_keeps_status(self):
+        set_status(self.con, self.todo, "doing")
+        ask = record_answer(self.con, self.todo, "confirm", "진행 상황", "절반", via="ui:progress", session_id="s1")
+        self.assertEqual((self.status()["status"], self.ask_row(ask)["status"]), ("doing", "answered"))
+
+    def test_revise_answer_clears_delivery(self):
+        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?")
+        answer_ask(self.con, ask, 0, text="A", via="ui")
+        mark_delivered(self.con, ask)
+        revise_answer(self.con, ask, text="B", via="ui")
+        row = self.ask_row(ask)
+        self.assertEqual((row["answer"], row["delivered_at"]), ("B", None))
+
+    def test_edit_open_ask_replaces_options(self):
+        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=[{"label": "A"}])
+        edit_ask(self.con, ask, question="어느 쪽? (고침)", options=[{"label": "B"}, {"label": "C"}])
+        labels = [r[0] for r in self.con.execute("SELECT label FROM ask_options WHERE ask_id=? ORDER BY seq", (ask,))]
+        self.assertEqual((self.ask_row(ask)["question"], labels), ("어느 쪽? (고침)", ["B", "C"]))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 import json
 
 from app.db import now
-from app.progress.asks import open_ask
+from app.progress.asks import edit_ask, open_ask
 from app.progress.plan import _insert_item, _insert_stage, claim
 from app.progress.tx import write
 
@@ -12,7 +12,7 @@ CHILD_ORIGIN = "manager"
 
 def attach_ask(con, claude_session_id, kind, question, options=None, recommend=None, title=None):
     """세션이 맡은 할일에 질문 → (할일 id, ask id). 세션에 할일이 없으면 None
-    - 그 할일에 같은 질문이 열려 있으면 그대로, 다른 질문이 열려 있으면 하위 할일(title)을 만들어 그쪽에"""
+    - 그 할일에 첫 줄이 같은 질문이 열려 있으면 그 질문을 고침, 다른 질문이 열려 있으면 하위 할일(title)을 만들어 그쪽에"""
     with write(con):
         session = con.execute("SELECT id FROM sessions WHERE claude_session_id=?", (claude_session_id,)).fetchone()
         run = _session_run(con, session["id"]) if session else None
@@ -22,15 +22,20 @@ def attach_ask(con, claude_session_id, kind, question, options=None, recommend=N
         current = con.execute(
             "SELECT id, question FROM todo_asks WHERE todo_id=? AND status='open'", (todo_id,)
         ).fetchone()
-        if current and current["question"] == question:
-            return todo_id, current["id"]
         choices = ask_options(options, recommend)
+        if current and _head(current["question"]) == _head(question):
+            edit_ask(con, current["id"], question=question, options=choices if options is not None else None)
+            return todo_id, current["id"]
         if current:
             child = child_todo(con, todo_id, title or question, session_id=claude_session_id)
             return child, open_ask(con, child, kind, question, session_id=claude_session_id, options=choices,
                                    after="done")
         return todo_id, open_ask(con, todo_id, kind, question, item_id=run["item_id"], run_id=run["id"],
                                  session_id=claude_session_id, options=choices)
+
+
+def _head(text):
+    return (text or "").split("\n", 1)[0].strip()
 
 
 def child_todo(con, parent_id, title, row_id=None, session_id=None):
