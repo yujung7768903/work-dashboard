@@ -42,7 +42,7 @@ def _on_session_start(con, session_id, payload):
 
 
 def _on_prompt_submit(con, session_id, payload):
-    """할일을 끝낸(finish 한) 세션에만 다시 알림 — 끝난 할일에 새 요청을 얹지 않게"""
+    """할일을 끝낸(finish 한) 세션에만 다시 알림"""
     prompt = payload.get("prompt") or ""
     session_repo.set_state(con, session_id, STATE_WORKING)
     session_repo.set_last_prompt(con, session_id, prompt)

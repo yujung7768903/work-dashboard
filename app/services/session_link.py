@@ -57,8 +57,8 @@ CLASSIFIED_GUIDE = (
 )
 UNCLASSIFIED_GUIDE = "지침:" + NO_FILING_RULE + " 위 목록은 참고용이다."
 PLAN_GUIDE = (
-    "계획: 이 할일을 맡았으면 첫 행동으로 plan 스킬대로 계획을 등록한다 (dash.py plan add {todo_id}). "
-    "이미 있으면 dash.py plan show {todo_id} 로 보고 수행 기록을 갱신한다."
+    "계획: 첫 행동으로 plan 스킬대로 계획을 등록한다. "
+    "이미 있으면 plan show {todo_id} 로 보고 수행 기록을 갱신한다."
 )
 SCOPE_GUIDE = (
     "지침: 이 브랜치 작업은 위 하위단계 범위 내에서만 진행한다. "

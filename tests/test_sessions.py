@@ -273,13 +273,15 @@ class SessionLinkTest(unittest.TestCase):
     def test_linked_session_is_told_to_register_a_plan_first(self):
         session_repo.register(self.con, SID)
         session_repo.link_todo(self.con, SID, self.workspace["id"])
-        self.assertIn("dash.py plan add", session_link.render_context(self.con, SID))
+        text = session_link.render_context(self.con, SID)
+        self.assertIn("plan 스킬대로 계획을 등록", text)
+        self.assertIn(f"plan show {self.workspace['id']}", text)
 
     def test_unlinked_context_has_no_plan_or_session_category(self):
         session_repo.register(self.con, SID, git_branch="KT-1530")
         for text in (session_link.render_context(self.con, SID),
                      session_link.render_context(self.con, session_repo.register(self.con, "other")["claude_session_id"])):
-            self.assertNotIn("dash.py plan", text)
+            self.assertNotIn("plan 스킬", text)
             self.assertNotIn("분류", text)
             self.assertNotIn("카테고리:", text)
 
