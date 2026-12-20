@@ -309,15 +309,15 @@ class PrereqWaitsTest(unittest.TestCase):
         con = sqlite3.connect(self.db)
         con.execute(
             "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, detail TEXT, priority INTEGER,"
-            " status TEXT, created_at TEXT, updated_at TEXT, next_step TEXT, after_ids TEXT)"
+            " status TEXT, created_at TEXT, updated_at TEXT, after_ids TEXT)"
         )
         stamp = "2026-11-11T10:00:00"
         rows = [
-            (9, "문의 자동화에 KT 로그 붙이기", "action", 3, "open", "168,169"),
-            (168, "KT 서버 로그 경로", "action", 2, "open", None),
-            (169, "KT 로그 Lambda 배포", "action", 2, "confirm", None),
-            (20, "선행 남은 결정", "decision", 2, "open", "168"),
-            (21, "선행 끝난 결정", "decision", 2, "open", "22"),
+            (9, "문의 자동화에 KT 로그 붙이기", "action", 3, "todo", "168,169"),
+            (168, "KT 서버 로그 경로", "action", 2, "todo", None),
+            (169, "KT 로그 Lambda 배포", "action", 2, "pending_confirm", None),
+            (20, "선행 남은 결정", "decision", 2, "pending_decision", "168"),
+            (21, "선행 끝난 결정", "decision", 2, "pending_decision", "22"),
             (22, "끝난 선행", "action", 2, "done", None),
         ]
         con.executemany(
@@ -334,7 +334,7 @@ class PrereqWaitsTest(unittest.TestCase):
         self.assertEqual({item["state"] for item in items}, {"prereq"})
         prereqs = items[0]["prereqs"]
         self.assertEqual([(p["id"], p["title"], p["status"], p["finished"]) for p in prereqs],
-                         [(168, "KT 서버 로그 경로", "open", False), (169, "KT 로그 Lambda 배포", "confirm", False)])
+                         [(168, "KT 서버 로그 경로", "todo", False), (169, "KT 로그 Lambda 배포", "pending_confirm", False)])
 
     def test_decisions_exclude_prereq_waiting(self):
         items = manager_panel.decisions(NOW, manager_home=self.home)
@@ -358,7 +358,7 @@ class PrereqWaitsTest(unittest.TestCase):
         con = sqlite3.connect(os.path.join(home, "state", "manager.db"))
         con.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, priority INTEGER,"
                     " status TEXT, created_at TEXT, updated_at TEXT)")
-        con.execute("INSERT INTO tasks VALUES (1, 'x', 'decision', 2, 'open', 'a', 'a')")
+        con.execute("INSERT INTO tasks VALUES (1, 'x', 'decision', 2, 'pending_decision', 'a', 'a')")
         con.commit()
         con.close()
         self.assertEqual(manager_panel.waits(NOW, manager_home=home), [])
@@ -379,16 +379,16 @@ class PermissionWaitsTest(unittest.TestCase):
         con = sqlite3.connect(os.path.join(self.home, "state", "manager.db"))
         con.execute(
             "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, detail TEXT, priority INTEGER,"
-            " status TEXT, created_at TEXT, updated_at TEXT, next_step TEXT, after_ids TEXT, blocked TEXT,"
+            " status TEXT, created_at TEXT, updated_at TEXT, after_ids TEXT, blocked TEXT,"
             " session_id TEXT)"
         )
         stamp = "2026-11-18T10:00:00"
         rows = [
-            (223, "에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기", "decision", 2, "open", None, "permission"),
-            (224, "Confluence 재로그인", "action", 1, "open", None, "permission"),
-            (225, "배포 방식 고르기", "decision", 2, "open", None, None),
-            (226, "권한 표시 해제한 결정", "decision", 2, "open", None, "none"),
-            (227, "선행 남은 막힘", "action", 2, "open", "225", "permission"),
+            (223, "에이전트 크롬에서 OpenSearch Dashboards 로그인해 주기", "decision", 2, "pending_decision", None, "permission"),
+            (224, "Confluence 재로그인", "action", 1, "todo", None, "permission"),
+            (225, "배포 방식 고르기", "decision", 2, "pending_decision", None, None),
+            (226, "권한 표시 해제한 결정", "decision", 2, "pending_decision", None, "none"),
+            (227, "선행 남은 막힘", "action", 2, "todo", "225", "permission"),
             (228, "닫힌 막힘", "decision", 2, "done", None, "permission"),
         ]
         con.executemany(
@@ -471,7 +471,7 @@ class PermissionWaitsTest(unittest.TestCase):
         con = sqlite3.connect(os.path.join(home, "state", "manager.db"))
         con.execute("CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, priority INTEGER,"
                     " status TEXT, created_at TEXT, updated_at TEXT)")
-        con.execute("INSERT INTO tasks VALUES (1, 'x', 'decision', 2, 'open', 'a', 'a')")
+        con.execute("INSERT INTO tasks VALUES (1, 'x', 'decision', 2, 'pending_decision', 'a', 'a')")
         con.commit()
         con.close()
         self.assertEqual(manager_panel.permissions(NOW, manager_home=home, waits_fn=lambda _home: []), [])
@@ -487,21 +487,21 @@ class DecisionsTest(unittest.TestCase):
         con.execute(
             "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT, kind TEXT, detail TEXT,"
             " priority INTEGER, status TEXT, created_at TEXT, updated_at TEXT, hold_until TEXT,"
-            " next_step TEXT, reason TEXT, session_id TEXT)"
+            " reason TEXT, session_id TEXT)"
         )
         rows = [
-            (1, "열린 결정", "decision", "고를 것\n둘째 줄", 2, "open", "2026-11-11T10:00:00", "2026-11-11T10:00:00", None),
-            (2, "직접 할 일", "action", None, 3, "open", "2026-11-11T10:00:00", "2026-11-11T10:00:00", None),
-            (3, "확인 대기", "action", None, 3, "confirm", "2026-11-10T10:00:00", "2026-11-11T12:00:00", None),
+            (1, "열린 결정", "decision", "고를 것\n둘째 줄", 2, "pending_decision", "2026-11-11T10:00:00", "2026-11-11T10:00:00", None),
+            (2, "직접 할 일", "action", None, 3, "todo", "2026-11-11T10:00:00", "2026-11-11T10:00:00", None),
+            (3, "확인 대기", "action", None, 3, "pending_confirm", "2026-11-10T10:00:00", "2026-11-11T12:00:00", None),
             (4, "닫힌 결정", "decision", None, 3, "done", "2026-11-10T10:00:00", "2026-11-11T12:00:00", None),
-            (5, "미룬 결정", "decision", None, 1, "open", "2026-11-10T10:00:00", "2026-11-10T10:00:00", "2026-11-20T09:00:00"),
+            (5, "미룬 결정", "decision", None, 1, "pending_decision", "2026-11-10T10:00:00", "2026-11-10T10:00:00", "2026-11-20T09:00:00"),
         ]
         con.executemany(
             "INSERT INTO tasks (id, title, kind, detail, priority, status, created_at, updated_at, hold_until)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
             rows,
         )
-        con.execute("UPDATE tasks SET next_step='A·B 중 고르기', session_id='sess-1' WHERE id=1")
+        con.execute("UPDATE tasks SET session_id='sess-1' WHERE id=1")
         con.execute("UPDATE tasks SET reason='master abc123 반영' WHERE id=3")
         con.commit()
         con.close()
@@ -519,7 +519,7 @@ class DecisionsTest(unittest.TestCase):
         con = sqlite3.connect(self.db)
         con.execute(
             "INSERT INTO tasks (id, title, kind, priority, status, created_at, updated_at)"
-            " VALUES (6, '결정 확인 대기', 'decision', 1, 'confirm', '2026-11-09T10:00:00', '2026-11-11T13:00:00')"
+            " VALUES (6, '결정 확인 대기', 'decision', 1, 'pending_confirm', '2026-11-09T10:00:00', '2026-11-11T13:00:00')"
         )
         con.commit()
         con.close()
@@ -545,7 +545,7 @@ class DecisionsTest(unittest.TestCase):
         popup = items[1]["popup"]
         # 목록 줄은 첫 줄만, 팝업은 전문
         self.assertEqual(popup["detail"], "고를 것\n둘째 줄")
-        self.assertEqual(popup["next_step"], "A·B 중 고르기")
+        self.assertNotIn("next_step", popup)
         # 없는 칸(plan 등)은 None — 지어내지 않는다
         self.assertIsNone(popup["plan"])
         self.assertIsNone(items[5]["popup"]["reply_tail"])

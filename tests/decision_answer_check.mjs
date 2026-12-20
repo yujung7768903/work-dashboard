@@ -75,7 +75,7 @@ const OPTIONS = [
   { key: "B", label: "그대로 둔다", desc: "화면 표시만" },
 ];
 const OPEN = {
-  id: 191, title: "실패하면 매니저를 깨울지", status: "open", detail: "배경과 추천 이유\nhttps://example.com/pr/1",
+  id: 191, title: "실패하면 매니저를 깨울지", status: "pending_decision", detail: "배경과 추천 이유\nhttps://example.com/pr/1",
   next_step: null, open_target: null, options: OPTIONS, recommend: "A", answer_state: "unanswered",
   answer: null, answer_choice: null, answer_feedback: null, job: null,
   session: { id: "s1", name: "보조4", state: "ended", waiting: null },

@@ -154,8 +154,8 @@ PAYLOAD.waits = {
       id: 9, title: "문의 자동화에 KT 로그 붙이기", state: "prereq", detail: "muni log_search", priority: 3, priority_max: 3,
       since: agoMinutes(30), held: false,
       prereqs: [
-        { id: 168, title: "KT 서버 로그 경로", status: "open", finished: false },
-        { id: 169, title: "KT 로그 Lambda 배포", status: "confirm", finished: false },
+        { id: 168, title: "KT 서버 로그 경로", status: "todo", finished: false },
+        { id: 169, title: "KT 로그 Lambda 배포", status: "pending_confirm", finished: false },
       ],
       popup: { detail: "muni log_search", next_step: "168·169 처리 뒤 PR #69 머지", session_id: null, source_ref: null,
         request: { status: "no_session" } },
@@ -180,7 +180,7 @@ let failFetch = false;
 let holdFetch = null;
 // 결정 팝업의 '답하기' 칸이 열 때 받는 한 건 — 선택지·추천·답 상태는 줄에 없다
 const DECISION_ONE = {
-  id: 87, title: "우선순위 출처", status: "open", options: [
+  id: 87, title: "우선순위 출처", status: "pending_decision", options: [
     { key: "A", label: "칸 추가", desc: "todos 에 priority 칸" }, { key: "B", label: "note 에 적기", desc: "스키마 그대로" },
   ], recommend: "A", answer_state: "unanswered", answer: null, answer_choice: null, job: null,
 };
@@ -238,7 +238,7 @@ globalThis.fetch = async (url, options) => {
     const id = Number(url.split("/").at(-1));
     return {
       ok: true, status: 200,
-      json: async () => ({ id, title: "확인 대기", status: "confirm", report_kind: "confirm", answer: null,
+      json: async () => ({ id, title: "확인 대기", status: "pending_confirm", report_kind: "confirm", answer: null,
         answer_via: null, answer_state: "unanswered", session: null, job: null }),
     };
   }
@@ -385,7 +385,7 @@ assert.doesNotMatch(body[0].children[1].className, /folded/, "짧은 요청은 �
 assert.equal(body[1].children[0].textContent, "지금까지 한 일");
 assert.match(sectionText(body[1]), /todos 에 priority 칸이 없음/);
 assert.equal(body[2].children[0].textContent, "결정할 것");
-assert.match(sectionText(body[2]), /A 와 B 중 고르기/);
+assert.doesNotMatch(sectionText(body[2]), /A 와 B 중 고르기/, "다음 단계 칸은 없다");
 assert.match(sectionText(body[2]), /연결 세션의 마지막 답 \(끝부분\)/);
 assert.match(sectionText(body[2]), /A 를 추천해/);
 
@@ -434,8 +434,8 @@ assert.equal(one.board.className, "tm-viewport mgr-solo", "맵과 같은 점 격
 assert.equal(one.card.className, "tm-card tm-solo", "트리 카드와 같은 카드 클래스");
 assert.equal(one.card.style.width, "248px", "트리 카드와 같은 크기");
 assert.equal(one.card.style.height, `${CARD_H}px`);
-// 결정은 바탕이 진행 중, 사람을 기다린다는 것은 트리 카드와 같은 대기 표시(답 대기)
-assert.equal(one.card.dataset.status, "doing");
+// 결정은 바탕이 결정 대기, 사람을 기다린다는 것은 트리 카드와 같은 대기 표시(답 대기)
+assert.equal(one.card.dataset.status, "pending_decision");
 assert.equal(one.card.dataset.waiting, "input");
 assert.deepEqual(one.head, ["결정", "#87", "답 대기"]);
 assert.equal(one.title.tag, "div", "대시보드 할일이 아니라 열 상세가 없다");
@@ -526,13 +526,13 @@ assert.deepEqual(kebabEntries(confirmRows[1]), ["완료 처리", "피드백", "�
 assert.deepEqual(kebabEntries(confirmRows[0]), ["완료 처리", "피드백", "우선순위 − - +"]);
 assert.deepEqual(kebabEntries(elements["mgr-decisions"].children[0]), ["완료 처리", "피드백", "삭제", "우선순위 − 2 +"]);
 assert.deepEqual(kebabEntries(elements["mgr-candidates"].children[0]), ["완료 처리", "우선순위 − 3 +"]);
-// 팝업: 사용자 요청 / 끝낸 내용 / 작업 사항 / 다음 단계 / 산출물(있을 때만) / 연결 세션(이름·마지막 답)
+// 팝업: 사용자 요청 / 끝낸 내용 / 작업 사항 / 산출물(있을 때만) / 연결 세션(이름·마지막 답)
 // 확인 응답은 본문이 아니라 팝업 하단 고정 바(완료·피드백)
 confirmRows[1].listeners.click();
 assert.equal(headTitle(), "#62 블로그 글 반영");
 const confirmBody = popPane("detail").children;
 assert.deepEqual(confirmBody.map((section) => section.children[0].textContent),
-  ["사용자 요청", "끝낸 내용", "작업 사항", "다음 단계", "산출물", "연결 세션"]);
+  ["사용자 요청", "끝낸 내용", "작업 사항", "산출물", "연결 세션"]);
 assert.deepEqual(reportFetched, ["/api/task-reports/62"]);
 const footer = modal.children.at(-1);
 assert.match(footer.className, /\bdlg-footer\b/, "하단 바는 본문 밖 팝업 맨 아래");
@@ -565,24 +565,23 @@ assert.doesNotMatch(requestBox.className, /\bfolded\b/);
 assert.equal(toggle.textContent, "접기");
 assert.equal(sectionText(confirmBody[1]), "끝낸 내용|PR #12 머지");
 assert.match(sectionText(confirmBody[2]), /표 너비 수정/);
-assert.equal(sectionText(confirmBody[3]), "다음 단계|문체 확인");
 // 산출물 URL 은 새 탭 링크
-const outputLink = confirmBody[4].children[1].children[0];
+const outputLink = confirmBody[3].children[1].children[0];
 assert.equal(outputLink.href, "https://github.com/x/y/pull/12");
 assert.equal(outputLink.target, "_blank");
-assert.match(sectionText(confirmBody[5]), /^연결 세션\|보조2 \| 블로그\|연결 세션의 마지막 답 \(끝부분\)\|…\n끝났어\.$/);
+assert.match(sectionText(confirmBody[4]), /^연결 세션\|보조2 \| 블로그\|연결 세션의 마지막 답 \(끝부분\)\|…\n끝났어\.$/);
 // 비어 있는 칸은 지어내지 않고 '기록 없음', 산출물·연결 세션은 없으면 칸째 뺀다.
 // 세션 없이 들어온 일은 사용자 요청 자리에 '세션 없음' 과 출처
 confirmRows[0].listeners.click();
 const bareBody = popPane("detail").children;
 assert.deepEqual(bareBody.map(sectionText), [
   "사용자 요청|세션 없음출처: jira · PFD-6350",
-  "끝낸 내용|master 905f617 반영", "작업 사항|기록 없음", "다음 단계|기록 없음", "근거 자료|PFD-6350",
+  "끝낸 내용|master 905f617 반영", "작업 사항|기록 없음", "근거 자료|PFD-6350",
 ]);
 // 완료 확인 대기의 단독 카드 — 트리 카드의 확인 대기 색, 기다리는 세션이 없으면 대기 표시 없음
 await openTab("tree");
 one = solo();
-assert.equal(one.card.dataset.status, "review");
+assert.equal(one.card.dataset.status, "pending_confirm");
 assert.equal(one.card.dataset.waiting, undefined);
 assert.deepEqual(one.head, ["확인 대기", "#61"]);
 assert.equal(one.title.textContent, "보조 한도");

@@ -95,7 +95,7 @@ class LinkJudgeTest(unittest.TestCase):
         link_judge.run(self.con, drop, ask=fake(action="same", target=keep))
         graph_repo.set_state(self.con, self._edge(keep, drop, REL_DUPLICATE)["id"], EDGE_CONFIRMED)
         dropped = todo_repo.get(self.con, drop)
-        self.assertEqual(dropped["status"], "done")
+        self.assertEqual(dropped["status"], "invalid")
         self.assertIn(f"#{keep} 로 합침", dropped["note"])
         self.assertEqual(todo_repo.get(self.con, step)["parent_id"], keep)
         self.assertEqual(self._edge(keep, step, REL_PARENT)["state"], EDGE_CONFIRMED)

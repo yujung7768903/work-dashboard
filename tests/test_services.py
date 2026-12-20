@@ -7,6 +7,7 @@ from app.constants import (
     STATUS_DONE,
     UNASSIGNED_LABEL,
 )
+from app import progress
 from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -29,7 +30,7 @@ class PlanningTest(unittest.TestCase):
         self.second = todo_repo.create(self.con, "헤르메스 테스트", category_id=self.dev)
         # 두 맨 위 할일은 할일이 아니라 묶음처럼 쓴다 — 확인 대기면 후보가 아니다
         for top in (self.first, self.second):
-            todo_repo.update(self.con, top["id"], status="review")
+            progress.open_ask(self.con, top["id"], "confirm", "확인")
 
     def _under(self, title, top):
         return todo_repo.create(self.con, title, parent_id=top["id"])
@@ -71,7 +72,7 @@ class PlanningTest(unittest.TestCase):
 
     def test_hidden_rows_are_not_candidates(self):
         task = self._under("열 정리", self.first)
-        todo_repo.update(self.con, task["id"], status="review")
+        progress.open_ask(self.con, task["id"], "confirm", "확인")
         envelope = self._under("셀 수정", task)
         note = todo_repo.create(self.con, "피드백 기록", category_id=self.ops)
         self.con.execute("UPDATE todos SET role='ask' WHERE id=?", (envelope["id"],))

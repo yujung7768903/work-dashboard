@@ -59,9 +59,9 @@ class Base(Fixture):
         self.addCleanup(setattr, manager_panel, "task_item", original)
         self.tasks([
             task(1, title="선행을 가진 결정", after_ids="2,3,4"),
-            task(2, kind="action", title="직접 할 일"),
+            task(2, ask_kind=None, status="todo", title="직접 할 일"),
             task(3, title="열린 결정"),
-            task(4, status="confirm", title="확인 대기"),
+            task(4, ask_kind="confirm", status="pending_confirm", title="확인 대기"),
             task(5, status="done", title="끝난 할일"),
             task(6, title="선행 하나", after_ids="5"),
         ])

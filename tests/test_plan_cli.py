@@ -204,7 +204,7 @@ class PlanCliTest(unittest.TestCase):
             "ask", items["네이버 뉴스"], "--kind", "decision", "--question", "범위?",
             "--option", "국내::국내 기사만", "--option", "전체", "--recommend", 2)
         self.assertEqual(code, 0, err)
-        ask = self.con.execute("SELECT * FROM item_asks").fetchone()
+        ask = self.con.execute("SELECT * FROM todo_asks").fetchone()
         options = self.con.execute("SELECT label, detail, recommended FROM ask_options ORDER BY seq").fetchall()
         self.assertEqual((ask["run_id"], ask["kind"]), (run, "decision"))
         self.assertEqual([tuple(o) for o in options], [("국내", "국내 기사만", 0), ("전체", None, 1)])

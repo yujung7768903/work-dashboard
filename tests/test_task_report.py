@@ -11,7 +11,9 @@ from tests.test_decision_answer import Fixture, task
 
 
 def action(task_id, **fields):
-    return task(task_id, kind="action", title=f"직접 할 일 {task_id}", **fields)
+    """사용자 조치를 기다리는 할일 — 확인 질문이 열려 있다"""
+    fields = {"ask_kind": "confirm", "status": "pending_confirm", **fields}
+    return task(task_id, title=f"직접 할 일 {task_id}", **fields)
 
 
 class ForTodoTest(Fixture):
@@ -20,8 +22,9 @@ class ForTodoTest(Fixture):
             task(1, session_id="mine"),
             action(2, session_id="mine", priority=1),
             action(3, session_id="mine", priority=3),
-            # 확인 대기는 종류를 가리지 않는다
-            task(4, session_id="mine", status="confirm", reason="끝냄"),
+            action(4, session_id="mine", reason="끝냄"),
+            # 질문 없는 할일은 올리지 않는다
+            action(12, session_id="mine", status="todo", ask_kind=None),
             # 화면에서 알려 닫힌 것은 최근 순으로 뒤에
             action(5, session_id="mine", status="done", answer="했어", answer_via="ui:done",
                    answered_at="2026-11-17T10:00:00"),
@@ -38,14 +41,13 @@ class ForTodoTest(Fixture):
         self.assertEqual([item["id"] for item in found["items"]], [1], "결정 칸은 그대로 — 화면에서 확인한 결정은 빠진다")
         self.assertEqual([item["id"] for item in found["reports"]], [3, 2, 4, 6, 5])
         kinds = {item["id"]: item["report_kind"] for item in found["reports"]}
-        self.assertEqual(kinds, {3: "action", 2: "action", 4: "confirm", 6: "confirm", 5: "action"})
+        self.assertEqual(kinds, {3: "confirm", 2: "confirm", 4: "confirm", 6: "confirm", 5: "action"})
         self.assertNotIn("hold_until", found["reports"][0])
         self.assertEqual(self.calls(), [["task", "list", "--json", "--all"]])
 
-    def test_reopened_by_fix_is_an_open_task_again(self):
-        self.tasks([action(11, session_id="mine", answer="표 하나 더", answer_via="ui:fix")])
-        [item] = decision_answer.for_todo(self.con, self.todo["id"], home=self.home)["reports"]
-        self.assertEqual(item["report_kind"], "action", "task-ui 는 열린 직접 할 일로 받는다")
+    def test_reopened_by_fix_leaves_reports(self):
+        self.tasks([action(11, session_id="mine", status="doing", answer="표 하나 더", answer_via="ui:fix")])
+        self.assertEqual(decision_answer.for_todo(self.con, self.todo["id"], home=self.home)["reports"], [])
 
     def test_without_manager(self):
         found = decision_answer.for_todo(self.con, self.todo["id"], home=tempfile.mkdtemp())
@@ -54,11 +56,11 @@ class ForTodoTest(Fixture):
 
 class StartTest(Fixture):
     def test_args_go_as_a_list_and_feedback_arrives_untouched(self):
-        self.tasks([action(21), task(22, status="confirm")])
+        self.tasks([action(21), action(22)])
         feedback = "--done; $(touch /tmp/pwned-report) `id` && echo '끝'\n둘째 줄"
         started = task_report.start(21, False, feedback, home=self.home)
         self.assertTrue(started["job"]["running"])
-        self.assertEqual(started["report_kind"], "action")
+        self.assertEqual(started["report_kind"], "confirm")
         self.wait_job(21)
         self.assertEqual(self.calls()[-1], ["task-ui", "21", f"--feedback={feedback.strip()}"])
         self.assertFalse(os.path.exists("/tmp/pwned-report"))
@@ -67,7 +69,7 @@ class StartTest(Fixture):
         self.assertIsNone(closed["job"])
         self.assertEqual(self.calls()[-2], ["task", "confirm", "22", "사용자: 작업 대시보드에서 완료 처리를 눌렀다"])
         task_report.start(21, True, "다 했어", home=self.home)
-        self.assertIn(["task", "done", "21", "--by-user=다 했어"], self.calls())
+        self.assertIn(["task", "confirm", "21", "사용자: 다 했어"], self.calls())
         self.assertNotIn("--done", [arg for call in self.calls() for arg in call])
 
     def test_parked_exit_is_not_an_error(self):
@@ -81,8 +83,9 @@ class StartTest(Fixture):
         self.assertEqual(task_report.show(23, home=self.home)["job"]["exit"], 2)
 
     def test_input_errors_are_caught_before_running(self):
-        self.tasks([action(31), task(32), action(33, status="done"), action(34, status="invalid")])
-        for task_id, done, feedback in ((31, False, "  "), (32, True, None), (33, True, None), (34, False, "글")):
+        self.tasks([action(31), task(32), action(33, status="done"), action(34, status="invalid"),
+                    action(35, status="todo", ask_kind=None)])
+        for task_id, done, feedback in ((31, False, "  "), (32, True, None), (33, True, None), (34, False, "글"), (35, False, "글")):
             with self.subTest(task_id=task_id):
                 with self.assertRaises(Validation):
                     task_report.start(task_id, done, feedback, home=self.home)

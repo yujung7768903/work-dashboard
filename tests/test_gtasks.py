@@ -20,7 +20,7 @@ from app.constants import (
     GTASKS_STATUS_TODO,
     PYTHON_MIN,
     STATUS_DONE,
-    STATUS_REVIEW,
+    STATUS_PENDING_CONFIRM,
     STATUS_TODO,
 )
 from app.db import meta_set
@@ -254,12 +254,14 @@ class GtasksSyncTest(unittest.TestCase):
     def test_확인_대기는_구글에서_미완료로_남는다(self):
         space = self._space()
         todo = self._todo("설계", parent_id=space["id"])
-        todo_repo.update(self.con, todo["id"], status=STATUS_REVIEW)
+        from app import progress
+
+        progress.open_ask(self.con, todo["id"], "confirm", "확인?")
 
         self._sync()
 
         self.assertEqual(self.client.find("설계")["status"], GTASKS_STATUS_TODO)
-        self.assertEqual(self._reload(todo)["status"], STATUS_REVIEW)
+        self.assertEqual(self._reload(todo)["status"], STATUS_PENDING_CONFIRM)
 
     # ── 내려받기 ──────────────────────────────────────────────────────────
 

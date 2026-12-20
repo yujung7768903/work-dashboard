@@ -72,12 +72,12 @@ globalThis.document = {
 
 const SESSION = { id: "s1", name: "보조2 | 로그 경로", state: "idle", waiting: null };
 const ACTION = {
-  id: 168, title: "KT 운영 서버 catalina 출력 옮기기", kind: "action", status: "open", report_kind: "action",
+  id: 168, title: "KT 운영 서버 catalina 출력 옮기기", status: "pending_confirm", report_kind: "action",
   detail: "서버 2대 작업", next_step: "chmod 755 /data2/log/kt-herb", reason: null, open_target: null,
   answer: null, answer_via: null, answer_state: "unanswered", session: SESSION, job: null,
 };
 const CONFIRM = {
-  id: 161, title: "통합DB 검색 원인", kind: "action", status: "confirm", report_kind: "confirm",
+  id: 161, title: "통합DB 검색 원인", status: "pending_confirm", report_kind: "confirm",
   detail: "OpenSearch GET 재현", next_step: "원인 확인", reason: "원인 결론과 재현까지 끝냄", open_target: null,
   answer: null, answer_via: null, answer_state: "unanswered", session: { ...SESSION, state: "ended" }, job: null,
 };
@@ -152,7 +152,7 @@ const head = actionCard.children[0];
 assert.equal(head.children[0].textContent, "#168 KT 운영 서버 catalina 출력 옮기기");
 assert.equal(head.children[1].textContent, "내가 할 일");
 assert.match(head.children[1].className, /\bwaiting\b/);
-assert.match(text(actionCard), /다음 단계chmod 755/);
+assert.doesNotMatch(text(actionCard), /다음 단계/);
 const buttons = (card) => all(card, byClass("dec-send"));
 const input = (card) => find(card, (n) => n.tagName === "textarea");
 let [note, main] = buttons(actionCard);
@@ -220,7 +220,7 @@ input(confirmCard).value = "출처 필터 켠 경우도";
 input(confirmCard).listeners.input();
 reportReply = [true, { ...CONFIRM, job: { running: true, exit: null, error: null } }];
 showQueue = [{
-  ...CONFIRM, status: "open", report_kind: "action", answer: "출처 필터 켠 경우도", answer_via: "ui:fix",
+  ...CONFIRM, status: "doing", report_kind: "action", answer: "출처 필터 켠 경우도", answer_via: "ui:fix",
   answer_state: "parked", job: { running: false, exit: 5, error: null },
 }];
 fix.listeners.click();
@@ -263,7 +263,7 @@ assert.match(text(second.slot), /연결된 세션이 없는 일입니다/);
 // 답하는 칸은 없다. 사전 조건을 누르면 그 매니저 할일 팝업을 연다(manager.js openManagerTask)
 const WAITING = {
   ...ACTION, id: 9, title: "문의 자동화에 KT 로그 붙이기", next_step: "PR #69 머지", prereq_waiting: true,
-  after: [{ id: 168, title: "KT 서버 로그 경로", status: "open", finished: false },
+  after: [{ id: 168, title: "KT 서버 로그 경로", status: "todo", finished: false },
     { id: 169, title: "KT 로그 Lambda 배포", status: "done", finished: true }],
 };
 decisions = { available: true, items: [], reports: [ACTION, WAITING] };
@@ -281,7 +281,7 @@ assert.deepEqual(prereqLines.map((line) => text(find(line, byClass("prereq-open"
   ["#168 KT 서버 로그 경로남음", "#169 KT 로그 Lambda 배포끝남"]);
 assert.ok(byClass("finished")(prereqLines[1]), "끝난 사전 조건은 흐리게");
 assert.equal(buttons(prereqCard).length, 0, "답하는 칸이 없다");
-assert.match(text(prereqCard), /다음 단계PR #69 머지/);
+assert.doesNotMatch(text(prereqCard), /다음 단계/);
 // 사전 조건 줄 상자 안 상태 칩 오른쪽 케밥 — 완료 처리하기는 되물은 뒤 보내고, 처리 뒤 이 할일에 붙은 것을 다시 읽어 선행 대기에서 뺀다
 const menuItems = all(prereqLines[0], byClass("ws-menu-items"))[0].children;
 assert.deepEqual(menuItems.map(text), ["사전 조건 제거하기", "완료 처리하기"]);

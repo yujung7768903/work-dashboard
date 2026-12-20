@@ -7,7 +7,7 @@ await bootKorean();
 const { layoutMap, cardHeight, CARD_W, COL_GAP, MARGIN } = await import("../static/js/progress-map-layout.js");
 const { executorLabel, itemView } = await import("../static/js/progress-map.js");
 
-const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "pending", col, runs: [], asks: [], ...extra });
+const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "todo", col, runs: [], asks: [], ...extra });
 const card = (executor, session_id, items, extra = {}) => ({ executor, session_id, agent_ref: null, items, ...extra });
 const payload = {
   progress: { done: 1, total: 5, percent: 20 },
@@ -99,7 +99,7 @@ const payload = {
   assert.equal(failed.badge, "실패");
   assert.equal(failed.sub, "1/3건 · 403 차단");
   assert.deepEqual(failed.marks, ["병렬 가능했음"]);
-  const waiting = itemView(item(2, 0, { status: "waiting_user", asks: [{ status: "open", question: "어느 쪽?" }] }));
+  const waiting = itemView(item(2, 0, { status: "pending_decision", asks: [{ status: "open", question: "어느 쪽?" }] }));
   assert.equal(waiting.badge, "결정 대기");
   assert.equal(waiting.sub, "어느 쪽?");
   assert.equal(itemView(item(3, 0, { status: "skipped", reason: "불필요" })).badge, "건너뜀");
