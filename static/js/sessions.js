@@ -383,6 +383,7 @@ function fillTodoBlock(block, todo) {
     historySection(events(todo, TIME_FIELDS)),
     ...(block.decisionSlot ? [block.decisionSlot] : []),
     conditionSection(todo),
+    ...externalSection(todo),
     // 하위 할일·단계는 트리에서 펼쳐 보므로 여기서는 안 그린다
     ...textField("note", todo.note),
     // 시작·삭제 — 보드 케밥에 있던 것. 지우면 팝업을 닫는다(닫힘을 듣는 트리가 다시 받는다)
@@ -466,6 +467,19 @@ function editField(label, control, hint) {
   if (hint) field.append(element("p", "hint", hint));
   field.append(control);
   return field;
+}
+
+// 외부 조건 대기 — 칩과 '[조건]' 맥락 글
+function externalSection(todo) {
+  if (todo.mgr_blocked !== "external") return [];
+  const block = element("div", "dlg-log external-block");
+  const label = element("p", "label", t("todo.externalConditions"));
+  label.append(element("span", "tm-waiting", t("tree.waitingExternal")));
+  block.appendChild(label);
+  const list = element("ul", "cond-list");
+  for (const text of todo.external_conditions ?? []) list.appendChild(element("li", "cond", text));
+  block.appendChild(list);
+  return [block];
 }
 
 // 착수 조건은 원문 한 덩어리가 아니라 항목별 충족 여부로 본다 — 무엇이 안 풀렸는지는 항목 단위로만 알 수 있다.

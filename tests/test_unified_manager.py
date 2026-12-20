@@ -62,6 +62,11 @@ class UnifiedPanelTest(Fixture):
         self.assertEqual(manager_panel.task_item(decision, NOW, manager_home=self.home, con=self.con)["state"], "decision")
         self.assertEqual(manager_links.permission_sessions(self.home, self.con), frozenset({"s-perm"}))
 
+    def test_external_decision_shows_with_its_own_state(self):
+        task = self.ask(self.todo("배포 공지", 2, blocked="external"), "공지 문구")
+        [item] = manager_panel.decisions(NOW, manager_home=self.home, con=self.con)
+        self.assertEqual((item["id"], item["state"]), (task, "external"))
+
     def test_without_flag_keeps_legacy_manager_db(self):
         con = temp_db()
         with self.assertRaises(FileNotFoundError):

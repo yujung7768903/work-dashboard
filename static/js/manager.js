@@ -451,6 +451,7 @@ const TASK_STATES = {
   permission: ["permission", () => t("manager.statePermission"), "doing"],
   action: ["waiting", () => t("manager.stateAction"), "doing"],
   confirm: ["confirm", () => t("manager.stateConfirm"), "pending_confirm"],
+  external: ["prereq", () => t("manager.stateExternal"), "todo"],
   closed: ["", () => t("manager.stateClosed"), "done"],
 };
 
@@ -497,6 +498,7 @@ const TASK_MENUS = {
   decision: ["done", "feedback", "remove"],
   action: ["done", "feedback", "remove"],
   permission: ["done", "remove"],
+  external: ["done", "remove"],
 };
 // 할일이 다른 칸으로 옮겨 갈 수 있음(확인 대기 → 닫힘, 고칠 것 → 결정 대기) → 매니저 할일 칸 전부 다시 받음
 const TASK_PARTS = ["confirms", "decisions", "permissions"];
@@ -863,7 +865,7 @@ const HELPER_TREE_STATUS = { "작업 중": "doing", "결정 대기": "doing", "�
 const DECISION_WAIT = "input";
 const PERMISSION_WAIT = "permission";
 const HELPER_WAIT = { "결정 대기": DECISION_WAIT, "권한 대기": PERMISSION_WAIT };
-const TASK_WAIT = { decision: DECISION_WAIT, action: DECISION_WAIT, permission: PERMISSION_WAIT };
+const TASK_WAIT = { decision: DECISION_WAIT, action: DECISION_WAIT, permission: PERMISSION_WAIT, external: "external" };
 
 function helperSolo(item) {
   const [, label] = HELPER_STATUS[item.status] ?? ["idle", () => item.status || "-"];

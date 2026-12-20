@@ -47,11 +47,13 @@ CONFIRM_STATUS = "pending_confirm"
 OPEN_STATUSES = ("todo", "doing", DECISION_STATUS)  # 확인 대기 밖의 끝나지 않은 상태
 # 매니저 tasks.BLOCKED_PERMISSION — ask --blocked permission 으로 남긴 권한·인증·로그인 막힘
 BLOCKED_PERMISSION = "permission"
+BLOCKED_EXTERNAL = "external"  # 매니저 tasks.BLOCKED_EXTERNAL — 외부 조건 대기
 # 세션 회고로 남은 개선 후보 — 매니저 tasks.RETRO_PREFIX 와 같다. 결정 대기 칸이 아니라 회고 탭에 보인다(11-18)
 IMPROVE_PREFIX = "개선 후보:"
-# 줄·팝업 상태. permission = 권한 대기(권한·로그인 막힘 — 종류 무관),
+# 줄·팝업 상태. permission = 권한 대기(권한·로그인 막힘 — 종류 무관), external = 외부 조건 대기,
 # decision = 결정 대기(고를 것이 있음), action = 직접 할 일, confirm = 확인 대기
 STATE_PERMISSION = "permission"
+STATE_EXTERNAL = "external"
 STATE_DECISION = "decision"
 STATE_ACTION = "action"
 STATE_CONFIRM = "confirm"
@@ -879,7 +881,7 @@ REPLY_SCAN_BYTES = 512 * 1024
 def decisions(now, manager_home=None, con=None):
     """열린 결정(decision). 확인 대기는 confirms 칸이, 권한 막힘은 permissions 칸이 따로 든다"""
     rows = _tasks(now, "status=?", (DECISION_STATUS,), manager_home, con)
-    return [row for row in rows if row["state"] == STATE_DECISION]
+    return [row for row in rows if row["state"] in (STATE_DECISION, STATE_EXTERNAL)]
 
 
 def permissions(now, manager_home=None, con=None, waits_fn=None, root=None):
@@ -1053,7 +1055,7 @@ def _tasks(now, where, params, manager_home, con, retro=False):
 
 
 def _state(row):
-    """줄 상태. 열린 할일에 권한 막힘 표시가 있으면 종류와 상관없이 권한 대기다"""
+    """줄 상태. 열린 할일에 권한 막힘·외부 조건 표시가 있으면 종류와 상관없이 권한 대기·외부 조건 대기다"""
     status = row["status"]
     if status == CONFIRM_STATUS and _get(row, "blocked") != BLOCKED_PERMISSION:
         return STATE_CONFIRM
@@ -1061,6 +1063,8 @@ def _state(row):
         return STATE_CLOSED
     if _get(row, "blocked") == BLOCKED_PERMISSION:
         return STATE_PERMISSION
+    if _get(row, "blocked") == BLOCKED_EXTERNAL:
+        return STATE_EXTERNAL
     return STATE_DECISION if status == DECISION_STATUS else STATE_ACTION
 
 
