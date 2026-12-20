@@ -59,13 +59,6 @@ class ProgressSchemaTest(unittest.TestCase):
         a, b = make_item(self.con), make_item(self.con)
         self.con.execute("INSERT INTO item_dependencies VALUES(?, ?)", (a, b))
 
-    def test_one_open_ask_per_todo(self):
-        make_item(self.con)
-        sql = "INSERT INTO todo_asks(todo_id, kind, question, created_at) VALUES(1, 'confirm', 'q', ?)"
-        self.con.execute(sql, (T,))
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.con.execute(sql, (T,))
-
     def test_planned_run_may_have_no_executor(self):
         item = make_item(self.con)
         self.con.execute("INSERT INTO stage_item_runs(item_id, created_at) VALUES(?, ?)", (item, T))

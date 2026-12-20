@@ -68,10 +68,11 @@ def close(con, todo_id, kind, evidence):
     with progress.write(con):
         if not con.execute(f"SELECT 1 FROM todos WHERE id=? AND {OPEN}", (todo_id,)).fetchone():
             return None
-        ask = progress.open_ask_of(con, todo_id)
-        if ask and ask["kind"] in ANSWER_KINDS:
-            progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA, status="done")
-        else:
+        asks = [ask for ask in progress.open_asks_of(con, todo_id) if ask["kind"] in ANSWER_KINDS]
+        for ask in asks:
+            progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA,
+                                status="done" if ask is asks[-1] else None)
+        if not asks:
             progress.set_status(con, todo_id, "done")
         note = f"{VIA}: {evidence}"
         con.execute("UPDATE todos SET mgr_reason = CASE WHEN COALESCE(mgr_reason, '') = '' THEN ?"
@@ -194,19 +195,21 @@ def judge(question, evidence, ask_fn=None):
 
 
 def _resolves(con, todo_id, evidence, ask_fn):
-    """열린 확인 질문이 없거나 근거로 해소됨 → True. 미해소면 맥락 한 줄(같은 근거는 한 번만 물음)"""
-    ask = progress.open_ask_of(con, todo_id)
-    if not ask or ask["kind"] not in ANSWER_KINDS:
+    """열린 확인 질문이 없거나 모두 근거로 해소됨 → True. 미해소면 맥락 한 줄(같은 근거는 한 번만 물음)"""
+    asks = [ask for ask in progress.open_asks_of(con, todo_id) if ask["kind"] in ANSWER_KINDS]
+    if not asks:
         return True
     head = UNRESOLVED.format(evidence=evidence, reason="")
     if any(c["body"].startswith(head) for c in contexts.for_todo(con, todo_id)):
         return False
-    verdict = judge(ask["question"], evidence, ask_fn)
-    if verdict is None:
-        return False
-    if not verdict["resolved"]:
-        contexts.add(con, todo_id, CONTEXT_SOURCE, UNRESOLVED.format(evidence=evidence, reason=verdict["reason"]))
-    return verdict["resolved"]
+    for ask in asks:
+        verdict = judge(ask["question"], evidence, ask_fn)
+        if verdict is None:
+            return False
+        if not verdict["resolved"]:
+            contexts.add(con, todo_id, CONTEXT_SOURCE, UNRESOLVED.format(evidence=evidence, reason=verdict["reason"]))
+            return False
+    return True
 
 
 def items_done(con, todo_id):

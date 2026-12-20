@@ -5,7 +5,7 @@ from app.progress import (
     PlanError, StaleError, answer_ask, cancel_ask, edit_ask, mark_delivered, open_ask, record_answer, register_plan,
     revise_answer, set_status,
 )
-from tests.support import temp_db
+from tests.support import temp_db, temp_db_path
 from tests.test_progress_plan import make_todo
 
 
@@ -37,10 +37,6 @@ class AsksTest(unittest.TestCase):
             answer_ask(self.con, ask, 0, text="좋아", via="dashboard")
         self.assertEqual(self.ask_row(ask)["status"], "cancelled")
 
-    def test_second_open_ask_rejected(self):
-        open_ask(self.con, self.todo, "confirm", "확인?")
-        with self.assertRaises(PlanError):
-            open_ask(self.con, self.todo, "decision", "결정?")
 
     def test_answer_with_option_records_choice(self):
         ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=[
@@ -85,6 +81,47 @@ class AsksTest(unittest.TestCase):
         row = self.status()
         self.assertEqual(row["status"], "done")
         self.assertIsNotNone(row["completed_at"])
+
+    def test_decision_among_open_asks_wins(self):
+        set_status(self.con, self.todo, "doing")
+        confirm = open_ask(self.con, self.todo, "confirm", "확인?")
+        self.assertEqual(self.status()["status"], "pending_confirm")
+        decision = open_ask(self.con, self.todo, "decision", "결정?", after="todo")
+        self.assertEqual(self.status()["status"], "pending_decision")
+        self.assertEqual(self.ask_row(decision)["prev_status"], "doing", "가장 오래된 열린 질문의 값")
+        answer_ask(self.con, decision, 0, text="A", via="dashboard", status="todo")
+        self.assertEqual(self.status()["status"], "pending_confirm", "남은 질문이 있으면 status 인자는 미룸")
+        cancel_ask(self.con, confirm, 0)
+        self.assertEqual(self.status()["status"], "doing")
+
+    def test_closing_answer_cancels_other_open_asks(self):
+        first = open_ask(self.con, self.todo, "decision", "결정?")
+        second = open_ask(self.con, self.todo, "confirm", "확인?")
+        answer_ask(self.con, second, 0, text="확인", via="dashboard", status="done")
+        self.assertEqual((self.status()["status"], self.ask_row(first)["status"]), ("done", "cancelled"))
+
+    def test_last_answer_takes_explicit_status(self):
+        first = open_ask(self.con, self.todo, "confirm", "확인?")
+        second = open_ask(self.con, self.todo, "action", "해 주세요")
+        cancel_ask(self.con, first, 0)
+        answer_ask(self.con, second, 0, text="했음", via="dashboard", status="doing")
+        self.assertEqual(self.status()["status"], "doing")
+
+    def test_set_status_cancels_all_open_asks(self):
+        asks = [open_ask(self.con, self.todo, "confirm", "확인?"), open_ask(self.con, self.todo, "decision", "결정?")]
+        set_status(self.con, self.todo, "doing")
+        self.assertEqual([self.ask_row(a)["status"] for a in asks], ["cancelled", "cancelled"])
+        self.assertEqual(self.status()["status"], "doing")
+
+    def test_reconnect_drops_one_open_index(self):
+        path = temp_db_path()
+        con = temp_db(path)
+        con.execute("CREATE UNIQUE INDEX todo_asks_one_open ON todo_asks(todo_id) WHERE status = 'open'")
+        con.commit()
+        con.close()
+        con = temp_db(path)
+        self.addCleanup(con.close)
+        self.assertIsNone(con.execute("SELECT 1 FROM sqlite_master WHERE name='todo_asks_one_open'").fetchone())
 
     def test_set_status_cancels_open_ask(self):
         ask = open_ask(self.con, self.todo, "confirm", "확인?")

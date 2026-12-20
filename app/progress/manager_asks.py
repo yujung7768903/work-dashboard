@@ -1,8 +1,8 @@
-"""매니저·세션 질문 → todo_asks. 세션이 맡은 할일에 걸고, 그 할일에 열린 질문이 있으면 하위 할일에"""
+"""매니저·세션 질문 → todo_asks. 세션이 맡은 할일에 건다"""
 import json
 
 from app.db import now
-from app.progress.asks import edit_ask, open_ask
+from app.progress.asks import edit_ask, open_ask, open_asks_of
 from app.progress.plan import _insert_item, _insert_stage, claim
 from app.progress.tx import write
 
@@ -10,26 +10,20 @@ QUESTION_STAGE = ("plan", "결정·확인")
 CHILD_ORIGIN = "manager"
 
 
-def attach_ask(con, claude_session_id, kind, question, options=None, recommend=None, title=None):
+def attach_ask(con, claude_session_id, kind, question, options=None, recommend=None):
     """세션이 맡은 할일에 질문 → (할일 id, ask id). 세션에 할일이 없으면 None
-    - 그 할일에 첫 줄이 같은 질문이 열려 있으면 그 질문을 고침, 다른 질문이 열려 있으면 하위 할일(title)을 만들어 그쪽에"""
+    - 그 할일에 첫 줄이 같은 질문이 열려 있으면 그 질문을 고침, 없으면 질문 하나 더"""
     with write(con):
         session = con.execute("SELECT id FROM sessions WHERE claude_session_id=?", (claude_session_id,)).fetchone()
         run = _session_run(con, session["id"]) if session else None
         if run is None:
             return None
         todo_id = run["todo_id"]
-        current = con.execute(
-            "SELECT id, question FROM todo_asks WHERE todo_id=? AND status='open'", (todo_id,)
-        ).fetchone()
         choices = ask_options(options, recommend)
-        if current and _head(current["question"]) == _head(question):
-            edit_ask(con, current["id"], question=question, options=choices if options is not None else None)
-            return todo_id, current["id"]
-        if current:
-            child = child_todo(con, todo_id, title or question, session_id=claude_session_id)
-            return child, open_ask(con, child, kind, question, session_id=claude_session_id, options=choices,
-                                   after="done")
+        same = next((ask for ask in open_asks_of(con, todo_id) if _head(ask["question"]) == _head(question)), None)
+        if same:
+            edit_ask(con, same["id"], question=question, options=choices if options is not None else None)
+            return todo_id, same["id"]
         return todo_id, open_ask(con, todo_id, kind, question, item_id=run["item_id"], run_id=run["id"],
                                  session_id=claude_session_id, options=choices)
 
@@ -39,7 +33,7 @@ def _head(text):
 
 
 def child_todo(con, parent_id, title, row_id=None, session_id=None):
-    """열린 질문을 하나 더 둘 하위 할일 → id. row_id 를 주면 그 행을 일반 하위 할일로 바꿈. 트랜잭션은 부르는 쪽"""
+    """옛 이관(db._spill)이 열린 질문을 하나 더 둔 하위 할일 → id. row_id 를 주면 그 행을 일반 하위 할일로 바꿈. 트랜잭션은 부르는 쪽"""
     stamp = now()
     if row_id is None:
         row_id = con.execute(

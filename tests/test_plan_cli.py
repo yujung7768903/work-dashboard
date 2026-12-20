@@ -139,15 +139,6 @@ class PlanCliTest(unittest.TestCase):
             self.assertEqual(code, 1, extra)
             self.assertIn(message, err)
 
-    def test_second_open_ask_message_is_korean(self):
-        self.add_plan()
-        items, runs = self.ids()
-        run = runs[items["보고서"]]
-        self.run_cli("ask", items["보고서"], "--kind", "confirm", "--question", "q", "--run", run)
-        code, _, err = self.run_cli("ask", items["보고서"], "--kind", "confirm", "--question", "q", "--run", run)
-        self.assertEqual(code, 1)
-        self.assertIn("열린 질문", err)
-
     def test_missing_todo_exits_one(self):
         code, _, err = self.run_cli("add", 999, "--json", "-", stdin=json.dumps(PLAN))
         self.assertEqual(code, 1)

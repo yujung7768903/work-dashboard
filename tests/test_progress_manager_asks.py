@@ -45,13 +45,16 @@ class AttachTest(unittest.TestCase):
         first = attach_ask(self.con, "s1", "decision", "고를 것")
         self.assertEqual(attach_ask(self.con, "s1", "decision", "고를 것"), first)
 
-    def test_second_question_goes_to_child_todo(self):
-        _, first = attach_ask(self.con, "s1", "decision", "첫 질문")
-        child, second = attach_ask(self.con, "s1", "confirm", "둘째", title="둘째 확인")
-        row = self.con.execute("SELECT title, parent_id, status FROM todos WHERE id=?", (child,)).fetchone()
-        self.assertEqual(tuple(row), ("둘째 확인", self.todo, "pending_confirm"))
-        self.assertEqual(self.ask(second)["prev_status"], "done")
-        self.assertEqual(self.ask(first)["todo_id"], self.todo)
+    def test_second_question_opens_on_same_todo(self):
+        before = self.todo_count()
+        _, first = attach_ask(self.con, "s1", "confirm", "첫 질문")
+        todo_id, second = attach_ask(self.con, "s1", "decision", "둘째")
+        self.assertEqual((todo_id, self.todo_count()), (self.todo, before), "하위 할일을 만들지 않는다")
+        self.assertEqual((self.ask(second)["item_id"], self.ask(second)["run_id"]), (self.run["item_id"], self.run["id"]))
+        self.assertEqual(self.ask(second)["prev_status"], self.ask(first)["prev_status"])
+        self.assertEqual(attach_ask(self.con, "s1", "confirm", "첫 질문\n\n고친 본문"), (self.todo, first))
+        status = self.con.execute("SELECT status FROM todos WHERE id=?", (self.todo,)).fetchone()[0]
+        self.assertEqual(status, "pending_decision")
 
     def test_session_without_todo_is_left_alone(self):
         session_repo.register(self.con, "lonely")
@@ -102,6 +105,12 @@ class ViewTest(unittest.TestCase):
         self.assertEqual((row["ask_status"], row["answer"], row["answer_choice"], row["answer_via"]),
                          ("answered", "가안", "A", "ui"))
         self.assertIsNone(row["delivered_at"])
+
+    def test_one_row_shows_decision_first(self):
+        _, decision = attach_ask(self.con, "s1", "decision", "고를 것")
+        attach_ask(self.con, "s1", "confirm", "확인할 것")
+        rows = self.con.execute("SELECT ask_id FROM manager_tasks WHERE id=?", (self.todo,)).fetchall()
+        self.assertEqual([r[0] for r in rows], [decision])
 
     def test_open_ask_wins_over_later_record(self):
         from app.progress import record_answer
