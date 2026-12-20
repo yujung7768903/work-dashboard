@@ -88,6 +88,19 @@ def make_legacy_db(path):
     ids["envelope2"] = _todo(con, "색?", role="ask", parent_id=ids["task"], mgr_kind="decision", mgr_status="open",
                              mgr_ask_id=second)
     ids["asks"] = (first, second)
+    ids["finished"] = _todo(con, "끝낸 일", status="done")
+    item = _item(con, ids["finished"], "끝난 확인")
+    third = con.execute("INSERT INTO item_asks(item_id, kind, question, created_at) VALUES(?, 'confirm', '봤나?', ?)",
+                        (item, T)).lastrowid
+    _todo(con, "봤나?", role="ask", parent_id=ids["finished"], mgr_kind="action", mgr_status="confirm", mgr_ask_id=third)
+    ids["carried"] = _todo(con, "연결된 일", status="doing")
+    item = _item(con, ids["carried"], "결과 확인")
+    fourth = con.execute("INSERT INTO item_asks(item_id, kind, question, created_at) VALUES(?, 'confirm', '결과?', ?)",
+                         (item, T)).lastrowid
+    _todo(con, "결과?", role="ask", parent_id=ids["carried"], mgr_kind="action", mgr_status="confirm", mgr_ask_id=fourth,
+          mgr_notified_at="2026-12-02T10:00:00", mgr_updated_at="2026-12-02T09:00:00", mgr_open_target="https://x",
+          mgr_reason="끝냄", mgr_handoff="1")
+    ids["asks"] = (first, second, third, fourth)
     con.commit()
     con.close()
     return ids
@@ -109,7 +122,7 @@ class StatusAsksCutoverTest(unittest.TestCase):
         return self.con.execute("SELECT * FROM todo_asks WHERE todo_id=? AND status='open'", (todo_id,)).fetchone()
 
     def test_statuses(self):
-        expected = {"plain": "todo", "decision": "pending_decision", "action": "todo", "confirm": "pending_confirm",
+        expected = {"plain": "todo", "decision": "pending_decision", "action": "pending_confirm", "confirm": "pending_confirm",
                     "invalid": "invalid", "review": "doing", "task": "pending_confirm"}
         self.assertEqual({key: self.row(self.ids[key])["status"] for key in expected}, expected)
 
@@ -123,7 +136,7 @@ class StatusAsksCutoverTest(unittest.TestCase):
     def test_step_takes_task_slot_and_item_asks_spill_to_child_todos(self):
         ask = self.open_ask(self.ids["task"])
         self.assertEqual((ask["kind"], ask["question"]), ("confirm", "보조 결과 확인"))
-        first, second = self.ids["asks"]
+        first, second = self.ids["asks"][:2]
         for ask_id, envelope in ((first, "envelope"), (second, "envelope2")):
             moved = self.con.execute("SELECT * FROM todo_asks WHERE id=?", (ask_id,)).fetchone()
             self.assertEqual(moved["todo_id"], self.ids[envelope], "봉투 행이 하위 할일이 된다")
@@ -135,6 +148,21 @@ class StatusAsksCutoverTest(unittest.TestCase):
         self.assertEqual((moved["question"], moved["session_id"]), ("정렬?\n\n정렬 배경", "s2"))
         self.assertEqual([r[0] for r in self.con.execute("SELECT label FROM ask_options WHERE ask_id=?", (first,))],
                          ["이름순"])
+
+    def test_user_direct_action_opens_action_ask(self):
+        self.assertEqual(self.open_ask(self.ids["action"])["kind"], "action")
+
+    def test_finished_todo_stays_done_and_its_ask_is_cancelled(self):
+        ask = self.con.execute("SELECT status FROM todo_asks WHERE id=?", (self.ids["asks"][2],)).fetchone()
+        self.assertEqual((self.row(self.ids["finished"])["status"], ask["status"]), ("done", "cancelled"))
+
+    def test_envelope_fields_carry_and_question_is_not_newer_than_notice(self):
+        row = self.row(self.ids["carried"])
+        self.assertEqual((row["mgr_notified_at"], row["mgr_open_target"], row["mgr_reason"], row["mgr_handoff"]),
+                         ("2026-12-02T10:00:00", "https://x", "끝냄", "1"))
+        view = self.con.execute("SELECT updated_at, notified_at FROM manager_tasks WHERE id=?",
+                                (self.ids["carried"],)).fetchone()
+        self.assertLessEqual(view["updated_at"], view["notified_at"], "이관만으로 '전한 뒤 바뀜'이 되지 않는다")
 
     def test_old_columns_tables_and_rows_go(self):
         columns = {r["name"] for r in self.con.execute("PRAGMA table_info(todos)")}
@@ -154,6 +182,8 @@ class StatusAsksCutoverTest(unittest.TestCase):
         plain = dumped[self.ids["plain"]]
         self.assertEqual((plain["note"], plain["mgr_next_step"]), ("맥락 글", "다음에 할 것"))
         self.assertEqual(dumped[self.ids["decision"]]["mgr_detail"], "배경")
+        envelope = next(row for row in dumped.values() if row.get("role") == "ask" and row["parent_id"] == self.ids["carried"])
+        self.assertEqual((envelope["mgr_notified_at"], envelope["mgr_open_target"]), ("2026-12-02T10:00:00", "https://x"))
 
     def test_runs_once(self):
         self.con.close()

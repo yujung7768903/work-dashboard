@@ -2,6 +2,7 @@
 task-ui 를 셸 없이 리스트 인자로 뒤에서 돌리는지, 고칠 수 있는 입력 오류를 먼저 막는지, POST 를 이 PC 에서만 받는지.
 가짜 manager.py 는 결정 답하기 테스트의 것을 쓴다 — 받은 argv 를 그대로 적어 둔다"""
 import os
+import unittest
 import tempfile
 
 import server
@@ -133,3 +134,10 @@ class RouteTest(Fixture):
         with self.assertRaises(Validation):
             server.guard_origin("POST", "/api/task-report", "192.168.0.7")
         server.guard_origin("POST", "/api/task-report", "127.0.0.1")
+
+
+class ReportKindTest(unittest.TestCase):
+    def test_user_action_ask_answers_with_done_and_progress(self):
+        row = {"status": "pending_confirm", "ask_kind": "action"}
+        self.assertEqual(task_report.report_kind(row), task_report.KIND_ACTION)
+        self.assertEqual(task_report.report_kind({**row, "ask_kind": "confirm"}), task_report.KIND_CONFIRM)
