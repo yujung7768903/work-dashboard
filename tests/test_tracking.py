@@ -10,6 +10,7 @@ import dash
 from app import progress, tracking
 from app.repositories import categories as category_repo
 from app.repositories import todos as todo_repo
+from app.ranking import contexts as ranking_contexts
 from app.tracking import tracker
 from tests.support import temp_db, temp_db_path
 
@@ -28,8 +29,8 @@ class FakeGh:
     def branch_prs(self, slug, branch):
         return [p for p in self.prs if p.get("head") == branch]
 
-    def prd_workflow(self, slug):
-        return self.workflow
+    def prd_workflows(self, slug):
+        return self.workflow if isinstance(self.workflow, tuple) else ((self.workflow,) if self.workflow else ())
 
     def last_success(self, slug, workflow_id):
         return self.last
@@ -80,6 +81,55 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(tracking.track(self.con, gh), [])
         self.assertEqual(self._status(tid), "todo")
 
+    def test_closed_unmerged_pr_keeps_open(self):
+        tid = self._todo()
+        self._claim(tid)
+        self.assertEqual(tracking.track(self.con, FakeGh([merged(7), {"number": 9, "head": "worktree-x",
+                                                                         "state": "CLOSED"}])), [])
+
+    def test_session_with_two_open_todos_is_not_evidence(self):
+        tid, other = self._todo(), self._todo("다른 일")
+        self._claim(tid)
+        self._claim(other)
+        self.assertEqual(tracking.track(self.con, FakeGh([merged(7)])), [])
+        self.con.execute("UPDATE todos SET mgr_open_target=? WHERE id=?", (f"https://github.com/{SLUG}/pull/7", tid))
+        self.con.commit()
+        self.assertEqual([c["todo_id"] for c in tracking.track(self.con, FakeGh([merged(7)]))], [tid])
+
+    def test_several_prd_workflows_are_not_judged(self):
+        tid = self._todo()
+        self._claim(tid)
+        workflows = ({"id": 1, "path": "a-prd.yml"}, {"id": 2, "path": "b-prd.yml"})
+        last = {"head_sha": "fff", "created_at": "2026-12-20T05:00:00Z"}
+        self.assertEqual(tracking.track(self.con, FakeGh([merged(7)], workflows, last)), [])
+
+    def test_confirm_question_needs_model_verdict(self):
+        tid = self._todo()
+        self._claim(tid)
+        progress.open_ask(self.con, tid, "confirm", "훅 등록 안 돼 이 PC 에선 동작 안 함 — 확인")
+        gh = FakeGh([merged(7)])
+        self.assertEqual(tracking.track(self.con, gh, ask_fn=lambda text: "모름"), [])
+        self.assertEqual(self._status(tid), "pending_confirm")
+        no = '{"resolved": false, "reason": "훅 등록이 남음"}'
+        self.assertEqual(tracking.track(self.con, gh, ask_fn=lambda text: no), [])
+        bodies = [c["body"] for c in ranking_contexts.for_todo(self.con, tid)]
+        self.assertEqual(bodies, [f"tracker: PR {SLUG}#7 병합 — 확인 질문 미해소: 훅 등록이 남음"])
+        called = []
+        tracking.track(self.con, gh, ask_fn=lambda text: called.append(text) or no)
+        self.assertEqual(called, [])  # 같은 근거는 다시 묻지 않음
+
+    def test_close_is_noop_when_already_closed(self):
+        tid = self._todo()
+        progress.set_status(self.con, tid, "invalid")
+        self.assertIsNone(tracking.close(self.con, tid, "report", "근거"))
+        self.assertEqual(self._status(tid), "invalid")
+
+    def test_one_failure_does_not_stop_the_loop(self):
+        a, b = self._todo(), self._todo()
+        with mock.patch.object(tracker, "items_done", side_effect=[RuntimeError("x"), ("items", "끝")]), \
+                self.assertLogs(tracker.log, "ERROR"):
+            self.assertEqual([c["todo_id"] for c in tracking.track(self.con, FakeGh())], [b])
+
     def test_merge_before_last_run_keeps_open(self):
         tid = self._todo()
         self._claim(tid, at="2026-12-20T03:00:00+00:00")
@@ -102,11 +152,13 @@ class TrackerTest(unittest.TestCase):
         progress.start_run(self.con, run, session_id=self.sid, executor="session")
         progress.finish_run(self.con, run, "done")
         progress.open_ask(self.con, tid, "confirm", "끝났나요")
-        closed = tracking.track(self.con, FakeGh())
+        closed = tracking.track(self.con, FakeGh(), ask_fn=lambda text: '{"resolved": true, "reason": "다 끝남"}')
         self.assertEqual(closed[0]["kind"], "items")
         ask = self.con.execute("SELECT status, answered_via FROM todo_asks WHERE todo_id=?", (tid,)).fetchone()
         self.assertEqual(tuple(ask), ("answered", tracker.VIA))
         self.assertEqual(self._status(tid), "done")
+        reason = self.con.execute("SELECT mgr_reason FROM todos WHERE id=?", (tid,)).fetchone()[0]
+        self.assertEqual(reason, "tracker: 세부 할일 1개 모두 완료")
 
     def test_planning_item_alone_is_not_done(self):
         tid = self._todo()

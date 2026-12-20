@@ -2,8 +2,12 @@
 
 - 근거: 병합(merged) · 운영 배포(deployed) · 보조 완료 보고(report) · Jira 완료(jira) · 세부 할일 모두 완료(items)
 - 운영 배포 워크플로가 있는 저장소는 배포까지 끝나야 끝남, 그 밖은 병합이면 끝남
-- 걸린 PR 이 하나라도 열려 있거나, 병합이 그 할일의 마지막 수행 시작보다 앞이면 닫지 않음
+- 걸린 PR 이 하나라도 열려 있거나 머지 없이 닫혔거나, 병합이 그 할일의 마지막 수행 시작보다 앞이면 닫지 않음
+- 열린 할일을 둘 이상 맡은 세션의 PR·브랜치는 근거로 쓰지 않음 — 할일에 직접 걸린 PR 만
+- 열린 확인 질문이 있으면 근거로 질문이 해소되는지 모델에 한 번 물음. 아니면 맥락에 한 줄, 호출 실패면 그대로
 """
+import json
+import logging
 import os
 import re
 import subprocess
@@ -13,7 +17,11 @@ from app import evidence as refs
 from app import progress
 from app.db import now
 from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
+from app.ranking import contexts
+from app.services import linker
 from app.tracking import github
+
+log = logging.getLogger(__name__)
 
 KINDS = ("merged", "deployed", "report", "jira", "items")
 OPEN = "status NOT IN ('done','invalid')"
@@ -23,6 +31,10 @@ DEFAULT_BRANCHES = ("main", "master", "HEAD")
 WORKTREE = re.compile(r"^(.*?)/\.claude/worktrees/([^/]+)")
 GITHUB_REMOTE = re.compile(r"github[\w.-]*[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 GIT_TIMEOUT_SEC = 5
+SHARED_SESSION = 2  # 세션이 맡은 열린 할일이 이만큼이면 그 세션 근거를 쓰지 않음
+CONTEXT_SOURCE = "manager"
+UNRESOLVED = "tracker: {evidence} — 확인 질문 미해소: {reason}"  # 맥락 한 줄
+JSON_OBJECT = re.compile(r"\{.*\}", re.S)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS todo_closures(
@@ -43,15 +55,21 @@ def migrate(con):
 
 
 def close(con, todo_id, kind, evidence):
-    """할일을 done 으로 닫고 근거 한 줄을 남김. 열린 확인 질문은 근거로 답하고 결정 질문은 취소 → closure id"""
+    """열린 할일을 done 으로 닫고 근거를 남김(closure·reason). 열린 확인 질문은 근거로 답하고 결정 질문은 취소
+    → closure id, 이미 닫혔으면 None"""
     if kind not in KINDS:
         raise progress.PlanError(f"근거 종류는 {KINDS} 중 하나: {kind!r}")
-    ask = progress.open_ask_of(con, todo_id)
-    if ask and ask["kind"] in ANSWER_KINDS:
-        progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA, status="done")
-    else:
-        progress.set_status(con, todo_id, "done")
     with progress.write(con):
+        if not con.execute(f"SELECT 1 FROM todos WHERE id=? AND {OPEN}", (todo_id,)).fetchone():
+            return None
+        ask = progress.open_ask_of(con, todo_id)
+        if ask and ask["kind"] in ANSWER_KINDS:
+            progress.answer_ask(con, ask["id"], ask["version"], text=evidence, via=VIA, status="done")
+        else:
+            progress.set_status(con, todo_id, "done")
+        note = f"{VIA}: {evidence}"
+        con.execute("UPDATE todos SET mgr_reason = CASE WHEN COALESCE(mgr_reason, '') = '' THEN ?"
+                    " ELSE mgr_reason || ' / ' || ? END WHERE id=?", (note, note, todo_id))
         return con.execute(
             "INSERT INTO todo_closures(todo_id, kind, evidence, created_at) VALUES (?,?,?,?)",
             (todo_id, kind, evidence, now())).lastrowid
@@ -78,20 +96,49 @@ def close_jira(con, done_keys):
     return out
 
 
-def track(con, gh=github):
+def track(con, gh=github, ask_fn=None):
     """열린 할일마다 끝남 근거를 찾아 닫음 → 닫은 [{todo_id, kind, evidence}]"""
-    out = []
+    out, shared = [], shared_sessions(con)
     for row in con.execute(
             f"SELECT id, mgr_open_target FROM todos WHERE {OPEN} AND COALESCE(role, '') = '' ORDER BY id").fetchall():
-        found = items_done(con, row["id"]) or merge_evidence(con, row, gh)
-        if found:
-            out.append(_closed(con, row["id"], *found))
+        try:
+            found = items_done(con, row["id"]) or merge_evidence(con, row, gh, shared)
+            if found and _resolves(con, row["id"], found[1], ask_fn):
+                closed = _closed(con, row["id"], *found)
+                if closed:
+                    out.append(closed)
+        except Exception:
+            log.exception("할일 %s 끝남 판정 실패", row["id"])
     return out
 
 
-def prereq_met(condition, facts, ask_fn=None):
-    """외부 조건 글이 사실로 맞는가 → True·False·None(모름)"""
-    return None  # ponytail: blocked 조건 칸이 생기면 조건 글·사실을 모델에 한 번 물음
+def judge(question, evidence, ask_fn=None):
+    """근거로 확인 질문이 해소되는가 → {resolved, reason} | None(호출·읽기 실패)"""
+    try:
+        text = (ask_fn or linker.call_model)(JUDGE.format(question=question, evidence=evidence))
+        data = json.loads(JSON_OBJECT.search(text or "").group())
+    except Exception:
+        return None
+    reason = str(data.get("reason") or "").strip() if isinstance(data, dict) else ""
+    if not isinstance(data, dict) or not isinstance(data.get("resolved"), bool) or not reason:
+        return None
+    return {"resolved": data["resolved"], "reason": reason}
+
+
+def _resolves(con, todo_id, evidence, ask_fn):
+    """열린 확인 질문이 없거나 근거로 해소됨 → True. 미해소면 맥락 한 줄(같은 근거는 한 번만 물음)"""
+    ask = progress.open_ask_of(con, todo_id)
+    if not ask or ask["kind"] not in ANSWER_KINDS:
+        return True
+    head = UNRESOLVED.format(evidence=evidence, reason="")
+    if any(c["body"].startswith(head) for c in contexts.for_todo(con, todo_id)):
+        return False
+    verdict = judge(ask["question"], evidence, ask_fn)
+    if verdict is None:
+        return False
+    if not verdict["resolved"]:
+        contexts.add(con, todo_id, CONTEXT_SOURCE, UNRESOLVED.format(evidence=evidence, reason=verdict["reason"]))
+    return verdict["resolved"]
 
 
 def items_done(con, todo_id):
@@ -105,29 +152,44 @@ def items_done(con, todo_id):
     return None
 
 
-def merge_evidence(con, row, gh=github):
+def shared_sessions(con):
+    """열린 할일을 SHARED_SESSION 개 이상 맡은 세션 id"""
+    return {r[0] for r in con.execute(
+        f"SELECT x.session_id FROM session_todos x JOIN todos t ON t.id = x.todo_id WHERE t.{OPEN}"
+        " GROUP BY x.session_id HAVING COUNT(*) >= ?", (SHARED_SESSION,))}
+
+
+def merge_evidence(con, row, gh=github, shared=None):
     """병합·운영 배포 근거 → ('merged'|'deployed', 근거) 또는 None"""
     runs = _runs(con, row["id"])
-    merges, any_open = [], False
-    seen = set()
-    for slug, number in _pr_refs(con, row, runs):
+    shared = shared_sessions(con) if shared is None else shared
+    own = [r for r in runs if r["session_id"] not in shared]
+    merges, states, seen = [], set(), set()
+    for slug, number in _pr_refs(con, row, own):
         if (slug, number) not in seen:
             seen.add((slug, number))
-            any_open |= _add_pr(merges, slug, gh.pr(slug, number))
-    for slug, branch in _branches(runs):
+            states.add(_add_pr(merges, slug, gh.pr(slug, number)))
+    for slug, branch in _branches(own):
         for pr in gh.branch_prs(slug, branch):
             if (slug, pr.get("number")) not in seen:
                 seen.add((slug, pr.get("number")))
-                any_open |= _add_pr(merges, slug, pr)
-    merges += _local_merges(con, runs)
-    if any_open or not merges:
+                states.add(_add_pr(merges, slug, pr))
+    merges += _local_merges(con, own)
+    if states & {"OPEN", "CLOSED"} or not merges:
         return None
     started = max((_time(r["started_at"]) for r in runs if r["started_at"]), default=None)
     merged = max((m["at"] for m in merges if m["at"]), default=None)
     if started and (merged is None or merged < started):
         return None
-    deploys = [(m, gh.prd_workflow(m["slug"])) for m in merges if m["slug"]]
-    deploys = [(m, w) for m, w in deploys if w]
+    deploys = []
+    for merge in merges:
+        workflows = gh.prd_workflows(merge["slug"]) if merge["slug"] else ()
+        if len(workflows) > 1:
+            log.warning("%s 운영 배포 워크플로 후보 %d개 — 판정 안 함: %s", merge["slug"], len(workflows),
+                        ", ".join(w.get("path") or w.get("name") or "?" for w in workflows))
+            return None
+        if workflows:
+            deploys.append((merge, workflows[0]))
     if not deploys:
         return "merged", " · ".join(m["label"] for m in merges)
     lines = []
@@ -141,22 +203,24 @@ def merge_evidence(con, row, gh=github):
 
 
 def _closed(con, todo_id, kind, evidence):
-    close(con, todo_id, kind, evidence)
+    if close(con, todo_id, kind, evidence) is None:
+        return None
     return {"todo_id": todo_id, "kind": kind, "evidence": evidence}
 
 
 def _add_pr(merges, slug, pr):
-    """PR 하나 → 열려 있으면 True. 병합이면 merges 에 더함"""
+    """PR 하나 → 상태(OPEN·MERGED·CLOSED). 병합이면 merges 에 더함"""
     state = ((pr or {}).get("state") or "").upper()
     if state == "MERGED":
         merges.append({"slug": slug, "sha": ((pr.get("mergeCommit") or {}).get("oid")), "at": _time(pr.get("mergedAt")),
                        "label": f"PR {slug}#{pr.get('number')} 병합"})
-    return state == "OPEN"
+    return state
 
 
 def _runs(con, todo_id):
     return [dict(r) for r in con.execute(
-        "SELECT COALESCE(r.cwd, s.cwd) AS cwd, s.git_branch AS branch, s.claude_session_id AS sid, r.started_at"
+        "SELECT COALESCE(r.cwd, s.cwd) AS cwd, s.git_branch AS branch, s.claude_session_id AS sid, r.started_at,"
+        " r.session_id"
         " FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id JOIN todo_stages st ON st.id = i.stage_id"
         " LEFT JOIN sessions s ON s.id = r.session_id WHERE st.todo_id=? AND r.started_at IS NOT NULL", (todo_id,))]
 
@@ -229,3 +293,20 @@ def _time(text):
     except (TypeError, ValueError):
         return None
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+JUDGE = """할일에 사용자에게 물은 확인 질문이 열려 있다. 아래 근거만으로 이 질문이 해소되는지 판정하라.
+
+## 질문
+{question}
+
+## 근거
+{evidence}
+
+## 기준
+근거가 질문이 확인하려던 것을 모두 보여 주면 resolved true.
+질문에 근거가 다루지 않는 조건(설치·설정 등록·운영 반영·화면 확인·사용자 판단 등)이 남아 있으면 false.
+
+JSON 하나만 출력한다:
+{{"resolved": false, "reason": "한 줄"}}
+"""
