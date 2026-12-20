@@ -303,6 +303,9 @@ SCHEMA += SESSION_TODOS_VIEW + ";" + GRAPH_EDGES_VIEW + ";"
 
 SEEDED_FLAG = "categories_seeded"
 PROGRESS_FLAG = "progress_tables"
+PROGRESS_MANAGER_FLAG = "progress_manager"  # 단계 행 → 질문 봉투 이관
+LEGACY_STEP_ROLE = "step"
+LEGACY_TODO_COLUMNS = ("mgr_steps", "step_by", "step_result", "step_unblock")
 
 
 def now():
@@ -464,6 +467,7 @@ def _migrate(con):
     _seed_categories(con)
     _seed_stage_categories(con)
     _progress_cutover(con)
+    _progress_manager_cutover(con)
     _drop_session_category(con)
 
 
@@ -530,6 +534,85 @@ def _progress_cutover(con):
         if _is_legacy_links(con):
             _move_links_to_runs(con, record_past_run)
         con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_FLAG, now()))
+
+
+def _progress_manager_cutover(con):
+    """단계 행 → 열린 결정·확인은 질문 봉투, 나머지는 삭제. 단계 칸 삭제. 백업 후 한 트랜잭션으로, 한 번만"""
+    if meta_get(con, PROGRESS_MANAGER_FLAG):
+        return
+    if _has_legacy_steps(con):
+        _backup(con, "progress-manager")
+    from app.progress import write  # app.progress 가 app.db 를 import
+
+    with write(con):
+        if meta_get(con, PROGRESS_MANAGER_FLAG):
+            return
+        if _has_legacy_steps(con):
+            _steps_to_asks(con)
+            _drop_step_rows(con)
+            for column in _todo_columns(con) & set(LEGACY_TODO_COLUMNS):
+                con.execute(f"ALTER TABLE todos DROP COLUMN {column}")
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?,?)", (PROGRESS_MANAGER_FLAG, now()))
+
+
+def _todo_columns(con):
+    return {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
+
+
+def _has_legacy_steps(con):
+    return bool(_todo_columns(con) & set(LEGACY_TODO_COLUMNS)) or bool(
+        con.execute("SELECT 1 FROM todos WHERE role=? LIMIT 1", (LEGACY_STEP_ROLE,)).fetchone()
+    )
+
+
+def _steps_to_asks(con):
+    """열린 단계 행마다 상위 할일 결정·확인 단계에 질문 항목 + item_asks, 행은 봉투로"""
+    from app.progress import open_ask, question_item
+    from app.progress.manager_asks import ask_options
+
+    rows = con.execute(
+        "SELECT * FROM todos WHERE role=? AND parent_id IS NOT NULL AND mgr_kind IS NOT NULL"
+        " AND mgr_status IN ('open', 'confirm') ORDER BY id",
+        (LEGACY_STEP_ROLE,),
+    ).fetchall()
+    for row in rows:
+        question = row["mgr_title"] or row["title"]
+        kind = "decision" if row["mgr_kind"] == "decision" and row["mgr_status"] == "open" else "confirm"
+        item = question_item(con, row["parent_id"], question)
+        ask = open_ask(con, item, kind, question, options=ask_options(row["mgr_options"], row["mgr_recommend"]))
+        con.execute(
+            "UPDATE todos SET role=?, mgr_ask_id=?, parent_id=NULL WHERE id=?", (ROLE_ASK, ask, row["id"])
+        )
+        _move_to_parent(con, row["id"], row["parent_id"])
+
+
+def _drop_step_rows(con):
+    """남은 단계 행 삭제. 수행 기록·결과는 상위 할일로, 그 밖 참조는 함께 삭제"""
+    rows = con.execute("SELECT id, parent_id FROM todos WHERE role=?", (LEGACY_STEP_ROLE,)).fetchall()
+    for row in rows:
+        _move_to_parent(con, row["id"], row["parent_id"])
+        con.execute("UPDATE todos SET parent_id=? WHERE parent_id=?", (row["parent_id"], row["id"]))
+        for table in ("todo_labels", "stale_judgments", "link_judgments"):
+            con.execute(f"DELETE FROM {table} WHERE todo_id=?", (row["id"],))
+        con.execute("DELETE FROM todos WHERE id=?", (row["id"],))
+
+
+def _move_to_parent(con, step_id, parent_id):
+    """단계 행의 연결선 삭제, 단계(진행 지도)·옛 결과 테이블 행은 상위 할일 뒤로"""
+    con.execute(
+        "DELETE FROM edges WHERE (src_kind='todo' AND src_id=?) OR (dst_kind='todo' AND dst_id=?)",
+        (str(step_id), str(step_id)),
+    )
+    if parent_id is None:
+        return
+    for stage in con.execute("SELECT id FROM todo_stages WHERE todo_id=? ORDER BY seq", (step_id,)).fetchall():
+        con.execute(
+            "UPDATE todo_stages SET todo_id=?, seq=(SELECT COALESCE(MAX(seq), 0) + 1 FROM todo_stages WHERE todo_id=?)"
+            " WHERE id=?",
+            (parent_id, parent_id, stage["id"]),
+        )
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='results'").fetchone():
+        con.execute("UPDATE results SET todo_id=? WHERE todo_id=?", (parent_id, step_id))
 
 
 def _is_legacy_links(con):
