@@ -770,7 +770,9 @@ def _direct_asks(con):
     for row in rows:
         kind = row["mgr_kind"] if row["mgr_status"] == "open" else "confirm"
         question = row["mgr_detail"] or row["mgr_title"] or row["title"]
-        _insert_legacy_ask(con, row["id"], kind, question, row, session_id=row["mgr_session_id"])
+        # 옛 confirm = 완료 보고 확인 → 답하면 끝남 (매니저가 새로 여는 완료 확인도 after="done")
+        prev = "done" if row["mgr_status"] == "confirm" else None
+        _insert_legacy_ask(con, row["id"], kind, question, row, session_id=row["mgr_session_id"], prev_status=prev)
     return len(rows)
 
 
