@@ -19,6 +19,7 @@ from app.errors import Validation
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
+from app.services import planner
 
 HELPER_PREFIX = re.compile(r"^보조\d+\s*\|\s*")
 
@@ -37,6 +38,8 @@ def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task
     task = _manager_task(con, manager_task_id)
     if task:
         session_repo.link_todo(con, claude_session_id, task["id"])
+        # 매니저가 기동 프롬프트에 planner.guide 를 넣어 띄운다 — 첫 입력 훅이 또 넣지 않게
+        planner.mark_guided(con, claude_session_id, task["id"])
         return todo_repo.get(con, task["id"])
     _, origins = graph_repo.origin_todos(con, claude_session_id)
     origin = todo_repo.get(con, origins[0]) if origins else None

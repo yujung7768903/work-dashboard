@@ -16,7 +16,7 @@ from app.constants import (
 from app.errors import NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_link
+from app.services import planner, session_link
 from tests.support import temp_db
 
 SID = "sess-1"
@@ -268,8 +268,10 @@ class SessionLinkTest(unittest.TestCase):
         session_repo.register(self.con, SID)
         session_repo.link_todo(self.con, SID, self.workspace["id"])
         text = session_link.render_context(self.con, SID)
-        self.assertIn("planner 스킬대로 계획을 등록", text)
-        self.assertIn(f"plan show {self.workspace['id']}", text)
+        self.assertIn("work-dashboard:planner 스킬대로 계획을 세워", text)
+        self.assertIn(f"plan add {self.workspace['id']}", text)
+        # 한 번 넣은 안내는 첫 입력 훅이 다시 넣지 않음
+        self.assertEqual(planner.pending_guide(self.con, SID), "")
 
     def test_unlinked_context_has_no_plan_or_session_category(self):
         session_repo.register(self.con, SID, git_branch="KT-1530")
@@ -303,3 +305,20 @@ class SessionLinkTest(unittest.TestCase):
         payload = session_link.active_payload(self.con)
         self.assertEqual(list(payload), ["sessions"])
         self.assertEqual(len(payload["sessions"]), 1)
+
+
+class PlannerGuideOnPrompt(unittest.TestCase):
+    """link-todo 로 뒤늦게 planner 가 된 세션은 첫 입력 때 안내를 한 번 받음"""
+
+    def setUp(self):
+        self.con = temp_db()
+        self.todo = todo_repo.create(self.con, "할일")
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_guide_once_for_late_linked_planner(self):
+        session_repo.register(self.con, "late")
+        session_repo.link_todo(self.con, "late", self.todo["id"])
+        self.assertIn("planner(총괄)", planner.pending_guide(self.con, "late"))
+        self.assertEqual(planner.pending_guide(self.con, "late"), "")

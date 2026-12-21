@@ -2,6 +2,7 @@
 import sqlite3
 from collections import defaultdict, deque
 
+from app.constants import STATE_ENDED
 from app.db import now
 from app.progress.errors import PlanError, StaleError
 from app.progress.tx import write
@@ -45,7 +46,8 @@ def register_plan(con, todo_id, stages, session_id=None):
 
 
 def claim(con, session_id, todo_id, cwd=None):
-    """세션이 할일을 맡음 → 그 세션의 수행 id. 이미 맡았으면 기존 행"""
+    """세션이 할일을 맡음 → 그 세션의 수행 id. 이미 맡았으면 기존 행.
+    맡은 세부 할일이 없으면 planner 로 맡음 — 다른 세션이 살아 있는 planner 면 PlanError"""
     with write(con):
         existing = con.execute(
             "SELECT r.id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
@@ -56,12 +58,49 @@ def claim(con, session_id, todo_id, cwd=None):
         ).fetchone()
         if existing:
             return existing[0]
+        live = live_planner(con, todo_id)
+        if live is not None:
+            raise PlanError(f"할일 {todo_id} 은 planner 세션 {live} 가 맡고 있음 — 세부 할일을 지정하거나 그 planner 에 맡김")
+        _retire_planners(con, todo_id)
         stamp = now()
         return con.execute(
             "INSERT INTO stage_item_runs(item_id, status, executor, session_id, cwd, created_at, started_at)"
             " VALUES(?, 'running', 'session', ?, ?, ?, ?)",
-            (_free_planner_item(con, todo_id), session_id, cwd, stamp, stamp),
+            (_planner_item(con, todo_id), session_id, cwd, stamp, stamp),
         ).lastrowid
+
+
+def live_planner(con, todo_id):
+    """살아 있는 planner 의 sessions.id — planner 항목 running 수행 중 세션이 끝나지 않은 것. 없으면 None"""
+    row = con.execute(
+        "SELECT r.session_id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
+        " JOIN todo_stages s ON s.id = i.stage_id JOIN sessions x ON x.id = r.session_id"
+        " WHERE s.todo_id=? AND s.category_code=? AND s.title=? AND i.title=? AND s.is_record=0"
+        " AND r.status='running' AND x.state <> ? ORDER BY r.started_at DESC, r.id DESC LIMIT 1",
+        (todo_id, *PLANNER_STAGE, PLANNER_ITEM, STATE_ENDED),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def planner_runs(con, todo_id, status="running"):
+    """planner 항목의 수행 행 목록 (최근 순)"""
+    return [dict(r) for r in con.execute(
+        "SELECT r.* FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
+        " JOIN todo_stages s ON s.id = i.stage_id"
+        " WHERE s.todo_id=? AND s.category_code=? AND s.title=? AND i.title=? AND s.is_record=0 AND r.status=?"
+        " ORDER BY r.started_at DESC, r.id DESC",
+        (todo_id, *PLANNER_STAGE, PLANNER_ITEM, status),
+    )]
+
+
+def _retire_planners(con, todo_id):
+    """끝난 세션이 남긴 planner running 수행을 done 으로 — 맡은 기간이 끝났다는 기록. 트랜잭션은 부르는 쪽"""
+    con.execute(
+        "UPDATE stage_item_runs SET status='done', completed_at=?, version=version+1 WHERE status='running'"
+        " AND item_id IN (SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
+        "   WHERE s.todo_id=? AND s.category_code=? AND s.title=? AND i.title=? AND s.is_record=0)",
+        (now(), todo_id, *PLANNER_STAGE, PLANNER_ITEM),
+    )
 
 
 def record_past_run(con, session_id, todo_id, at=None):
@@ -314,24 +353,9 @@ def _reject_cycle(con, todo_id):
         raise PlanError("선행 관계에 순환이 있음")
 
 
-def _free_planner_item(con, todo_id):
-    """running 수행이 없는 계획 세우기 항목. 모두 차 있으면 하나 더 — 항목당 running 하나"""
-    row = con.execute(
-        "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
-        " WHERE s.todo_id=? AND s.category_code=? AND s.is_record=0 AND i.title=?"
-        " AND NOT EXISTS (SELECT 1 FROM stage_item_runs r"
-        "   WHERE r.item_id = i.id AND r.purpose='primary' AND r.status='running')"
-        " ORDER BY i.id LIMIT 1",
-        (todo_id, PLANNER_STAGE[0], PLANNER_ITEM),
-    ).fetchone()
-    if row:
-        return row[0]
-    stage = con.execute(
-        "SELECT id FROM todo_stages WHERE todo_id=? AND category_code=? AND title=? AND is_record=0 ORDER BY seq LIMIT 1",
-        (todo_id, *PLANNER_STAGE),
-    ).fetchone()
-    stage_id = stage[0] if stage else _insert_stage(con, todo_id, *PLANNER_STAGE)
-    return _insert_item(con, stage_id, PLANNER_ITEM)
+def _planner_item(con, todo_id):
+    """planner 항목 — 할일마다 하나. 한 번에 살아 있는 planner 는 하나라 running 이 겹치지 않음"""
+    return _find_or_create_item(con, todo_id, PLANNER_STAGE, PLANNER_ITEM, is_record=0)
 
 
 def _record_item(con, todo_id):

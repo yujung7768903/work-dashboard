@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.constants import RESULT_HOOK_MAX_BYTES, STATE_ENDED, STATE_IDLE, STATE_WORKING  # noqa: E402
 from app.db import connect  # noqa: E402
 from app.repositories import sessions as session_repo  # noqa: E402
-from app.services import session_link, session_results  # noqa: E402
+from app.services import planner, session_link, session_results  # noqa: E402
 
 EXIT_OK = 0
 GIT_BRANCH_TIMEOUT_SEC = 1
@@ -46,7 +46,8 @@ def _on_prompt_submit(con, session_id, payload):
     prompt = payload.get("prompt") or ""
     session_repo.set_state(con, session_id, STATE_WORKING)
     session_repo.set_last_prompt(con, session_id, prompt)
-    return session_link.released_context(con, session_id)
+    return "\n\n".join(part for part in (session_link.released_context(con, session_id),
+                                         planner.pending_guide(con, session_id)) if part)
 
 
 def _on_stop(con, session_id, payload):
