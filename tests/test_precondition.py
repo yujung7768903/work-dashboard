@@ -24,7 +24,7 @@ MULTILINE = (
 class PreconditionStorageTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.top = todo_repo.create(self.con, "테스트", category_id=1)
+        self.top = todo_repo.create(self.con, "테스트")
 
     def test_todo_keeps_precondition(self):
         todo = todo_repo.create(
@@ -82,7 +82,7 @@ class PreconditionInjectionTest(unittest.TestCase):
         self.con = temp_db()
         # 세션이 할일을 아직 안 잡았으므로 브랜치 Jira 로 트리 컨텍스트를 되찾는 경로를 씀 —
         # Jira 키는 트리 맨 위 할일 note 에 있다(옛 워크스페이스 jira_id 를 이관이 옮긴 자리)
-        self.top = todo_repo.create(self.con, "테스트", category_id=1, note="Jira: AB-1")
+        self.top = todo_repo.create(self.con, "테스트", note="Jira: AB-1")
         session_repo.register(self.con, "sess-1", cwd="/tmp", git_branch="AB-1")
 
     def test_condition_appears_in_injected_block(self):
@@ -113,7 +113,7 @@ class PreconditionPopupTest(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        self.top = todo_repo.create(self.con, "테스트", category_id=1)
+        self.top = todo_repo.create(self.con, "테스트")
 
     def test_todo_detail_carries_condition(self):
         todo = todo_repo.create(
@@ -140,7 +140,7 @@ class PreconditionParseTest(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        self.top = todo_repo.create(self.con, "테스트", category_id=1)
+        self.top = todo_repo.create(self.con, "테스트")
 
     def _todo(self, title, status="todo"):
         todo = todo_repo.create(self.con, title, parent_id=self.top["id"])
@@ -208,7 +208,6 @@ class PreconditionAddFormTest(unittest.TestCase):
             {},
             {
                 "title": "할일",
-                "category_id": 1,
                 "precondition": CONDITION,
                 "note": "컨텍스트",
             },

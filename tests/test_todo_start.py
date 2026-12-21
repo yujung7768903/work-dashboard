@@ -9,7 +9,6 @@ from unittest import mock
 import server
 from app.constants import STATE_ENDED, STATUS_DOING
 from app.errors import Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import session_name, todo_start
@@ -44,8 +43,7 @@ class StartCase(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
         self.repo = _git_repo()
-        category = category_repo.create(self.con, "시작")
-        self.workspace = todo_repo.create(self.con, "워크스페이스", category_id=category["id"])
+        self.workspace = todo_repo.create(self.con, "워크스페이스")
         self.todo = self._todo("시작할 일")
         session_repo.register(self.con, SID, cwd=self.repo)
         session_repo.link_todo(self.con, SID, self.todo["id"])
@@ -139,14 +137,14 @@ class ManualStart(StartCase):
         self.assertEqual(todo_repo.get(self.con, self.todo["id"])["status"], STATUS_DOING)
 
     def test_blocks_when_cwd_is_unknown(self):
-        workspace = todo_repo.create(self.con, "위치 모름", category_id=self.workspace["category_id"])
+        workspace = todo_repo.create(self.con, "위치 모름")
         todo = todo_repo.create(self.con, "위치 모르는 일", parent_id=workspace["id"])
         with self.assertRaises(Validation) as caught:
             todo_start.start_todo(self.con, todo["id"], launcher=Recorder())
         self.assertEqual(str(caught.exception), todo_start.REASON_NO_CWD)
 
     def test_explicit_cwd_is_used_when_tree_has_no_history(self):
-        workspace = todo_repo.create(self.con, "위치 모름", category_id=self.workspace["category_id"])
+        workspace = todo_repo.create(self.con, "위치 모름")
         todo = todo_repo.create(self.con, "위치 모르는 일", parent_id=workspace["id"])
         chosen = tempfile.mkdtemp()
         launcher = Recorder()

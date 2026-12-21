@@ -6,7 +6,6 @@ import unittest
 from unittest import mock
 
 from app.constants import STATUS_DONE
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import merge
@@ -31,7 +30,6 @@ class MergeRepoCase(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.get_by_name(self.con, "개발")["id"]
         # 워크트리 경로에 /.claude/worktrees/ 가 있어야 서버 종료 안전장치를 지난다
         self.base = tempfile.mkdtemp()
         self.repo = os.path.join(self.base, "repo")
@@ -48,7 +46,7 @@ class MergeRepoCase(unittest.TestCase):
         return merge.merge(self.con, SID, worktree=self.worktree, **kwargs)
 
     def _linked_todo(self):
-        todo = todo_repo.create(self.con, "할일", category_id=self.category)
+        todo = todo_repo.create(self.con, "할일")
         session_repo.link_todo(self.con, SID, todo["id"])
         return todo["id"]
 

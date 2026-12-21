@@ -78,7 +78,7 @@ globalThis.fetch = (url, options) => {
   const payload =
     url === "/api/todos/42" && options?.method === "GET"
       ? detail
-      : { "/api/workspaces": [], "/api/categories": [] }[url] ?? AFTER;
+      : { "/api/workspaces": [] }[url] ?? AFTER;
   return Promise.resolve({ ok: true, json: () => Promise.resolve(payload) });
 };
 

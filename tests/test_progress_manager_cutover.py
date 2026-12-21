@@ -40,7 +40,7 @@ CREATE TABLE ask_options(
 
 
 def _todo(con, title, **cols):
-    cols = {"category_id": 1, "title": title, "sort_order": 1, "created_at": T, "updated_at": T, **cols}
+    cols = {"title": title, "sort_order": 1, "created_at": T, "updated_at": T, **cols}
     return con.execute(
         f"INSERT INTO todos({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})", tuple(cols.values())
     ).lastrowid

@@ -29,9 +29,7 @@ from app.errors import (
     UnknownEndpoint,
     Validation,
 )
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
-from app.repositories import gtasks_state
 from app.repositories import labels as label_repo
 from app.repositories import todos as todo_repo
 from app.repositories import settings as settings_repo
@@ -39,8 +37,6 @@ from app.services import (
     browse,
     cleanup,
     decision_answer,
-    gtasks,
-    gtasks_setup,
     helper_feedback,
     manager_panel,
     retro_panel,
@@ -149,8 +145,6 @@ def _route_get(con, head, item_id, query):
         return planning.next_todo(con)
     if head == "done-today":
         return planning.done_on(con, _single(query, "date", None))
-    if head == "categories":
-        return category_repo.list_all(con)
     if head == "labels":
         return label_repo.list_all(con)
     if head == "todos":
@@ -169,8 +163,6 @@ def _route_get(con, head, item_id, query):
         return usage.snapshot(con)
     if head == "worktrees":
         return worktrees.overview(con, _single(query, "group_by", worktrees.GROUP_BY_TREE))
-    if head == "gtasks":
-        return gtasks_setup.panel(con)
     if head == "settings":
         return settings_repo.payload(con)
     if head == "browse":
@@ -214,20 +206,15 @@ def _route_get(con, head, item_id, query):
 
 
 def _route_post(con, head, body):
-    if head == "categories":
-        return category_repo.create(con, body.get("name"))
     if head == "labels":
         return label_repo.create(con, body.get("name"))
     if head == "todos":
         context_id = body.get("context_id")
-        if context_id is not None and body.get("category_id") is None:
-            # 맥락 카드의 + — 할일은 그 맥락의 카테고리에 생긴다
-            context = graph_repo.get_context(con, context_id)
-            body = {**body, "category_id": context["category_id"]}
+        if context_id is not None:
+            graph_repo.get_context(con, context_id)  # 없는 맥락이면 할일을 만들기 전에 거절
         created = todo_repo.create(
             con,
             body.get("title"),
-            category_id=body.get("category_id"),
             note=body.get("note"),
             precondition=body.get("precondition"),
             parent_id=body.get("parent_id"),
@@ -253,7 +240,6 @@ def _route_post(con, head, body):
         return graph_repo.create_context(
             con,
             body.get("title"),
-            category_id=body.get("category_id"),
             note=body.get("note"),
         )
     if head == "todo-start":
@@ -321,40 +307,16 @@ def _route_post(con, head, body):
             return worktrees.control(repo, branch, action)
         writer = worktrees.discard if action == "discard" else worktrees.apply
         return writer(con, repo, branch)
-    if head == "gtasks-auth":
-        # 브라우저 동의창은 이 서버가 연다. ThreadingHTTPServer 라 기다리는 동안에도
-        # 다른 화면은 그대로 뜬다. 자격증명은 gtasks.json·환경변수에서도 찾는다
-        return gtasks_setup.connect(
-            con, body.get("client_id"), body.get("client_secret")
-        )
-    if head == "gtasks-plan":
-        # 무엇이 만들어질지 먼저 보여주고 확인을 받는다. 여기서는 아무것도 쓰지 않는다
-        return gtasks_setup.plan(con)
-    if head == "gtasks-setup":
-        # 고른 것만 만든다. 안 고른 것은 양쪽 어디도 건드리지 않는다
-        result = gtasks_setup.apply(con, body.get("chosen"))
-        return {"result": result, "panel": gtasks_setup.panel(con)}
-    if head == "gtasks-sync":
-        return {"report": gtasks.run(con), "panel": gtasks_setup.panel(con)}
-    if head == "gtasks-disconnect":
-        # 양쪽 데이터는 건드리지 않는다. 구글 계정 승인만 버린다
-        return gtasks_setup.disconnect(con)
     raise UnknownEndpoint("알 수 없는 엔드포인트")
 
 
 def _route_patch(con, head, item_id, body):
-    if head == "gtasks":
-        # 끄는 길. 켜는 것은 카테고리 확인을 거쳐야 하므로 gtasks-setup 이 맡는다
-        gtasks_state.set_enabled(con, bool(body.get("enabled")))
-        return gtasks_setup.panel(con)
     if head == "settings":
         # 단일 행이라 id 가 없다. GET 과 같은 모양으로 돌려준다
         settings_repo.set_language(con, body.get("language"))
         return settings_repo.payload(con)
     if not item_id:
         raise Validation("id 가 필요함")
-    if head == "categories":
-        return category_repo.update(con, item_id, **body)
     if head == "labels":
         return label_repo.update(con, item_id, **body)
     if head == "todos":
@@ -370,9 +332,6 @@ def _route_patch(con, head, item_id, body):
         return graph_repo.update_edge(con, item_id, body.get("basis"), body.get("evidence"))
     if head == "contexts":
         return graph_repo.update_context(con, item_id, **body)
-    if head == "gtasks-categories":
-        category_repo.set_gtasks_enabled(con, item_id, bool(body.get("enabled")))
-        return gtasks_setup.panel(con)
     raise UnknownEndpoint("알 수 없는 엔드포인트")
 
 
@@ -381,7 +340,6 @@ def _route_delete(con, head, item_id, query):
         raise Validation("id 가 필요함")
     force = _single(query, "force", None) == "1"
     deleters = {
-        "categories": category_repo.delete,
         "labels": lambda con, item_id: label_repo.delete(con, item_id, force),
         "todos": todo_repo.delete,
         "edges": graph_repo.delete_edge,
@@ -396,9 +354,7 @@ def _route_delete(con, head, item_id, query):
 def _reorder(con, body):
     kind, ids = body.get("kind"), body.get("ids") or []
     scope = body.get("scope_id")
-    if kind == "categories":
-        category_repo.reorder(con, ids)
-    elif kind == "labels":
+    if kind == "labels":
         label_repo.reorder(con, ids)
     elif kind == "todos":
         todo_repo.reorder(con, ids, None if scope in (None, NONE_LITERAL) else scope)

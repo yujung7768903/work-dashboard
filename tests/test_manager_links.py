@@ -7,7 +7,6 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import manager_links, manager_panel, transcript
@@ -112,9 +111,8 @@ class CardTest(LinkFixture):
     def setUp(self):
         super().setUp()
         self.con = temp_db()
-        category = category_repo.list_all(self.con)[0]
         # 워크스페이스는 없다 — 트리 맨 위 할일 아래에 둔다
-        self.space = todo_repo.create(self.con, "작업 대시보드", category_id=category["id"])
+        self.space = todo_repo.create(self.con, "작업 대시보드")
         self.old = todo_repo.create(self.con, "지난 일", parent_id=self.space["id"])
         self.todo = todo_repo.create(self.con, "트리 메뉴", parent_id=self.space["id"])
         session_repo.register(self.con, "helper", cwd="/tmp")

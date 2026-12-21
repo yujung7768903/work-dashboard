@@ -25,8 +25,8 @@ assert.strictEqual(i18n.fromKorean("종료할 서버가 없었습니다"), engli
 
 // 이름·건수가 박힌 오류
 assert.strictEqual(
-  i18n.fromKorean("'개발' 카테고리가 이미 있습니다"),
-  "The category '개발' already exists"
+  i18n.fromKorean("'긴급' 라벨이 이미 있습니다"),
+  "The label '긴급' already exists"
 );
 assert.strictEqual(
   i18n.fromKorean("할일 3건에서 이 라벨이 떨어집니다. 삭제할까요?"),

@@ -34,7 +34,7 @@ def make_legacy_db(path):
         con.execute("INSERT INTO sessions(claude_session_id, started_at, last_seen_at) VALUES(?,?,?)", (name, T1, T1))
     for title in ("x", "y"):
         con.execute(
-            "INSERT INTO todos(category_id, title, sort_order, created_at, updated_at) VALUES(1,?,1,?,?)", (title, T1, T1)
+            "INSERT INTO todos(title, sort_order, created_at, updated_at) VALUES(?,1,?,?)", (title, T1, T1)
         )
     con.execute("INSERT INTO session_todos VALUES(1, 1, ?)", (T1,))
     con.execute("INSERT INTO session_todos VALUES(2, 2, ?)", (T2,))
@@ -112,7 +112,7 @@ class LinkByRunTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
         session_repo.register(self.con, "s1", cwd="/tmp")
-        self.todo = todo_repo.create(self.con, "할일", category_id=1)["id"]
+        self.todo = todo_repo.create(self.con, "할일")["id"]
 
     def tearDown(self):
         self.con.close()
@@ -163,7 +163,7 @@ class LinkByRunTest(unittest.TestCase):
         self.assertEqual(self.run_status(), "cancelled")
 
     def test_todo_merge_moves_stages_after_keep(self):
-        drop = todo_repo.create(self.con, "중복", category_id=1)["id"]
+        drop = todo_repo.create(self.con, "중복")["id"]
         session_repo.register(self.con, "s2", cwd="/tmp")
         session_repo.link_todo(self.con, "s1", self.todo)
         session_repo.link_todo(self.con, "s2", drop)

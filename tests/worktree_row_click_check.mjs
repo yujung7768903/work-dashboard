@@ -8,8 +8,7 @@ import { bootKorean } from "./i18n_boot.mjs";
 
 const GROUPS = [
   {
-    id: 1, name: "작업 대시보드", category_id: 2, category_name: "카테고리",
-    category_color: null, repo: "/repo", base: "master", hidden_branches: 0,
+    id: 1, name: "작업 대시보드", repo: "/repo", base: "master", hidden_branches: 0,
     rows: [
       {
         branch: "master", path: "/repo", is_base: true, ahead: 0, behind: 0,
@@ -33,7 +32,6 @@ globalThis.fetch = async (url, options) => {
   asked.push(`${options?.method ?? "GET"} ${path}`);
   const body = {
     "/api/worktrees": { groups: GROUPS },
-    "/api/categories": [],
     "/api/todos/57": { todo: { id: 57, title: "제목" }, sessions: [] },
   }[path];
   return { ok: Boolean(body), status: body ? 200 : 404, json: async () => body ?? {} };

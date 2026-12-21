@@ -44,7 +44,7 @@ export function locateTodo(trees, todoId) {
 
 /**
  * 진행 중 할일 줄. [{ node, home, trees }] — home 은 카드가 있는 트리 id,
- * trees 는 [{ id, name, color, home, proposed, via }] 로 자기 트리가 맨 앞, 나머지는 트리 순서.
+ * trees 는 [{ id, name, home, proposed, via }] 로 자기 트리가 맨 앞, 나머지는 트리 순서.
  * name 은 맨 위 할일 제목. proposed 는 그 트리와의 연결이 전부 아직 제안일 때.
  * via 는 그 트리 안에서 이 할일을 하위로 둔 상위들 [{ key, id, title }] (자기 트리면 빈 배열)
  */
@@ -131,7 +131,6 @@ function entry(tree, home) {
   return {
     id: treeIdOf(tree),
     name: tree.name ?? null,
-    color: tree.category_color ?? null,
     home,
     proposed: false,
     via: [],

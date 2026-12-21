@@ -8,7 +8,6 @@ import unittest
 import unittest.mock
 
 from app.constants import STATUS_TODO
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import release, session_link
@@ -35,11 +34,10 @@ def _worktree_dir():
 class FinishTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
 
     def _linked_todo(self):
-        todo = todo_repo.create(self.con, "할일", category_id=self.category)
+        todo = todo_repo.create(self.con, "할일")
         session_repo.link_todo(self.con, SID, todo["id"])
         return todo["id"]
 
@@ -63,7 +61,7 @@ class FinishTest(unittest.TestCase):
         self.assertEqual([], release.finish(self.con, SID)["runs"])
 
     def test_unlinked_todo_is_untouched(self):
-        other = todo_repo.create(self.con, "남의 할일", category_id=self.category)
+        other = todo_repo.create(self.con, "남의 할일")
         release.finish(self.con, SID)
         self.assertEqual(STATUS_TODO, todo_repo.get(self.con, other["id"])["status"])
 
@@ -237,19 +235,18 @@ class ServingPortTest(unittest.TestCase):
 class ReleasedContextTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
 
     def test_no_linked_todo_stays_quiet(self):
         self.assertEqual("", session_link.released_context(self.con, SID))
 
     def test_unfinished_todo_stays_quiet(self):
-        todo = todo_repo.create(self.con, "진행 중", category_id=self.category)
+        todo = todo_repo.create(self.con, "진행 중")
         session_repo.link_todo(self.con, SID, todo["id"])
         self.assertEqual("", session_link.released_context(self.con, SID))
 
     def test_all_done_asks_for_a_new_todo(self):
-        todo = todo_repo.create(self.con, "끝난 것", category_id=self.category)
+        todo = todo_repo.create(self.con, "끝난 것")
         session_repo.link_todo(self.con, SID, todo["id"])
         release.finish(self.con, SID)
         block = session_link.released_context(self.con, SID)
@@ -258,10 +255,10 @@ class ReleasedContextTest(unittest.TestCase):
         self.assertNotIn("add-todo", block)
 
     def test_new_linked_todo_makes_it_quiet_again(self):
-        done = todo_repo.create(self.con, "끝난 것", category_id=self.category)
+        done = todo_repo.create(self.con, "끝난 것")
         session_repo.link_todo(self.con, SID, done["id"])
         release.finish(self.con, SID)
-        fresh = todo_repo.create(self.con, "새 요청", category_id=self.category)
+        fresh = todo_repo.create(self.con, "새 요청")
         session_repo.link_todo(self.con, SID, fresh["id"])
         self.assertEqual("", session_link.released_context(self.con, SID))
 
@@ -272,7 +269,6 @@ class PromptHookTest(unittest.TestCase):
     def setUp(self):
         self.path = temp_db_path()
         self.con = temp_db(self.path)
-        self.category = category_repo.get_by_name(self.con, "개발")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
 
     def _run_hook(self):
@@ -288,12 +284,12 @@ class PromptHookTest(unittest.TestCase):
         return result.stdout
 
     def test_classified_session_with_open_todo_is_silent(self):
-        todo = todo_repo.create(self.con, "진행 중", category_id=self.category)
+        todo = todo_repo.create(self.con, "진행 중")
         session_repo.link_todo(self.con, SID, todo["id"])
         self.assertEqual("", self._run_hook().strip())
 
     def test_released_session_gets_new_todo_guide(self):
-        todo = todo_repo.create(self.con, "끝난 것", category_id=self.category)
+        todo = todo_repo.create(self.con, "끝난 것")
         session_repo.link_todo(self.con, SID, todo["id"])
         release.finish(self.con, SID)
         self.assertIn("끝난 할일에 얹지 않는다", self._run_hook())
@@ -304,9 +300,8 @@ class GuideTest(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        category = category_repo.get_by_name(self.con, "개발")["id"]
         # 할일이 하나라도 있어야 온보딩 대신 분류 블록이 나온다
-        self.workspace = todo_repo.create(self.con, "작업", category_id=category)["id"]
+        self.workspace = todo_repo.create(self.con, "작업")["id"]
         session_repo.register(self.con, SID, cwd="/tmp")
 
     def test_unclassified_block_carries_release_steps(self):
@@ -328,7 +323,7 @@ class CliTest(unittest.TestCase):
         path = temp_db_path()
         con = temp_db(path)
         session_repo.register(con, SID, cwd="/tmp")
-        todo = todo_repo.create(con, "할일", category_id=category_repo.get_by_name(con, "개발")["id"])
+        todo = todo_repo.create(con, "할일")
         session_repo.link_todo(con, SID, todo["id"])
         out = self._dash(path, "finish", SID)
         self.assertIn("완료한 할일: (없음)", out)

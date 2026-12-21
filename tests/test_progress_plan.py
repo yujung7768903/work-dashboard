@@ -23,7 +23,7 @@ def count(con, where):
 
 def make_todo(con, title="t"):
     cur = con.execute(
-        "INSERT INTO todos(category_id, title, sort_order, created_at, updated_at) VALUES(1, ?, 1, ?, ?)",
+        "INSERT INTO todos(title, sort_order, created_at, updated_at) VALUES(?, 1, ?, ?)",
         (title, T, T),
     )
     con.commit()

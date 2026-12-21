@@ -6,10 +6,9 @@ import unittest
 
 from app.constants import DB_PATH_ENV, STATE_ENDED, STATE_IDLE, STATE_WORKING
 from app.db import connect
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import auto_classify, session_link
+from app.services import session_link
 from tests.support import temp_db_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,8 +34,7 @@ class HookTest(unittest.TestCase):
 
     def seed_workspace(self):
         """할일이 하나라도 있어야 온보딩 대신 분류 블록이 나온다"""
-        dev = category_repo.get_by_name(self.con, "개발")["id"]
-        todo_repo.create(self.con, "기존 작업", category_id=dev)
+        todo_repo.create(self.con, "기존 작업")
 
     def test_session_start_registers_and_injects_catalog(self):
         self.seed_workspace()
@@ -80,7 +78,6 @@ class HookTest(unittest.TestCase):
         code, _ = self.run_hook("Stop", {"session_id": SID, "cwd": "/tmp"})
         self.assertEqual(code, 0)
         self.assertNotIn("category_id", session_repo.get(self.con, SID))
-        self.assertFalse(hasattr(auto_classify, "auto_classify_session"))
 
     def test_prompt_submit_silent_after_classified(self):
         self.run_hook("SessionStart", {"session_id": SID, "cwd": "/tmp"})
@@ -130,8 +127,7 @@ class HookTest(unittest.TestCase):
     def test_branch_jira_attaches_tree(self):
         """브랜치 Jira 키가 적힌 할일의 트리 컨텍스트(맨 위 할일 note)가 주입된다 — 옛 워크스페이스 jira_id 는
         이관이 맨 위 할일 note 로 옮겼다"""
-        dev = category_repo.get_by_name(self.con, "개발")["id"]
-        todo_repo.create(self.con, "KT 동시성", category_id=dev, note="Jira: KT-1530\n배경: 엑셀 충돌")
+        todo_repo.create(self.con, "KT 동시성", note="Jira: KT-1530\n배경: 엑셀 충돌")
         repo_dir = os.path.join(os.path.dirname(self.path), "repo")
         os.makedirs(repo_dir, exist_ok=True)
         subprocess.run(["git", "init", "-q"], cwd=repo_dir, capture_output=True)

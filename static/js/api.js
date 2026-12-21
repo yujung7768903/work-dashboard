@@ -42,7 +42,6 @@ export const updateEdge = (id, fields) => request("PATCH", `/edges/${id}`, field
 // 결과물 파일 카드. 경로가 아니라 결과물 노드 id 만 보낸다 — 서버가 DB 에서 경로를 꺼내 탐색기로 연다
 export const openResultFolder = (id) => request("POST", "/result-folder", { id });
 export const getNext = () => request("GET", "/next");
-export const getCategories = () => request("GET", "/categories");
 export const getSessions = () => request("GET", "/sessions");
 export const getSession = (id) => request("GET", `/sessions/${id}`);
 export const getUsage = () => request("GET", "/usage");
@@ -54,15 +53,6 @@ export const discardWorktree = (repo, branch) =>
 // action: start(띄우기) · restart(다시 띄우기) · stop(내리기)
 export const controlWorktree = (repo, branch, action) =>
   request("POST", "/worktrees", { repo, branch, action });
-export const getGtasks = () => request("GET", "/gtasks");
-export const setGtasks = (enabled) => request("PATCH", "/gtasks", { enabled });
-export const setGtasksCategory = (id, enabled) =>
-  request("PATCH", `/gtasks-categories/${id}`, { enabled });
-export const connectGtasks = (credentials) => request("POST", "/gtasks-auth", credentials);
-export const planGtasks = () => request("POST", "/gtasks-plan", {});
-export const setupGtasks = (chosen) => request("POST", "/gtasks-setup", { chosen });
-export const syncGtasks = () => request("POST", "/gtasks-sync", {});
-export const disconnectGtasks = () => request("POST", "/gtasks-disconnect", {});
 
 // 매니저 탭 한 칸. part: automations · helpers · decisions
 export const getManager = (part) =>
@@ -109,10 +99,6 @@ export const applyCleanupRules = () => request("POST", "/cleanup-apply", {}, { s
 // 보낸다 — 그 사이 같은 id 로 바뀐 요청에 답이 가지 않게. 실패는 카드 안에 보이므로 alert 를 띄우지 않는다
 export const getTodoPermissions = (todoId) => request("GET", `/permissions?todo_id=${todoId}`);
 export const answerPermission = (body) => request("POST", "/permission-answer", body, { silent: true });
-
-export const createCategory = (name) => request("POST", "/categories", { name });
-export const updateCategory = (id, fields) => request("PATCH", `/categories/${id}`, fields);
-export const deleteCategory = (id) => request("DELETE", `/categories/${id}`);
 
 export const getLabels = () => request("GET", "/labels");
 export const createLabel = (name) => request("POST", "/labels", { name });

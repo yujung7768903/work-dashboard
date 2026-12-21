@@ -1,22 +1,8 @@
-// 설정 탭. 카테고리(소속·하나)와 라벨(성격·여러 개)을 같은 모양의 줄로 관리한다.
+// 설정 탭. 라벨(성격·여러 개)을 이름·색·순서·삭제 줄로 관리한다.
 // 언어는 화면 전체에 걸려 있어 여기가 아니라 상단 우측 아이콘에 있다 (language.js)
-// 두 목록은 이름·색·순서·삭제가 똑같아 줄 만드는 코드를 공유하고, 다른 점만 설정으로 넘긴다
 import * as api from "./api.js";
-import { renderGtasks } from "./gtasks.js";
 import { t } from "./i18n.js";
 import { run } from "./main.js";
-
-const CATEGORIES = {
-  listId: "category-list",
-  formId: "category-add",
-  inputId: "category-name",
-  colorTitle: t("settings.categoryColor"),
-  load: api.getCategories,
-  create: api.createCategory,
-  update: api.updateCategory,
-  remove: api.deleteCategory,
-  reorderKind: "categories",
-};
 
 const LABELS = {
   listId: "label-list",
@@ -31,7 +17,7 @@ const LABELS = {
 };
 
 export async function renderSettings() {
-  await Promise.all([renderList(CATEGORIES), renderList(LABELS), renderGtasks()]);
+  await renderList(LABELS);
 }
 
 async function renderList(config) {
@@ -124,14 +110,12 @@ async function deleteWithConfirm(config, id) {
   }
 }
 
-[CATEGORIES, LABELS].forEach((config) => {
-  document.getElementById(config.formId).addEventListener("submit", (event) => {
-    event.preventDefault();
-    const input = document.getElementById(config.inputId);
-    run(async () => {
-      await config.create(input.value);
-      input.value = "";
-      await renderList(config);
-    });
+document.getElementById(LABELS.formId).addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = document.getElementById(LABELS.inputId);
+  run(async () => {
+    await LABELS.create(input.value);
+    input.value = "";
+    await renderList(LABELS);
   });
 });

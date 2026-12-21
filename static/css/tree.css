@@ -64,16 +64,12 @@
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow-card);
   margin-bottom: var(--sp-8); overflow: hidden;
 }
-/* 열: 펼치기 · 이름 · 카테고리 · 진행률 · 상태별 개수 · 사람 대기 · 케밥.
+/* 열: 펼치기 · 이름 · 진행률 · 상태별 개수 · 사람 대기 · 케밥.
    행마다 따로 그리드라 이름 말고는 전부 고정 폭이어야 행끼리 칸이 맞는다 */
 .tree-row {
-  --cat: #aab0c4;
   position: relative; display: grid; align-items: center; gap: var(--sp-12);
-  grid-template-columns: var(--icon-box) minmax(140px, 1fr) 88px 150px 280px 88px var(--icon-box);
+  grid-template-columns: var(--icon-box) minmax(140px, 1fr) 150px 280px 88px var(--icon-box);
   padding: var(--sp-12) var(--sp-16) var(--sp-12) var(--sp-12); cursor: pointer;
-}
-.tree-row::before {
-  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cat);
 }
 .tree-row:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); }
 .tree-row.active { background: var(--softer); }
@@ -82,10 +78,6 @@
 .tree-row-name .tree-kid-id { color: var(--fg); font-size: inherit; font-weight: 600; }
 .tree-row-title {
   flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.tree-row-cat {
-  color: var(--muted); font-size: var(--fs-sm);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tree-row-progress { display: flex; align-items: center; gap: var(--sp-8); }
 .tree-row-progress .tm-bar { flex: 1; }
@@ -156,7 +148,6 @@
   margin-left: calc(var(--sp-8) * -1); min-width: 0;
 }
 .tree-todo-tree {
-  --cat: #aab0c4;
   display: inline-flex; align-items: center; gap: var(--sp-4); max-width: 100%; min-width: 0;
   padding: 0 var(--sp-8); border-radius: var(--r-pill);
   background: none; color: var(--muted);
@@ -169,7 +160,7 @@
 }
 /* 그 트리와의 연결이 아직 제안뿐 — 목록·맵의 제안 점선과 같은 뜻 */
 .tree-todo-tree[data-proposed] { outline: 1px dashed var(--muted); outline-offset: -1px; }
-.tree-todo-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cat); }
+.tree-todo-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #aab0c4; }
 .tree-todo-tree-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tree-todo-linked { color: var(--muted); font-size: var(--fs-sm); padding-left: var(--sp-4); }
 
@@ -240,7 +231,7 @@
 }
 .tm-lane-name::before {
   content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  margin-right: var(--sp-8); background: var(--cat, var(--muted));
+  margin-right: var(--sp-8); background: var(--muted);
 }
 
 /* 카드. 크기는 tree-layout.js 의 CARD_W·CARD_H 로 JS 가 박는다 — 배치가 그 값을 전제로 한다 */
@@ -271,12 +262,6 @@
 .tm-head > .mgr-kebab { margin-left: auto; }
 .tm-waiting + .mgr-kebab { margin-left: 0; }
 .tm-card.tm-on-path:not(.tm-focus) { box-shadow: 0 0 0 1px var(--accent), var(--shadow-card); }
-
-.tm-cat {
-  color: var(--cat, var(--muted)); font-size: var(--fs-sm); font-weight: 700;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-:where([data-theme="dark"]) .tm-cat { filter: brightness(1.4); }
 
 .tm-head { display: flex; align-items: center; gap: var(--sp-8); min-height: var(--icon-box); }
 .tm-title {
@@ -344,10 +329,10 @@ button.tm-title { cursor: pointer; }
   font-variant-numeric: tabular-nums;
 }
 
-/* 목록 칸이 좁아지면(패널을 넓혔을 때) 카테고리·상태별 개수를 빼고 이름·진행률·사람 대기만 */
+/* 목록 칸이 좁아지면(패널을 넓혔을 때) 상태별 개수를 빼고 이름·진행률·사람 대기만 */
 @container (max-width: 760px) {
   .tree-row { grid-template-columns: var(--icon-box) minmax(0, 1fr) 120px 88px var(--icon-box); }
-  .tree-row-cat, .tree-row-counts { display: none; }
+  .tree-row-counts { display: none; }
 }
 @container (max-width: 440px) {
   .tree-row { grid-template-columns: var(--icon-box) minmax(0, 1fr) 88px var(--icon-box); }

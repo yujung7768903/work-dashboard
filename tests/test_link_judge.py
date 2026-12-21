@@ -2,7 +2,6 @@
 import unittest
 
 from app.constants import EDGE_CONFIRMED, EDGE_PROPOSED, NODE_TODO, REL_DUPLICATE, REL_PARENT, REL_RELATED
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.services import link_judge
@@ -18,10 +17,9 @@ def fake(**verdict):
 class LinkJudgeTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]["id"]
 
     def _todo(self, title, **fields):
-        return todo_repo.create(self.con, title, category_id=self.category, **fields)["id"]
+        return todo_repo.create(self.con, title, **fields)["id"]
 
     def _edge(self, src, dst, relation):
         return graph_repo._find(self.con, (NODE_TODO, str(src)), (NODE_TODO, str(dst)), relation)

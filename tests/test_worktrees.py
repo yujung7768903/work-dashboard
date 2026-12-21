@@ -11,7 +11,6 @@ from unittest import mock
 
 from app.constants import STATUS_DOING, STATUS_DONE
 from app.errors import Conflict, NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import release, worktrees
@@ -162,8 +161,7 @@ class RepoTest(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        category = category_repo.list_all(self.con)[0]
-        self.workspace = todo_repo.create(self.con, "테스트", category_id=category["id"])
+        self.workspace = todo_repo.create(self.con, "테스트")
 
     def _register(self, session_id, cwd, todo_title=None):
         """세션이 트리에 속한다는 것은 그 트리 할일을 잡았다는 뜻이다"""
@@ -270,7 +268,7 @@ class RepoTest(unittest.TestCase):
 
     def test_project_view_shows_a_shared_repo_only_once(self):
         """같은 저장소를 워크스페이스 둘이 나눠 써도 프로젝트 뷰에는 한 번만"""
-        other = todo_repo.create(self.con, "다른 트리", category_id=self.workspace["category_id"])
+        other = todo_repo.create(self.con, "다른 트리")
         for index, workspace in enumerate((self.workspace, other)):
             session_id = f"sess-dup-{index}"
             session_repo.register(self.con, session_id, cwd=self.repo)
@@ -382,8 +380,7 @@ class ApplyTest(unittest.TestCase):
         self.worktree = os.path.join(self.repo, ".claude", "worktrees", "feat")
         git(self.repo, "worktree", "add", "-q", "-b", "worktree-feat", self.worktree)
         write_commit(self.worktree, "base.txt", "워크트리 변경\n", "feat: base.txt 수정")
-        category = category_repo.list_all(self.con)[0]
-        self.workspace = todo_repo.create(self.con, "테스트", category_id=category["id"])
+        self.workspace = todo_repo.create(self.con, "테스트")
 
     def _link_todo(self, cwd, title="할일"):
         session_id = f"sess-{title}"
@@ -496,8 +493,7 @@ class DiscardTest(unittest.TestCase):
         self.worktree = os.path.join(self.repo, ".claude", "worktrees", "feat")
         git(self.repo, "worktree", "add", "-q", "-b", "worktree-feat", self.worktree)
         write_commit(self.worktree, "base.txt", "워크트리 변경\n", "feat: base.txt 수정")
-        category = category_repo.list_all(self.con)[0]
-        self.workspace = todo_repo.create(self.con, "테스트", category_id=category["id"])
+        self.workspace = todo_repo.create(self.con, "테스트")
 
     def test_discard_removes_worktree_and_branch_without_merging(self):
         result = worktrees.discard(self.con, self.repo, "worktree-feat")

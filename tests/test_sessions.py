@@ -14,7 +14,6 @@ from app.constants import (
     STATUS_DONE,
 )
 from app.errors import NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import session_link
@@ -131,10 +130,8 @@ class SessionRepoTest(unittest.TestCase):
 class SessionLinkTodoTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
-        self.ops = category_repo.get_by_name(self.con, "운영")["id"]
         # 워크스페이스는 없다 — 트리 맨 위 할일
-        self.workspace = todo_repo.create(self.con, "KT 동시성", category_id=self.dev)
+        self.workspace = todo_repo.create(self.con, "KT 동시성")
         session_repo.register(self.con, SID, cwd="/tmp")
 
     def test_tree_comes_from_the_linked_todo(self):
@@ -146,7 +143,7 @@ class SessionLinkTodoTest(unittest.TestCase):
         self.assertIsNone(session["workspace_id"])
 
     def test_latest_link_wins_when_todos_span_trees(self):
-        other = todo_repo.create(self.con, "다른 일", category_id=self.dev)
+        other = todo_repo.create(self.con, "다른 일")
         first = todo_repo.create(self.con, "먼저", parent_id=self.workspace["id"])
         later = todo_repo.create(self.con, "나중", parent_id=other["id"])
         session_repo.link_todo(self.con, SID, first["id"])
@@ -195,8 +192,7 @@ class SessionLinkTodoTest(unittest.TestCase):
 class SessionSweepTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
-        self.workspace = todo_repo.create(self.con, "KT", category_id=self.dev)
+        self.workspace = todo_repo.create(self.con, "KT")
 
     def _age(self, session_id, last_seen=None, ended_at=None):
         self.con.execute(
@@ -242,9 +238,8 @@ class SessionSweepTest(unittest.TestCase):
 class SessionLinkTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
         # 옛 워크스페이스의 Jira·배경·목표는 이관이 맨 위 할일 note 로 옮겼다
-        self.workspace = todo_repo.create(self.con, "KT 동시성", category_id=self.dev, note="Jira: KT-1530\n배경: 엑셀 충돌\n목적: 서버사이드 차단\n목표: 락 재설계")
+        self.workspace = todo_repo.create(self.con, "KT 동시성", note="Jira: KT-1530\n배경: 엑셀 충돌\n목적: 서버사이드 차단\n목표: 락 재설계")
         todo_repo.create(self.con, "락 초안", parent_id=self.workspace["id"])
 
     def test_jira_from_branch(self):
@@ -266,7 +261,6 @@ class SessionLinkTest(unittest.TestCase):
         session_repo.register(self.con, SID, cwd="/home/ujung/work")
         text = session_link.render_context(self.con, SID)
         self.assertIn('state="unclassified"', text)
-        self.assertIn("개발", text)
         self.assertIn("KT 동시성", text)
         self.assertIn("/home/ujung/work", text)
 

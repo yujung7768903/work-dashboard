@@ -34,7 +34,6 @@ from app.constants import (
     STATUS_DONE,
     TODO_STATUSES,
 )
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.services import lineage
@@ -42,7 +41,7 @@ from app.services import manager_links
 
 # updated_at — 트리 목록이 '최근 작업·수정 순' 으로 세울 때 last_session_at 과 함께 본다(static/js/tree-todos.js)
 WAIT_EXTERNAL = "external"  # 외부 조건 대기(mgr_blocked)
-NODE_FIELDS = ("id", "title", "status", "parent_id", "priority", "sort_order", "category_id", "cwd", "updated_at")
+NODE_FIELDS = ("id", "title", "status", "parent_id", "priority", "sort_order", "cwd", "updated_at")
 CONTEXT_STATUS = "context"  # 맥락은 할일 상태가 없다. 아래가 전부 끝나면 done 으로 본다
 
 
@@ -53,7 +52,6 @@ def key_of(kind, ident):
 def forest(con):
     """주 상위가 없는 노드마다 트리 하나. 안 끝난 트리가 앞, 그 안에서 맨 위 우선순위 높은 것(없으면 뒤),
     그다음 sort_order·id (lineage.rank)"""
-    categories = {row["id"]: row for row in category_repo.list_all(con)}
     nodes = _load_nodes(con)
     links = _load_links(con, nodes)
     _attach(nodes, links)
@@ -63,7 +61,7 @@ def forest(con):
     tops = [node for node in nodes.values() if not any(parent["primary"] for parent in node["parents"])]
     trees = []
     for top in sorted(tops, key=lambda item: (item["sort_order"] or 0, item["id"])):
-        tree = _tree(top, nodes, categories)
+        tree = _tree(top, nodes)
         head = top if top["kind"] == NODE_TODO else None
         trees.append((tree, lineage.rank(tree["complete"], head)))
     trees.sort(key=lambda pair: pair[1])
@@ -127,7 +125,6 @@ def _load_nodes(con):
             "title": context["title"],
             "note": context["note"],
             "status": CONTEXT_STATUS,
-            "category_id": context["category_id"],
             "cwd": None,
             "parent_id": None,
             "priority": None,
@@ -321,7 +318,7 @@ def _place_children(nodes):
                 target["extra_children"].append(node["key"])
 
 
-def _tree(top, nodes, categories):
+def _tree(top, nodes):
     """맨 위 노드 하나와 그 아래(주 상위로 붙은 것 전부). 진행률은 모든 상위 연결을 따라 센다.
     children 에는 맨 위 노드 자신이 하나 들어 있다 — 화면은 맨 위를 할일(또는 맥락) 카드 그대로 그린다"""
     members, stack = [], [top]
@@ -337,13 +334,9 @@ def _tree(top, nodes, categories):
         counts[todo["status"]] = counts.get(todo["status"], 0) + 1
     total = len(todos)
     done = sum(counts.get(status, 0) for status in CLOSED_STATUSES)
-    category = categories.get(top["category_id"]) or {}
     return {
         "key": top["key"],
         "name": top["title"],
-        "category_id": top["category_id"],
-        "category_name": category.get("name"),
-        "category_color": category.get("color"),
         "children": [top],
         "progress": {"done": done, "total": total},
         "counts": counts,

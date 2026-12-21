@@ -21,7 +21,7 @@ WAIT_BLOCKS = ("permission", "external")  # 매니저 tasks.BLOCKED_PERMISSION·
 
 
 def snapshot(con, limit=LIMIT):
-    """{"items": [{id, title, status, priority, priority_max, category_name, category_color}], "waiting": 기다리는 할일 수}.
+    """{"items": [{id, title, status, priority, priority_max}], "waiting": 기다리는 할일 수}.
     priority_max 는 열린 할일(todo·doing) 중 최고 — 보드·결정 대기 줄과 같은 '2/3' 표시의 분모"""
     if con is None:
         return {"items": [], "waiting": 0}
@@ -30,8 +30,7 @@ def snapshot(con, limit=LIMIT):
     rows = [
         dict(row)
         for row in con.execute(
-            "SELECT t.*, c.name AS category_name, c.color AS category_color FROM todos t"
-            " LEFT JOIN categories c ON c.id = t.category_id"
+            "SELECT t.* FROM todos t"
             f" WHERE t.status IN (?, ?, ?, ?){' AND t.role IS NULL' if has_role else ''}"
             " ORDER BY t.priority IS NULL, t.priority DESC, t.sort_order, t.id",
             ACTIVE + PENDING,
@@ -53,8 +52,6 @@ def snapshot(con, limit=LIMIT):
                     "title": row["title"],
                     "status": row["status"],
                     "priority": row["priority"],
-                    "category_name": row["category_name"],
-                    "category_color": row["category_color"],
                 }
             )
     top = max((row["priority"] for row in rows if row["priority"] is not None and row["status"] in ACTIVE), default=None)

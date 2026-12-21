@@ -14,7 +14,6 @@ import unittest
 
 import server
 from app.errors import Conflict, NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
@@ -68,8 +67,7 @@ class Fixture(unittest.TestCase):
             handle.write(FAKE_MANAGER)
         self.answer({"id": 0, "exit": 0, "answer_state": "delivered"})
         self.con = temp_db()
-        category = category_repo.list_all(self.con)[0]
-        space = workspace_repo.create(self.con, category["id"], "작업 대시보드")
+        space = workspace_repo.create(self.con, "작업 대시보드")
         self.todo = todo_repo.create(self.con, "결정 버튼", workspace_id=space["id"])
         self.other = todo_repo.create(self.con, "다른 할일", workspace_id=space["id"])
         # 예전엔 이 할일을 잡았다가 다른 할일로 옮겨 간 세션 — 그 세션의 결정은 지금 할일에 붙는다

@@ -6,7 +6,6 @@
 import unittest
 
 from app.errors import Conflict, NeedsConfirm, NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import labels as label_repo
 from app.repositories import todos as todo_repo
 from tests.support import temp_db
@@ -15,10 +14,9 @@ from tests.support import temp_db
 class LabelRepoTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]
 
     def _todo(self, title="할일"):
-        return todo_repo.create(self.con, title, category_id=self.category["id"])
+        return todo_repo.create(self.con, title)
 
     def test_create_assigns_palette_color_and_order(self):
         first = label_repo.create(self.con, "버그")

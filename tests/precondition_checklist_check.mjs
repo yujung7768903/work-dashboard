@@ -65,7 +65,6 @@ globalThis.fetch = (url, options) => {
   asked.push({ url, body: options?.body });
   const payload = {
     "/api/workspaces": [],
-    "/api/categories": [],
     "/api/todos/42": { todo: TODO, sessions: [], worktrees: [] },
     "/api/precondition-check": { command: "git status --short", exit_code: 0, output: "" },
   }[url];

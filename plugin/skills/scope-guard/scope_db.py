@@ -102,16 +102,13 @@ def selftest():
     from app.constants import DB_PATH_ENV
 
     os.environ[DB_PATH_ENV] = os.path.join(tempfile.mkdtemp(), "dash.db")
-    from app.repositories import categories as category_repo
-
     con = connect()
     session = "test-session-1"
     session_repo.register(con, session, cwd="/tmp", git_branch="master")
     assert render(con, session) == "", "할일 미연결 세션은 침묵해야 한다"
     assert render(con, "없는세션") == ""
 
-    category = category_repo.get_by_name(con, "개발")
-    workspace = workspace_repo.create(con, category["id"], "테스트 워크스페이스")
+    workspace = workspace_repo.create(con, "테스트 워크스페이스")
     todo = todo_repo.create(
         con, "게이트 제약 확정", workspace_id=workspace["id"], note="외부 전송 불가"
     )

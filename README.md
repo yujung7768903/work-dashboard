@@ -79,7 +79,6 @@ token and cost trends.
 | Optional | Claude Code — for session tracking and the status line |
 | Optional | Node.js — some UI checks in the test suite run under `node` |
 | Optional | `markdownlint-cli2` on `PATH` — used by the markdown lint hook |
-| Optional | A Python with `ssl` — needed for the Google Tasks sync. Even a 3.9 can be built without it, so check with `python3 -c "import ssl"`. `start.sh` picks one that has it, and `WORK_DASHBOARD_PYTHON` overrides the choice |
 
 ## Quickstart
 
@@ -100,7 +99,7 @@ instead of adding a second copy. Hooks you added yourself are left alone, and
 the previous file is kept as `settings.json.bak`.
 
 Open a Claude Code session next. Sessions are registered by the hooks; the
-dashboard assigns their category and the manager links them to todos.
+manager links them to todos.
 `python3 dash.py scan-history` summarises your recent history one line per
 session if you want to seed todos from it.
 
@@ -156,7 +155,7 @@ started inside a worktree.
 | Tree | Every tree of todos nested to any depth — List, Todos and Map views |
 | Worktrees | Each git worktree's state and commits, grouped by tree or by project |
 | Manager | Automations, helper sessions, next-up candidates and the decisions and confirmations waiting on you |
-| Settings | Categories and labels |
+| Settings | Labels |
 | Usage | Rate-limit windows and the token and cost trend |
 
 On the worktree tab, the kebab menu (⋮) on each row applies (merges) or deletes
@@ -224,12 +223,11 @@ the web UI, so a change on one side shows up on the other after a refresh.
 
 ```bash
 python3 dash.py ls [--json]                          # every tree, by top todo
-python3 dash.py add-category <name>
 python3 dash.py set-parent <todo-id> <parent-todo-id|none>
 python3 dash.py link <parent|precedes|evidence|related> <from> <to> [--basis trigger|purpose|background] [--evidence ...] [--proposed]
 python3 dash.py edges <node>                         # 12 · ctx:3 · session:<id> · jira:PFD-1
 python3 dash.py edge <confirm|reject|rm> <edge-id>
-python3 dash.py add-context <title> [--category NAME] [--note ...]
+python3 dash.py add-context <title> [--note ...]
 python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # backfill session results from transcripts
 ```
 
@@ -321,8 +319,7 @@ one depends on the state of the board.
 | `unclassified` | Anything else | Location, branch, open trees, and that filing is not the session's job |
 | `released` | Every todo this session claimed is `done`, or the session has no planned or running run left | Take new requests as a new todo, not on top of a finished one |
 
-Sessions do not classify themselves or add todos. Categories belong to todos
-only, and the manager links the session to its todo (or a step of
+Sessions do not classify themselves or add todos. The manager links the session to its todo (or a step of
 it). The hook only reminds a session whose todos are all done not to pile new
 work on them.
 
@@ -495,181 +492,6 @@ same unix socket as messages, with `{"type":"control","action":"rename"}` — wh
 name can drift. A session that has already ended keeps its old name until it is
 resumed and links the todo again.
 
-## Google Tasks sync
-
-Bolted on so the board can be read and ticked off from a phone. Google allows
-exactly one level of nesting, which the three layers drop straight into.
-
-```text
-Google list        =  Category
- └ Top-level task  =  Workspace
-    └ Subtask      =  A todo in that workspace
-```
-
-List names are the category names **verbatim**. Prefix them and a list made by
-hand on the phone never matches, leaving two of everything forever.
-
-The structure travels both ways. **A top-level task created on the phone becomes
-a workspace, and its subtasks become that workspace's todos.** A todo with no
-workspace also goes up as a top-level task, but the link it leaves behind means
-the next run reads it as already paired — only *unpaired* top-level tasks are
-taken as workspaces, so nothing multiplies run after run.
-
-### First-time setup
-
-This can be finished on screen, without a terminal. `Connect` in the Settings tab
-walks through where to get the credentials, takes the two values, writes them to
-`~/.claude/work-dashboard/gtasks.json` (mode 600) and opens the consent screen.
-What you typed survives a failed consent, so nothing has to be typed twice.
-
-What the walkthrough covers: create a project in the
-[Google Cloud Console](https://console.cloud.google.com/), enable the **Google
-Tasks API**, then create **Credentials → OAuth client ID → Desktop app**.
-
-From a terminal instead, credentials are resolved in the order
-**argument > environment variable > `gtasks.json`**.
-
-```bash
-# (a) environment — no secret left in shell history
-GTASKS_CLIENT_ID=<ID> GTASKS_CLIENT_SECRET=<SECRET> python3 dash.py gtasks-auth
-
-# (b) written to the file beforehand, so the command needs no arguments
-cat > ~/.claude/work-dashboard/gtasks.json <<'EOF'
-{ "client_id": "<ID>", "client_secret": "<SECRET>" }
-EOF
-chmod 600 ~/.claude/work-dashboard/gtasks.json
-python3 dash.py gtasks-auth
-
-# (c) flags — they stay in shell history, so this is the last resort
-python3 dash.py gtasks-auth --client-id <ID> --client-secret <SECRET>
-```
-
-Consent adds a `refresh_token` to the same file, making three keys. **It cannot
-be written in by hand** — only Google's consent screen issues one. If you already
-have all three from somewhere else, write them in and skip `gtasks-auth`. Where a
-browser cannot open (headless, no default browser), the authorisation URL is
-printed rather than waited on.
-
-### The settings screen
-
-Authentication on its own syncs nothing. **Categories are matched before anything
-is switched on.**
-
-1. `Connect` — shown only while there is no authentication. Credentials already
-   on file skip the walkthrough and the input.
-2. `Match categories` — reads both sides and offers the candidates **as
-   checkboxes, each carrying the count from both sides**, in three groups: on
-   both sides (checking merges them), dashboard only, Google only.
-3. `Start syncing` — creates, links and enables **only what was checked**.
-   Anything left unchecked is created on neither side. No todos move here.
-4. Only then do the master switch and the per-category switches appear. **Every
-   category starts off** — matching lists and exchanging todos are separate
-   decisions, and starting on would push every category's todos to the phone in
-   the first sync. Turning the master off greys the rest out without changing
-   their values.
-
-**Showing both counts is the whole point.** Same name is not same thing: a
-dashboard `Study` holding 2 todos and a phone `Study` holding 61 are unrelated,
-and checking on the name alone merges two piles with no way back.
-
-The picker appears once, at step 2. After that the master switch is a switch —
-there is no reason to re-confirm lists that are already matched, and before
-matching there is nothing to switch on, so the switch is hidden entirely.
-`Add categories` pulls in further Google lists later on; ones already linked show
-up locked.
-
-`Disconnect` discards the Google **account authorisation only**. Todos on both
-sides, the category links and `client_id`/`client_secret` all stay, so
-reconnecting resumes where it left off. `meta.gtasks_seen_ids` is cleared,
-though — left behind, it would read tasks that vanished in the meantime as
-"deleted on the phone" and delete perfectly good todos.
-
-**A failure never switches the integration off.** One dropped wifi should not
-silently disable a setting for days. Instead the reason appears next to the title
-(`⚠ Sign-in expired`) and a human decides. That reason is whatever the last sync
-left in `gtasks_state.last_error` — opening the tab does not ask Google.
-
-### Syncing
-
-**`gtasks-sync` takes no credentials.** Setup is a one-off; after it, the stored
-`refresh_token` fetches access tokens by itself. **If the integration is off it
-does nothing and exits** — cron calls it constantly, so that is not a failure.
-
-```bash
-python3 dash.py gtasks-sync --dry-run   # report what would change, write nothing
-python3 dash.py gtasks-sync
-```
-
-**Run `--dry-run` first** — every open todo is created on Google.
-
-The API has no webhooks, so calling it on a schedule is the only option, and
-**nothing is scheduled by default** — with no schedule in place it runs only when
-`Sync now` is pressed. The settings screen says exactly that
-(`no schedule | Never synced`). Rather than printing a hard-coded interval,
-it reads `StartInterval` from launchd (`~/Library/LaunchAgents/*.plist`) and
-looks for `gtasks-sync` in `crontab -l` — telling someone who scheduled nothing
-that it runs "every 10 minutes" would be a lie.
-
-```bash
-# every ten minutes. crontab -e
-*/10 * * * * cd ~/work/work-dashboard && /usr/bin/python3 dash.py gtasks-sync >> /tmp/gtasks.log 2>&1
-```
-
-### Sync rules
-
-| Field | Direction | On conflict |
-| --- | --- | --- |
-| Title | Both ways | Newer of `updated_at` and `updated` wins |
-| Completion | Both ways | Same |
-| Note and preconditions | Push only | Editing on the phone changes nothing here |
-| Workspace background, purpose, goal, considerations | Push only | Carried as four lines in the single `notes` field |
-| Labels | Not synced | — |
-
-- Timestamps are consulted **only when the content actually differs**. Otherwise
-  what we just pushed makes the remote look newer every time, and the two sides
-  ping-pong forever.
-- They are compared truncated to the second. `db.now()` writes whole seconds and
-  Google returns milliseconds; left alone, a local edit made within the same
-  second is silently reverted.
-- A tie goes to the local side.
-- A completion arriving from the phone that a local rule rejects is **skipped
-  and reported**. Local rules win.
-- The phone has no `todo`/`doing` distinction. Un-completing there comes back as
-  `todo` even if it was `doing`; a workspace likewise comes back `active` rather
-  than `inactive`.
-- A category switched off is skipped whole. Its list link stays, so switching it
-  back on does not create a second list.
-- Only todos directly under a workspace are exported — Google nests one level.
-  A todo that already had a Google task and is moved under a parent todo has
-  that task removed and its link cleared; it goes back up if it returns to the
-  workspace root. `pending_*` is exported as not completed.
-
-### Deletion
-
-`meta.gtasks_seen_ids` holds the task ids from the previous run, and that is the
-only thing separating "newly created on the phone" from "deleted on the
-dashboard".
-
-| Case | What happens |
-| --- | --- |
-| Deleted on the dashboard | Deleted on Google too |
-| Deleted on the phone, not completed | Deleted on the dashboard too |
-| Deleted on the phone, completed | Left alone — "delete completed items" must not dig up graves |
-
-Links on completed items are kept as well. Drop the link and the next run reads
-them as not yet pushed and digs the grave straight back up.
-
-Deleting requires **evidence it was seen on the previous run**. A link with no
-sighting means the list or the account changed, so it is pushed again rather than
-deleted — without that condition, moving to a different account would make every
-link unfamiliar at once and wipe out every open todo.
-
-**Workspaces are the awkward case.** Google deletes subtasks along with their
-parent, while on the dashboard the workspace's todos survive, uncategorised.
-Leaving their links in place would have the next run read them as deleted on the
-phone. So the links of the subtasks about to disappear are cut before the parent
-is deleted, and those todos are pushed back as top-level tasks in the same run.
-
 ## Configuration
 
 | What | Where |
@@ -685,14 +507,12 @@ is deleted, and those todos are pushed back as top-level tasks in the same run.
 ## Data model
 
 SQLite, opened directly by the web server, the CLI and the hooks — no process
-mediates. `connect()` creates the schema, enables foreign keys and WAL, and seeds
-the six default categories once. All `*_at` columns are ISO 8601 UTC text.
+mediates. `connect()` creates the schema and enables foreign keys and WAL. All `*_at` columns are ISO 8601 UTC text.
 
 | Table | Role |
 | --- | --- |
-| `categories` | Top-level grouping. Does not affect priority. `google_list_id` links the Google list, `gtasks_enabled` is the per-category sync switch (off by default) |
 | `workspaces` | Legacy, empty after migration — a workspace became the top todo of its tree (background and goal moved into its note) |
-| `todos` | A todo (`role` NULL) or a hidden helper-feedback record (`role='feedback'`). `status` is the single state column. `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's notification state; the view `manager_tasks` shows them under the manager's names together with the todo's open (else latest) question. `google_task_id` links the Google task |
+| `todos` | A todo (`role` NULL) or a hidden helper-feedback record (`role='feedback'`). `status` is the single state column. `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's notification state; the view `manager_tasks` shows them under the manager's names together with the todo's open (else latest) question. |
 | `labels`, `todo_labels` | Labels describe a todo's nature; a todo can carry several |
 | `sessions` | Claude Code sessions, registered and updated by the hooks |
 | `stage_categories` | The ten fixed stage categories (plan, research, analysis, architecture, design, prep, build, debug, qa, docs) |
@@ -704,8 +524,7 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 | `worktrees` | Worktree history, kept after the directory is merged away or deleted |
 | `transcript_scans` | How far result collection has read each transcript (subagent transcripts included), so a hook reads only the new tail |
 | `usage_samples` | Rate-limit and token samples behind the usage view |
-| `gtasks_state` | Google Tasks settings — `enabled`, `last_sync_at`, `last_error`. A single row |
-| `meta` | Single-value settings and internal flags, `gtasks_seen_ids` among them |
+| `meta` | Single-value settings and internal flags |
 
 ## Project structure
 

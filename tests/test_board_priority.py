@@ -2,7 +2,6 @@
 import unittest
 
 from app.errors import Validation
-from app.repositories import categories as category_repo
 from app.repositories import todos as todo_repo
 from tests.support import temp_db
 
@@ -10,8 +9,7 @@ from tests.support import temp_db
 class TodoPriorityTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]
-        self.todo = todo_repo.create(self.con, "할일", category_id=self.category["id"])
+        self.todo = todo_repo.create(self.con, "할일")
 
     def test_new_todo_has_no_priority(self):
         self.assertIsNone(self.todo["priority"])

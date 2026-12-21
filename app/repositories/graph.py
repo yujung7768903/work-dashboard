@@ -55,19 +55,18 @@ STATE_RANK = {EDGE_PROPOSED: 0, EDGE_CONFIRMED: 1}
 # ── 노드 ────────────────────────────────────────────────────────────────
 
 
-def create_context(con, title, workspace_id=None, category_id=None, note=None, created_by=BY_USER):
-    """맥락 = 할일은 아니지만 할일들의 배경이 되는 묶음. 워크스페이스 아래 루트로 선다.
-    카테고리는 워크스페이스가 있으면 그쪽을 따른다(할일과 같은 규칙)"""
+def create_context(con, title, workspace_id=None, note=None, created_by=BY_USER):
+    """맥락 = 할일은 아니지만 할일들의 배경이 되는 묶음. 워크스페이스 아래 루트로 선다"""
     cleaned = (title or "").strip()
     if not cleaned:
         raise Validation(CONTEXT_TITLE_MSG)
-    category_id = _context_category(con, workspace_id, category_id)
+    _check_workspace(con, workspace_id)
     stamp = now()
     with transaction(con):
         cursor = con.execute(
-            "INSERT INTO graph_nodes(kind, ref, title, note, workspace_id, category_id, created_by,"
-            " created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            (NODE_CONTEXT, None, cleaned, note, workspace_id, category_id, created_by, stamp, stamp),
+            "INSERT INTO graph_nodes(kind, ref, title, note, workspace_id, created_by,"
+            " created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            (NODE_CONTEXT, None, cleaned, note, workspace_id, created_by, stamp, stamp),
         )
     return get_context(con, cursor.lastrowid)
 
@@ -101,9 +100,7 @@ def update_context(con, context_id, **fields):
         if not fields["title"]:
             raise Validation(CONTEXT_TITLE_MSG)
     if "workspace_id" in fields:
-        fields["category_id"] = _context_category(
-            con, fields["workspace_id"], current["category_id"]
-        )
+        _check_workspace(con, fields["workspace_id"])
     if not fields:
         return current
     fields["updated_at"] = now()
@@ -736,13 +733,11 @@ def _int(value):
         raise Validation(f"번호가 아닙니다: {value}")
 
 
-def _context_category(con, workspace_id, category_id):
+def _check_workspace(con, workspace_id):
     if workspace_id is None:
-        return category_id
-    row = con.execute("SELECT category_id FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
-    if not row:
+        return
+    if not con.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
         raise NotFound("워크스페이스를 찾을 수 없습니다")
-    return row["category_id"]
 
 
 def _marks(values):

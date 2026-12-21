@@ -23,9 +23,6 @@ const GROUPS = [
   {
     id: 1,
     name: "작업 대시보드",
-    category_id: null,
-    category_name: "개발환경 개선",
-    category_color: null,
     repo: "/repo",
     base: "master",
     hidden_branches: 0,

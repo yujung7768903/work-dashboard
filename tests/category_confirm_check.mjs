@@ -1,4 +1,4 @@
-// 삭제 확인 흐름 검증(라벨 — 카테고리는 확인 없이 지움). fetch 를 스텁해 api.js 동작만 본다
+// 삭제 확인 흐름 검증(라벨). fetch 를 스텁해 api.js 동작만 본다
 import assert from "node:assert";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -42,5 +42,5 @@ globalThis.fetch = async () => ({
   status: 409,
   json: async () => ({ error: "워크스페이스 1건이 남아 있어 삭제할 수 없음" }),
 });
-const plainFailure = await api.deleteCategory(1).catch((error) => error);
+const plainFailure = await api.deleteTodo(1).catch((error) => error);
 assert.strictEqual(plainFailure.confirm, false);

@@ -398,7 +398,7 @@ function doneWork(item) {
   };
 }
 
-// 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). '#id 우선순위 제목', 아래 카테고리 칩.
+// 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). '#id 우선순위 제목'.
 // 누르면 할일 상세
 function candidateRow(item) {
   const title = el("span", "mgr-title");
@@ -407,13 +407,8 @@ function candidateRow(item) {
     priorityBadge(item.priority, item.priority_max),
     document.createTextNode(item.title)
   );
-  const category = el("span", "mgr-tree-chip", item.category_name || t("common.unassigned"));
-  if (item.category_color) category.style?.setProperty("--cat", item.category_color);
-  const sub = el("span", "mgr-sub");
-  sub.append(category);
   const line = row({
     title,
-    sub,
     aside: el("span", `mgr-chip${item.status === "doing" ? " working" : ""}`, item.status === "doing" ? t("manager.candidateDoing") : t("manager.candidateTodo")),
     tone: "mgr-click",
     menu: candidateMenu(item),
@@ -426,7 +421,6 @@ function cardTitle(card) {
   const title = el("span", "mgr-title mgr-card-title");
   const name = card.root_title ?? t("common.unassigned");
   const tree = el("span", "mgr-tree-chip", name);
-  if (card.category_color) tree.style?.setProperty("--cat", card.category_color);
   tree.title = t("manager.cardTree", { tree: name });
   title.append(tree, document.createTextNode(`#${card.todo_id} ${card.title}`));
   return title;

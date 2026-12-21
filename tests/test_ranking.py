@@ -9,7 +9,6 @@ from unittest import mock
 from app import ranking
 from app.errors import Validation
 from app.ranking import queue, ranker
-from app.repositories import categories as category_repo
 from app.repositories import todos as todo_repo
 from tests.support import temp_db
 
@@ -36,10 +35,9 @@ class QueueTest(unittest.TestCase):
 class RankingTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]["id"]
 
     def _todo(self, title, priority=None, parent_id=None):
-        tid = todo_repo.create(self.con, title, category_id=self.category, parent_id=parent_id)["id"]
+        tid = todo_repo.create(self.con, title, parent_id=parent_id)["id"]
         if priority is not None:
             self.con.execute("UPDATE todos SET priority=? WHERE id=?", (priority, tid))
             self.con.commit()

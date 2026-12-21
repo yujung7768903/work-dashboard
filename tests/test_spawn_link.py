@@ -1,16 +1,13 @@
-"""매니저 spawn 이 띄운 세션 — 할일을 바로 만들어 수행으로 잇고, 원래 세션 할일을 상위(계기) 제안으로,
-임시 자리에 만든 할일은 세션이 분류할 때 따라간다"""
+"""매니저 spawn 이 띄운 세션 — 할일을 바로 만들어 수행으로 잇고, 원래 세션 할일을 상위(계기) 제안으로"""
 import unittest
 
 from app.constants import (
     BY_SPAWN,
     EDGE_PROPOSED,
     REL_PARENT,
-    SPAWN_FALLBACK_CATEGORY,
     SPAWN_TODO_MARK,
     STATUS_DOING,
 )
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -21,20 +18,17 @@ from tests.support import temp_db
 class SpawnLinkTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]
-        self.other = category_repo.list_all(self.con)[1]
 
     def _origin(self):
-        todo = todo_repo.create(self.con, "사진 분석", category_id=self.other["id"])
+        todo = todo_repo.create(self.con, "사진 분석")
         session_repo.register(self.con, "origin-1", cwd="/tmp")
         session_repo.link_todo(self.con, "origin-1", todo["id"])
         return todo
 
-    def test_spawn_creates_todo_in_origin_category_with_proposed_parent(self):
+    def test_spawn_creates_todo_with_proposed_parent(self):
         origin = self._origin()
         todo = spawn_link.on_spawn(self.con, "spawned-1", "보조4 | 필터 원인", "origin-1", 161, "자료ID 6674783")
         self.assertEqual(todo["title"], "필터 원인")
-        self.assertEqual(todo["category_id"], self.other["id"])
         self.assertEqual(todo["status"], STATUS_DOING)
         self.assertTrue(todo["note"].startswith(SPAWN_TODO_MARK))
         self.assertIn("매니저 할일 161", todo["note"])
@@ -44,21 +38,16 @@ class SpawnLinkTest(unittest.TestCase):
         self.assertEqual((edges[0]["src_id"], edges[0]["dst_id"], edges[0]["state"]),
                          (str(origin["id"]), str(todo["id"]), EDGE_PROPOSED))
 
-    def test_spawn_without_origin_goes_to_fallback_category(self):
-        category_repo.create(self.con, SPAWN_FALLBACK_CATEGORY)
+    def test_spawn_without_origin_creates_todo_without_category(self):
         todo = spawn_link.on_spawn(self.con, "spawned-2", "보조1 | 팀즈 문의 확인", None, 166, "한국일보 체크 시 미노출")
-        fallback = category_repo.get_by_name(self.con, SPAWN_FALLBACK_CATEGORY)
-        self.assertEqual(todo["category_id"], fallback["id"])
-        self.assertIn(spawn_link.PROVISIONAL_LINE, todo["note"])
-
-    def test_missing_fallback_uses_first_category(self):
-        # 임시 카테고리가 지워졌으면 맨 앞 카테고리 — 할일은 카테고리 없이 만들 수 없다
-        todo = spawn_link.on_spawn(self.con, "spawned-3", "보조2 | 로그 확인")
-        self.assertEqual(todo["category_id"], self.category["id"])
+        self.assertEqual(todo["title"], "팀즈 문의 확인")
+        self.assertNotIn("category_id", todo)
+        self.assertNotIn("자리:", todo["note"])
+        self.assertIn("한국일보 체크 시 미노출", todo["note"])
 
     def test_session_that_already_holds_a_todo_gets_no_new_one(self):
         self._origin()
-        mine = todo_repo.create(self.con, "이미 잡은 일", category_id=self.other["id"])
+        mine = todo_repo.create(self.con, "이미 잡은 일")
         session_repo.register(self.con, "spawned-4", cwd="/tmp")
         session_repo.link_todo(self.con, "spawned-4", mine["id"])
         before = self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0]
@@ -80,8 +69,7 @@ class UnifiedSpawnTest(unittest.TestCase):
 
         self.con = temp_db()
         meta_set(self.con, UNIFIED_FLAG)
-        self.category = category_repo.list_all(self.con)[0]
-        self.task = todo_repo.create(self.con, "KT 락 방식", category_id=self.category["id"])
+        self.task = todo_repo.create(self.con, "KT 락 방식")
 
     def _count(self):
         return self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0]
@@ -125,8 +113,7 @@ class UnifiedSpawnTest(unittest.TestCase):
 
     def test_before_unification_keeps_creating_a_new_todo(self):
         con = temp_db()
-        category = category_repo.list_all(con)[0]
-        task = todo_repo.create(con, "매니저 할일 id 와 우연히 같은 할일", category_id=category["id"])
+        task = todo_repo.create(con, "매니저 할일 id 와 우연히 같은 할일")
         todo = spawn_link.on_spawn(con, "helper-4", "보조1 | 일", None, task["id"])
         self.assertNotEqual(todo["id"], task["id"])
         self.assertIsNone(todo["role"])

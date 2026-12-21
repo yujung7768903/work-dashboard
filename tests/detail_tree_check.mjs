@@ -47,7 +47,6 @@ const SESSION_TODO = { id: 41, title: "세션이 잡은 할일", status: "doing"
 globalThis.fetch = async (url) => {
   fetched.push(url);
   const reply = (body) => ({ ok: true, status: 200, json: async () => body });
-  if (url === "/api/categories") return reply([]);
   if (url === "/api/todo-trees") return reply({ trees: [], links: [] });
   if (url.startsWith("/api/sessions/")) {
     return reply({ session: { id: "s1", name: "세션", state: "idle" }, messages: [], todos: [SESSION_TODO], worktrees: [] });

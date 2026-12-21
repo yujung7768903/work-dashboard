@@ -285,7 +285,6 @@
   padding: var(--sp-4) var(--sp-8); border-radius: var(--r-pill);
   background: var(--u-softer); color: var(--accent);
 }
-.u-chip.plain { background: color-mix(in srgb, var(--fg) 7%, var(--surface)); color: var(--muted); }
 
 /* 돌고 있는 세션 — 구분선 대신 카드 사이 간격이 항목을 가른다 */
 /* 카드를 누르면 세션 상세 팝업이 열린다 */

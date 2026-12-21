@@ -8,7 +8,6 @@ from app.constants import (
     UNASSIGNED_LABEL,
 )
 from app import progress
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import planning
@@ -24,10 +23,8 @@ class PlanningTest(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
-        self.ops = category_repo.get_by_name(self.con, "운영")["id"]
-        self.first = todo_repo.create(self.con, "KT 동시성", category_id=self.dev)
-        self.second = todo_repo.create(self.con, "헤르메스 테스트", category_id=self.dev)
+        self.first = todo_repo.create(self.con, "KT 동시성")
+        self.second = todo_repo.create(self.con, "헤르메스 테스트")
         # 두 맨 위 할일은 할일이 아니라 묶음처럼 쓴다 — 확인 대기면 후보가 아니다
         for top in (self.first, self.second):
             progress.open_ask(self.con, top["id"], "confirm", "확인")
@@ -65,7 +62,7 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(planning.next_todo(self.con)["todo"]["title"], "남은 것")
 
     def test_parentless_todo_is_its_own_tree(self):
-        lone = todo_repo.create(self.con, "문의 회신", category_id=self.ops)
+        lone = todo_repo.create(self.con, "문의 회신")
         picked = planning.next_todo(self.con)
         self.assertEqual(picked["todo"]["title"], "문의 회신")
         self.assertEqual(picked["root"]["id"], lone["id"])
@@ -74,7 +71,7 @@ class PlanningTest(unittest.TestCase):
         task = self._under("열 정리", self.first)
         progress.open_ask(self.con, task["id"], "confirm", "확인")
         envelope = self._under("셀 수정", task)
-        note = todo_repo.create(self.con, "피드백 기록", category_id=self.ops)
+        note = todo_repo.create(self.con, "피드백 기록")
         self.con.execute("UPDATE todos SET role='ask' WHERE id=?", (envelope["id"],))
         self.con.execute("UPDATE todos SET role='feedback' WHERE id=?", (note["id"],))
         self.con.commit()
@@ -124,7 +121,7 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(rows[0]["workspace_name"], "KT 동시성", "옛 CLI 용 별칭")
 
     def test_done_on_skips_hidden_rows(self):
-        note = todo_repo.create(self.con, "피드백 기록", category_id=self.ops)
+        note = todo_repo.create(self.con, "피드백 기록")
         todo_repo.update(self.con, note["id"], status=STATUS_DONE)
         self.con.execute("UPDATE todos SET role='feedback' WHERE id=?", (note["id"],))
         self.con.commit()
@@ -136,7 +133,7 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(planning.done_on(self.con, "2020-01-01"), [])
 
     def test_done_on_labels_unassigned(self):
-        finished = todo_repo.create(self.con, "문의", category_id=self.ops)
+        finished = todo_repo.create(self.con, "문의")
         todo_repo.update(self.con, finished["id"], status=STATUS_DONE)
         rows = planning.done_on(self.con, planning.today_text())
         self.assertEqual(rows[0]["root_title"], UNASSIGNED_LABEL)
