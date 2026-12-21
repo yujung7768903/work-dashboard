@@ -743,12 +743,15 @@ _RUNNING = (
 
 
 def _map_manager_status(con):
-    """mgr_status 가 있는 할일 → status. 열린 것은 진행 중 수행이 있으면 doing, 없으면 todo (질문은 뒤에서 pending_*)"""
+    """mgr_status 가 있는 할일 → status. 열린 것은 진행 중 수행이 있으면 doing, 없으면 todo (질문은 뒤에서 pending_*)
+    - 대시보드에서 이미 닫은 할일은 그대로 — 매니저 칸이 낡아 confirm·open 으로 남아 있어도 되살리지 않음"""
     stamp = now()
     con.execute(
-        "UPDATE todos SET status=CASE WHEN mgr_status IN ('done','invalid') THEN mgr_status"
+        "UPDATE todos SET status=CASE WHEN status IN ('done','invalid') THEN status"
+        " WHEN mgr_status IN ('done','invalid') THEN mgr_status"
         f" WHEN {_RUNNING} THEN 'doing' ELSE 'todo' END,"
-        " completed_at=CASE WHEN mgr_status IN ('done','invalid') THEN COALESCE(completed_at, ?) END"
+        " completed_at=CASE WHEN status IN ('done','invalid') THEN completed_at"
+        " WHEN mgr_status IN ('done','invalid') THEN COALESCE(completed_at, ?) END"
         " WHERE mgr_kind IS NOT NULL AND mgr_status IS NOT NULL AND COALESCE(role, '') NOT IN (?,?)",
         (stamp, LEGACY_ASK_ROLE, LEGACY_STEP_ROLE),
     )
@@ -758,7 +761,8 @@ def _direct_asks(con):
     """할일에 직접 걸린 열린 결정·확인·사용자 직접 할 일 → todo_asks(mgr_detail·mgr_options). 옮긴 수
     - 사용자 직접 할 일: 열린 action 중 막힘·화면 조치가 있거나 맡은 세션이 없는 것"""
     rows = con.execute(
-        "SELECT * FROM todos WHERE COALESCE(role, '') NOT IN (?,?) AND (mgr_status='confirm' OR (mgr_status='open'"
+        "SELECT * FROM todos WHERE COALESCE(role, '') NOT IN (?,?) AND status NOT IN ('done','invalid')"
+        " AND (mgr_status='confirm' OR (mgr_status='open'"
         " AND (mgr_kind='decision' OR mgr_blocked IS NOT NULL OR mgr_await_screen IS NOT NULL OR mgr_session_id IS NULL)))"
         " ORDER BY id",
         (LEGACY_ASK_ROLE, LEGACY_STEP_ROLE),

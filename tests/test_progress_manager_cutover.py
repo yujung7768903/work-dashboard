@@ -71,6 +71,8 @@ def make_legacy_db(path):
         "confirm": _todo(con, "끝냈다는 일", origin="manager", mgr_kind="action", mgr_status="confirm"),
         "invalid": _todo(con, "무효", origin="manager", mgr_kind="decision", mgr_status="invalid"),
         "review": _todo(con, "옛 확인 대기", status="review"),
+        "closed_confirm": _todo(con, "대시보드에서 닫은 일", status="done", completed_at=T, origin="manager",
+                                mgr_kind="action", mgr_status="confirm"),
         "task": _todo(con, "KT 락", status="doing"),
     }
     step = {"role": "step", "parent_id": ids["task"], "status": "doing"}
@@ -197,6 +199,11 @@ class StatusAsksCutoverTest(unittest.TestCase):
         self.assertEqual([tuple(r) for r in refs], [(self.ids["nest_top"], "open"), (self.ids["finished"], "cancelled")])
         self.assertEqual(self.row(self.ids["nest_top"])["status"], "pending_confirm")
         self.assertEqual(self.con.execute("PRAGMA foreign_key_check(todo_asks)").fetchall(), [])
+
+    def test_todo_closed_on_dashboard_stays_closed_without_ask(self):
+        row = self.row(self.ids["closed_confirm"])
+        self.assertEqual((row["status"], row["completed_at"]), ("done", T))
+        self.assertIsNone(self.open_ask(self.ids["closed_confirm"]))
 
     def test_runs_once(self):
         self.con.close()
