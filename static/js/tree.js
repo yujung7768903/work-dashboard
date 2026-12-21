@@ -25,7 +25,6 @@ import { helperStatusText } from "./manager.js";
 import { priorityBadge } from "./priority.js";
 import {
   doingTodos,
-  hideDoneControl,
   holdersByTodo,
   latestFirst,
   panelTrees,
@@ -218,11 +217,10 @@ function syncControls() {
   byId("tree-view")
     .querySelectorAll("button")
     .forEach((button) => button.classList.toggle("active", button.dataset.view === view));
+  // 할일별 보기도 오른쪽 패널에 고른 할일의 트리 전체를 그린다 — 거기 끝난 가지에 먹으므로 두 보기 모두 켠다
   const hide = byId("tree-hide-done");
-  const state = hideDoneControl(view === VIEW_TODOS, hideDone);
-  hide.disabled = state.disabled;
-  hide.setAttribute("aria-pressed", String(state.pressed));
-  const label = state.disabled ? t("tree.hideDoneTodos") : t("tree.hideDone");
+  hide.setAttribute("aria-pressed", String(hideDone));
+  const label = t("tree.hideDone");
   hide.title = label;
   hide.setAttribute("aria-label", label);
   const toggle = byId("tree-proposals-toggle");

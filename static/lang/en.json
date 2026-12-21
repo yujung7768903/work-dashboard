@@ -388,7 +388,6 @@
   "tree.todoLinkedTree": "{name} — linked under a todo in this tree as another parent. Click to show it with this tree",
   "tree.todoProposedTree": "{name} — proposed link to a todo in this tree (not confirmed yet). Click to show it with this tree",
   "tree.hideDone": "Hide done",
-  "tree.hideDoneTodos": "The by-todo view shows only in-progress todos, so Hide done does not apply",
   "tree.refresh": "Reload",
   "tree.resizePanel": "Resize panel — drag or use the arrow keys, double-click to reset",
   "tree.summary": "{trees} trees in progress · {review} awaiting review · {waiting} waiting on you",

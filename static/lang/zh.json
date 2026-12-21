@@ -388,7 +388,6 @@
   "tree.todoLinkedTree": "{name} — 作为其他上级挂在此树的待办下。点击后与此树一起显示",
   "tree.todoProposedTree": "{name} — 与此树的待办为提议关联（尚未确认）。点击后与此树一起显示",
   "tree.hideDone": "隐藏已完成",
-  "tree.hideDoneTodos": "按待办查看只显示进行中的待办，因此不适用隐藏已完成",
   "tree.refresh": "重新加载",
   "tree.resizePanel": "调整面板宽度 — 拖动或按左右方向键，双击恢复默认",
   "tree.summary": "进行中的树 {trees} 个 · 待确认 {review} 项 · 等待处理 {waiting} 项",
