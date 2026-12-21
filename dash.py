@@ -42,6 +42,8 @@ from app.db import connect, resolve_path
 from app import ranking, tracking
 from app.errors import DomainError, Validation
 from app.progress import cli as plan_cli
+from app.progress import notes as planner_notes
+from app.services import planner, planner_cli
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
@@ -295,6 +297,7 @@ def _build_parser():
     track_cmd.set_defaults(handler=_cmd_track)
 
     plan_cli.register(sub)
+    planner_cli.register(sub)
 
     return parser
 
@@ -774,11 +777,14 @@ def _cmd_track(con, args):
     with lock:
         closed = tracking.track(con)
         unblocked = tracking.check_prereqs(con)
+        noted = planner_notes.watch(con)
+        woken = planner.wake_dead_planners(con)
     stale = ranking.stale_ids(con)
     if stale:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "rank", "--stale"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    _emit_json({"closed": closed, "unblocked": unblocked, "rank_stale": len(stale)})
+    _emit_json({"closed": closed, "unblocked": unblocked, "rank_stale": len(stale),
+                "planner_notes": len(noted), "planner_woken": woken})
 
 
 def _cmd_rank(con, args):

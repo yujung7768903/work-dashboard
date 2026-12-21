@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "work-dashboard",
   "version": "0.1.0",
-  "description": "작업 대시보드 스킬 — 병합(merge)·서버 실행(run)·계획 등록(plan)·작업 범위(scope-guard)",
+  "description": "작업 대시보드 스킬 — 병합(merge)·서버 실행(run)·계획 등록(planner)·작업 범위(scope-guard)",
   "author": {
     "name": "yu-june0422",
     "email": "yu-jung0422@hankookilbo.com"

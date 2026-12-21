@@ -8,6 +8,8 @@ from app.progress.plan import (
     claim,
     finish_run,
     finish_session_runs,
+    live_planner,
+    planner_runs,
     record_past_run,
     register_plan,
     skip_item,
@@ -22,7 +24,7 @@ __all__ = [
     "revise_answer", "set_status",
     "PlanError", "StaleError",
     "attach_ask", "child_todo", "question_item",
-    "claim", "finish_run", "finish_session_runs", "record_past_run", "register_plan", "skip_item", "start_item_run", "start_run",
+    "claim", "finish_run", "finish_session_runs", "live_planner", "planner_runs", "record_past_run", "register_plan", "skip_item", "start_item_run", "start_run",
     "columns", "has_open_runs", "item_status", "map_payload", "progress", "stage_times",
     "write",
 ]

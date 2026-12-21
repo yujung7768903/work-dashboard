@@ -279,3 +279,21 @@ class TitleRename(StartCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlannerStart(StartCase):
+    """시작은 planner 를 거침 — 기동 프롬프트에 planner 안내, 살아 있는 planner 가 있으면 거절"""
+
+    def test_prompt_starts_with_planner_guide(self):
+        launcher = Recorder()
+        todo_start.start_todo(self.con, self.todo["id"], launcher=launcher, cwd=self.repo)
+        prompt = launcher.calls[0]["prompt"]
+        self.assertTrue(prompt.startswith("# planner"))
+        self.assertIn(f"plan add {self.todo['id']}", prompt)
+
+    def test_refused_while_planner_alive(self):
+        todo_start.start_todo(self.con, self.todo["id"], launcher=Recorder(), cwd=self.repo)
+        launcher = Recorder(session_id="another")
+        with self.assertRaises(Validation):
+            todo_start.start_todo(self.con, self.todo["id"], launcher=launcher, cwd=self.repo)
+        self.assertEqual(launcher.calls, [])

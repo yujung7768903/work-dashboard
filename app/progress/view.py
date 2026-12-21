@@ -3,9 +3,10 @@ from collections import defaultdict
 from itertools import combinations
 
 from app.progress.asks import PENDING
-from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
+from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
+WAITING = "waiting"  # 조건 대기 — planner 가 확인해 done
 ATTEMPT_PURPOSES = ("primary", "retry")
 NOT_READY = object()  # 선행 항목이 아직 안 끝남
 RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session_id", "agent_ref",
@@ -14,10 +15,10 @@ RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session
 
 def item_status(con, item_id):
     """skipped | pending_decision | pending_confirm | doing | done | failed | todo"""
-    skip = con.execute("SELECT skip_reason FROM stage_items WHERE id=?", (item_id,)).fetchone()
+    row = con.execute("SELECT skip_reason, wait_check FROM stage_items WHERE id=?", (item_id,)).fetchone()
     runs = [dict(r) for r in con.execute("SELECT * FROM stage_item_runs WHERE item_id=? ORDER BY id", (item_id,))]
     asks = [dict(r) for r in con.execute("SELECT kind, status FROM todo_asks WHERE item_id=? ORDER BY id", (item_id,))]
-    return _status(skip[0] if skip else None, runs, asks)
+    return _status(row[0] if row else None, runs, asks, row[1] if row else None)
 
 
 def has_open_runs(con, session_id):
@@ -78,14 +79,18 @@ class _Snapshot:
 
 
 def _load(con, todo_id, include_records=False):
+    """planner 항목은 모든 할일에 공통이라 빼고 읽음 — 진행 지도·진행률·단계 시각 어디에도 안 잡힘"""
     snap = _Snapshot()
     record_filter = "" if include_records else " AND s.is_record=0"
-    snap.stages = [dict(r) for r in con.execute(
-        f"SELECT s.* FROM todo_stages s WHERE s.todo_id=?{record_filter} ORDER BY s.seq", (todo_id,))]
     item_rows = con.execute(
         "SELECT i.* FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
-        f" WHERE s.todo_id=?{record_filter} ORDER BY s.seq, i.seq", (todo_id,))
+        f" WHERE s.todo_id=?{record_filter} AND NOT (s.category_code=? AND s.title=? AND i.title=?)"
+        " ORDER BY s.seq, i.seq", (todo_id, *PLANNER_STAGE, PLANNER_ITEM))
     snap.items = {row["id"]: dict(row) for row in item_rows}
+    used = {item["stage_id"] for item in snap.items.values()}
+    snap.stages = [dict(r) for r in con.execute(
+        f"SELECT s.* FROM todo_stages s WHERE s.todo_id=?{record_filter} ORDER BY s.seq", (todo_id,))
+        if not (r["id"] not in used and (r["category_code"], r["title"]) == PLANNER_STAGE)]
     ids = tuple(snap.items)
     if ids:
         marks = ",".join("?" * len(ids))
@@ -96,15 +101,20 @@ def _load(con, todo_id, include_records=False):
         for row in con.execute(f"SELECT * FROM todo_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
             snap.asks[row["item_id"]].append(_ask_payload(con, row))
     for item_id, item in snap.items.items():
-        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], snap.asks[item_id])
+        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], snap.asks[item_id], item["wait_check"])
     return snap
 
 
 ASK_ITEM_STATUS = {"answered": "done", "cancelled": "skipped"}  # 수행 없는 질문 항목의 마지막 질문 → 항목 status
 
 
-def _status(skip_reason, runs, asks):
-    """asks: 항목에 걸린 질문(id 순, kind·status)"""
+def _status(skip_reason, runs, asks, wait_check=None):
+    """asks: 항목에 걸린 질문(id 순, kind·status). 조건 대기 항목은 끝나기 전까지 waiting"""
+    status = _base_status(skip_reason, runs, asks)
+    return WAITING if wait_check and status == "todo" else status
+
+
+def _base_status(skip_reason, runs, asks):
     if skip_reason:
         return "skipped"
     open_kinds = {ask["kind"] for ask in asks if ask["status"] == "open"}
@@ -207,6 +217,8 @@ def _item_payload(snap, item_id, cols):
         "status": snap.status[item_id],
         "col": cols[item_id],
         "target_count": item["target_count"],
+        "worker": item["worker"],
+        "wait_check": item["wait_check"],
         "done_count": counted[-1] if counted else None,
         "reason": item["skip_reason"] or (failed[-1] if failed else None),
         "asks": snap.asks[item_id],
@@ -223,9 +235,9 @@ def _ask_payload(con, row):
 
 
 def _missed_parallel(snap):
-    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍. 계획 세우기·선행 미완료 항목 제외"""
+    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍. 선행 미완료 항목 제외"""
     spans = {i: _span(snap.runs[i]) for i in snap.items}
-    candidates = [i for i in sorted(snap.items) if spans[i] and not _is_planning(snap, i)]
+    candidates = [i for i in sorted(snap.items) if spans[i]]
     ready = {i: _ready_at(snap, i) for i in candidates}
     ancestors = {i: _ancestors(snap, i) for i in candidates}
     pairs = []
@@ -237,12 +249,6 @@ def _missed_parallel(snap):
         if spans[a][1] <= spans[b][0] or spans[b][1] <= spans[a][0]:
             pairs.append([a, b])
     return pairs
-
-
-def _is_planning(snap, item_id):
-    item = snap.items[item_id]
-    stage = next(st for st in snap.stages if st["id"] == item["stage_id"])
-    return stage["category_code"] == PLANNING_STAGE[0] and item["title"] == PLANNING_ITEM
 
 
 def _span(runs):

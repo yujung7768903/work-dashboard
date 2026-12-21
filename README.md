@@ -268,7 +268,7 @@ python3 dash.py plan ask <item-id> --kind decision|confirm --question TEXT [--op
 ```
 
 `plan` writes the progress map. A session that takes a todo registers its plan
-first (the `work-dashboard:plan` skill in `plugin/skills/plan` holds the JSON
+first (the `work-dashboard:planner` skill in `plugin/skills/planner` holds the JSON
 shape and the per-category criteria); `--agent-ref` marks a run as a subagent's. `ask` sends the answer back
 to the item's running run unless `--run` says otherwise.
 

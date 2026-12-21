@@ -4,7 +4,7 @@ import os
 from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import claude_jobs, lineage, release
+from app.services import claude_jobs, lineage, planner, release
 
 # 지시문에 싣는 상위 할일 수, 가까운 것부터 — 맨 위 할일 note 에 배경·목표
 PROMPT_ANCESTORS = 3
@@ -17,11 +17,12 @@ MSG_LAUNCH_FAILED = "잡을 띄우지 못함"
 
 
 def start_todo(con, todo_id, launcher=None, cwd=None):
-    """할일 하나를 세션으로 기동
+    """할일 하나를 planner 세션으로 기동 — 살아 있는 planner 가 있으면 거절
 
     cwd 지정 시 그 경로 사용(위치 추론 실패 때 화면이 물어 받은 값), 기동 후 세션 등록 → 다음부터는 추론으로 찾음
     """
     todo = todo_repo.get(con, todo_id)
+    planner.check_start(con, todo_id)
     if cwd:
         if not os.path.isdir(cwd):
             raise Validation(f"{MSG_NOT_A_DIRECTORY}: {cwd}")
@@ -31,7 +32,8 @@ def start_todo(con, todo_id, launcher=None, cwd=None):
         raise Validation(REASON_NO_CWD)
     name = claude_jobs.job_name(todo)
     launched = (launcher or claude_jobs.launch)(
-        prompt=build_prompt(todo, lineage.ancestor_todos(con, todo["id"]), cwd), cwd=cwd, name=name
+        prompt=planner.guide(con, todo_id) + "\n\n" + build_prompt(todo, lineage.ancestor_todos(con, todo["id"]), cwd),
+        cwd=cwd, name=name
     )
     if not launched.get("job_id"):
         raise Validation(launched.get("error") or MSG_LAUNCH_FAILED)
@@ -39,6 +41,7 @@ def start_todo(con, todo_id, launcher=None, cwd=None):
     if session_id:
         session_repo.register(con, session_id, cwd=cwd)
         session_repo.link_todo(con, session_id, todo_id)
+        planner.mark_guided(con, session_id, todo_id)
     return {
         "job_id": launched["job_id"],
         "session_id": session_id,

@@ -11,7 +11,7 @@ from app.db import BLOCKED_EXTERNAL, CONDITION_PREFIX, meta_get, meta_set
 from app.repositories import labels as label_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import lineage, precondition, transcript, worktrees
+from app.services import lineage, planner, precondition, transcript, worktrees
 
 BLOCK_OPEN = '<work-dashboard session="{session}" state="{state}">'
 BLOCK_CLOSE = "</work-dashboard>"
@@ -54,10 +54,6 @@ CLASSIFIED_GUIDE = (
     "미충족이면 착수하지 않고 사용자에게 알린다."
 )
 UNCLASSIFIED_GUIDE = "지침:" + NO_FILING_RULE + " 위 목록은 참고용이다."
-PLAN_GUIDE = (
-    "계획: 첫 행동으로 work-dashboard:plan 스킬대로 계획을 등록한다. "
-    "이미 있으면 plan show {todo_id} 로 보고 수행 기록을 갱신한다."
-)
 
 
 def jira_from_branch(branch):
@@ -191,7 +187,10 @@ def _classified_block(con, session, todo_id, linked=True):
         "할일:",
     ]
     lines.extend(_todo_lines(con, root["id"]))
-    lines.append(PLAN_GUIDE.format(todo_id=todo_id) if linked else UNLINKED_GUIDE)
+    # planner 로 맡은 세션에만 planner 안내. 작업자 세션(세부 할일을 맡음)은 받지 않음
+    guide = planner.pending_guide(con, session["claude_session_id"]) if linked else UNLINKED_GUIDE
+    if guide:
+        lines.append(guide)
     lines.append(CLASSIFIED_GUIDE)
     lines.append(RELEASE_GUIDE)
     lines.append(FRESHNESS_GUIDE)

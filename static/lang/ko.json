@@ -703,6 +703,7 @@
   "progressMap.skipped": "건너뜀",
   "progressMap.pendingDecision": "결정 대기",
   "progressMap.pendingConfirm": "확인 대기",
+  "progressMap.waiting": "조건 대기",
   "progressMap.count": "{done}/{target}건",
   "progressMap.session": "세션 {id}",
   "progressMap.subagent": "서브에이전트",

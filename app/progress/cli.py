@@ -19,6 +19,7 @@ STATUS_LABELS = {
     "skipped": "건너뜀",
     "pending_decision": "결정 대기",
     "pending_confirm": "확인 대기",
+    "waiting": "조건 대기",
 }
 PURPOSE_LABELS = {"cross_check": "(교차)", "retry": "(재시도)"}
 OPTION_SEP = "::"  # 선택지 라벨::설명
@@ -116,13 +117,17 @@ def _start(con, args):
 
 
 def _done(con, args):
-    progress.finish_run(con, args.run_id, "done", result=args.result, done_count=args.done_count)
-    print(f"수행 {args.run_id} 완료")
+    note = progress.finish_run(con, args.run_id, "done", result=args.result, done_count=args.done_count)
+    print(f"수행 {args.run_id} 완료" + _note_tail(note))
 
 
 def _fail(con, args):
-    progress.finish_run(con, args.run_id, "failed", fail_reason=args.reason)
-    print(f"수행 {args.run_id} 실패: {args.reason}")
+    note = progress.finish_run(con, args.run_id, "failed", fail_reason=args.reason)
+    print(f"수행 {args.run_id} 실패: {args.reason}" + _note_tail(note))
+
+
+def _note_tail(note_id):
+    return f" · planner 알림 {note_id}" if note_id else ""
 
 
 def _skip(con, args):
@@ -187,6 +192,10 @@ def _item_line(item, befores):
     if item["target_count"]:
         status += f" {item['done_count'] or 0}/{item['target_count']}"
     parts = [f"항목 {item['id']} {status} {item['title']}"]
+    if item.get("worker"):
+        parts.append("별도 세션")
+    if item.get("wait_check"):
+        parts.append(f"확인: {item['wait_check']}")
     if befores:
         parts.append("선행 " + ",".join(map(str, sorted(befores))))
     if item["runs"]:

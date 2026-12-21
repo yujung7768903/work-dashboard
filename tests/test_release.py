@@ -283,9 +283,10 @@ class PromptHookTest(unittest.TestCase):
         )
         return result.stdout
 
-    def test_classified_session_with_open_todo_is_silent(self):
+    def test_classified_session_with_open_todo_gets_planner_guide_once(self):
         todo = todo_repo.create(self.con, "진행 중")
         session_repo.link_todo(self.con, SID, todo["id"])
+        self.assertIn("planner(총괄)", self._run_hook())
         self.assertEqual("", self._run_hook().strip())
 
     def test_released_session_gets_new_todo_guide(self):
