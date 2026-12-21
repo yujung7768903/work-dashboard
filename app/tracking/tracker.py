@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from app import evidence as refs
 from app import progress
 from app.db import meta_get, meta_set, now
-from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
+from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 from app.ranking import contexts
 from app.services import linker
 from app.tracking import github
@@ -221,7 +221,7 @@ def items_done(con, todo_id):
     """계획 항목을 뺀 세부 할일이 모두 done·skipped 이고 done 이 하나 이상 → ('items', 근거)"""
     ids = [r[0] for r in con.execute(
         "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=? AND s.is_record=0"
-        " AND NOT (s.category_code=? AND s.title=? AND i.title=?)", (todo_id, *PLANNING_STAGE, PLANNING_ITEM))]
+        " AND NOT (s.category_code=? AND s.title=? AND i.title=?)", (todo_id, *PLANNER_STAGE, PLANNER_ITEM))]
     statuses = [progress.item_status(con, i) for i in ids]
     if statuses and "done" in statuses and set(statuses) <= {"done", "skipped"}:
         return "items", f"세부 할일 {len(statuses)}개 모두 완료"

@@ -6,8 +6,9 @@ from app.db import now
 from app.progress.errors import PlanError, StaleError
 from app.progress.tx import write
 
-PLANNING_STAGE = ("plan", "계획")
-PLANNING_ITEM = "계획 세우기"
+# planner — 할일을 맡은 세션이 계획을 세우는 역할. 그 수행이 걸리는 항목. 진행 지도에는 보이지 않음
+PLANNER_STAGE = ("plan", "계획")
+PLANNER_ITEM = "계획 세우기"
 RECORD_STAGE = ("plan", "이전 기록")
 RECORD_ITEM = "이전 기록"
 FINISHED_STATUSES = ("done", "failed", "cancelled")
@@ -59,7 +60,7 @@ def claim(con, session_id, todo_id, cwd=None):
         return con.execute(
             "INSERT INTO stage_item_runs(item_id, status, executor, session_id, cwd, created_at, started_at)"
             " VALUES(?, 'running', 'session', ?, ?, ?, ?)",
-            (_free_planning_item(con, todo_id), session_id, cwd, stamp, stamp),
+            (_free_planner_item(con, todo_id), session_id, cwd, stamp, stamp),
         ).lastrowid
 
 
@@ -313,7 +314,7 @@ def _reject_cycle(con, todo_id):
         raise PlanError("선행 관계에 순환이 있음")
 
 
-def _free_planning_item(con, todo_id):
+def _free_planner_item(con, todo_id):
     """running 수행이 없는 계획 세우기 항목. 모두 차 있으면 하나 더 — 항목당 running 하나"""
     row = con.execute(
         "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
@@ -321,16 +322,16 @@ def _free_planning_item(con, todo_id):
         " AND NOT EXISTS (SELECT 1 FROM stage_item_runs r"
         "   WHERE r.item_id = i.id AND r.purpose='primary' AND r.status='running')"
         " ORDER BY i.id LIMIT 1",
-        (todo_id, PLANNING_STAGE[0], PLANNING_ITEM),
+        (todo_id, PLANNER_STAGE[0], PLANNER_ITEM),
     ).fetchone()
     if row:
         return row[0]
     stage = con.execute(
         "SELECT id FROM todo_stages WHERE todo_id=? AND category_code=? AND title=? AND is_record=0 ORDER BY seq LIMIT 1",
-        (todo_id, *PLANNING_STAGE),
+        (todo_id, *PLANNER_STAGE),
     ).fetchone()
-    stage_id = stage[0] if stage else _insert_stage(con, todo_id, *PLANNING_STAGE)
-    return _insert_item(con, stage_id, PLANNING_ITEM)
+    stage_id = stage[0] if stage else _insert_stage(con, todo_id, *PLANNER_STAGE)
+    return _insert_item(con, stage_id, PLANNER_ITEM)
 
 
 def _record_item(con, todo_id):

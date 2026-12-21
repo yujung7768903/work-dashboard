@@ -106,7 +106,7 @@ else:
     print(f"{path} 저장" + (f" · 이전 파일은 {backup}" if backup else ""))
 PY
 
-# 스킬(work-dashboard:merge·run·plan·scope-guard)은 저장소 plugin/ 이 정본 — 전역 스킬 폴더엔 링크만 둔다
+# 스킬(work-dashboard:merge·run·planner·scope-guard)은 저장소 plugin/ 이 정본 — 전역 스킬 폴더엔 링크만 둔다
 link="$HOME/.claude/skills/work-dashboard"
 if [ -L "$link" ] || [ ! -e "$link" ]; then
   mkdir -p "$(dirname "$link")"

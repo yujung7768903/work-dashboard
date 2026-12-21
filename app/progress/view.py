@@ -3,7 +3,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from app.progress.asks import PENDING
-from app.progress.plan import PLANNING_ITEM, PLANNING_STAGE
+from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
 ATTEMPT_PURPOSES = ("primary", "retry")
@@ -78,14 +78,18 @@ class _Snapshot:
 
 
 def _load(con, todo_id, include_records=False):
+    """planner 항목은 모든 할일에 공통이라 빼고 읽음 — 진행 지도·진행률·단계 시각 어디에도 안 잡힘"""
     snap = _Snapshot()
     record_filter = "" if include_records else " AND s.is_record=0"
-    snap.stages = [dict(r) for r in con.execute(
-        f"SELECT s.* FROM todo_stages s WHERE s.todo_id=?{record_filter} ORDER BY s.seq", (todo_id,))]
     item_rows = con.execute(
         "SELECT i.* FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id"
-        f" WHERE s.todo_id=?{record_filter} ORDER BY s.seq, i.seq", (todo_id,))
+        f" WHERE s.todo_id=?{record_filter} AND NOT (s.category_code=? AND s.title=? AND i.title=?)"
+        " ORDER BY s.seq, i.seq", (todo_id, *PLANNER_STAGE, PLANNER_ITEM))
     snap.items = {row["id"]: dict(row) for row in item_rows}
+    used = {item["stage_id"] for item in snap.items.values()}
+    snap.stages = [dict(r) for r in con.execute(
+        f"SELECT s.* FROM todo_stages s WHERE s.todo_id=?{record_filter} ORDER BY s.seq", (todo_id,))
+        if not (r["id"] not in used and (r["category_code"], r["title"]) == PLANNER_STAGE)]
     ids = tuple(snap.items)
     if ids:
         marks = ",".join("?" * len(ids))
@@ -223,9 +227,9 @@ def _ask_payload(con, row):
 
 
 def _missed_parallel(snap):
-    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍. 계획 세우기·선행 미완료 항목 제외"""
+    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍. 선행 미완료 항목 제외"""
     spans = {i: _span(snap.runs[i]) for i in snap.items}
-    candidates = [i for i in sorted(snap.items) if spans[i] and not _is_planning(snap, i)]
+    candidates = [i for i in sorted(snap.items) if spans[i]]
     ready = {i: _ready_at(snap, i) for i in candidates}
     ancestors = {i: _ancestors(snap, i) for i in candidates}
     pairs = []
@@ -237,12 +241,6 @@ def _missed_parallel(snap):
         if spans[a][1] <= spans[b][0] or spans[b][1] <= spans[a][0]:
             pairs.append([a, b])
     return pairs
-
-
-def _is_planning(snap, item_id):
-    item = snap.items[item_id]
-    stage = next(st for st in snap.stages if st["id"] == item["stage_id"])
-    return stage["category_code"] == PLANNING_STAGE[0] and item["title"] == PLANNING_ITEM
 
 
 def _span(runs):

@@ -45,6 +45,20 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(progress(self.con, self.todo)["total"], 0)
         self.assertEqual(map_payload(self.con, self.todo)["stages"], [])
 
+    def test_planner_item_hidden_from_map_and_progress(self):
+        finish_run(self.con, claim(self.con, self.session, self.todo), "done")
+        register_plan(self.con, self.todo, build({"title": "A"}))
+        self.assertEqual(progress(self.con, self.todo)["total"], 1)
+        stages = map_payload(self.con, self.todo)["stages"]
+        self.assertEqual([stage["category"] for stage in stages], ["build"])
+
+    def test_plan_stage_titled_like_planner_keeps_user_items(self):
+        claim(self.con, self.session, self.todo)
+        register_plan(self.con, self.todo, [{"category": "plan", "title": "계획", "items": [{"title": "범위 정하기"}]}])
+        titles = [item["title"] for stage in map_payload(self.con, self.todo)["stages"]
+                  for card in stage["cards"] for item in card["items"]]
+        self.assertEqual(titles, ["범위 정하기"])
+
     def test_failed_and_skipped_count_as_finished(self):
         out = register_plan(self.con, self.todo, build({"key": "a", "title": "A"}, {"key": "b", "title": "B"}))
         self.run_item(out["run_ids"][0], "failed")
