@@ -205,9 +205,10 @@ class StatusAsksCutoverTest(unittest.TestCase):
         self.assertEqual((row["status"], row["completed_at"]), ("done", T))
         self.assertIsNone(self.open_ask(self.ids["closed_confirm"]))
 
-    def test_done_report_confirm_closes_todo_when_answered(self):
-        self.assertEqual(self.open_ask(self.ids["confirm"])["prev_status"], "done")
-        self.assertNotEqual(self.open_ask(self.ids["action"])["prev_status"], "done")
+    def test_manager_todo_own_ask_closes_todo_when_answered(self):
+        for key in ("confirm", "action", "decision"):
+            self.assertEqual(self.open_ask(self.ids[key])["prev_status"], "done", key)
+        self.assertNotEqual(self.open_ask(self.ids["task"])["prev_status"], "done", "단계 행에서 올라온 확인은 상위를 끝내지 않음")
 
     def test_runs_once(self):
         self.con.close()
