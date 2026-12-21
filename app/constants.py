@@ -17,7 +17,7 @@ SEED_CATEGORIES = ("개발", "운영", "장애 대응", "개발환경 개선", "
 # 진행 지도 단계 카테고리 (코드, 이름). 고정 목록
 STAGE_CATEGORIES = (
     ("plan", "기획"), ("research", "조사"), ("analysis", "분석"),
-    ("architecture", "설계"), ("design", "디자인"), ("build", "제작"),
+    ("architecture", "설계"), ("design", "디자인"), ("prep", "준비"), ("build", "제작"),
     ("debug", "디버깅"), ("qa", "QA"), ("docs", "문서작성"),
 )
 

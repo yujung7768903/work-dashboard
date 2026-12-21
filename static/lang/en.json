@@ -764,6 +764,7 @@
   "progressMap.catAnalysis": "Analysis",
   "progressMap.catArchitecture": "Architecture",
   "progressMap.catDesign": "Design",
+  "progressMap.catPrep": "Setup",
   "progressMap.catBuild": "Build",
   "progressMap.catDebug": "Debugging",
   "progressMap.catQa": "QA",

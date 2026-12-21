@@ -764,6 +764,7 @@
   "progressMap.catAnalysis": "분석",
   "progressMap.catArchitecture": "설계",
   "progressMap.catDesign": "디자인",
+  "progressMap.catPrep": "준비",
   "progressMap.catBuild": "제작",
   "progressMap.catDebug": "디버깅",
   "progressMap.catQa": "QA",

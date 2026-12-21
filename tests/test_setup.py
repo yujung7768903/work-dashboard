@@ -100,6 +100,25 @@ class SetupTest(unittest.TestCase):
         self.assertNotIn("/old/place/", starts[0])
         self.assertTrue(os.path.exists(os.path.join(self.home, ".claude", "settings.json.bak")))
 
+    def test_keeps_wrapper_around_hook(self):
+        """사용자가 감싼 래퍼·가드는 남기고 경로만 바꾼다. 같은 경로면 손대지 않는다"""
+        os.makedirs(os.path.join(self.home, ".claude"))
+        main = ROOT.split("/.claude/worktrees/")[0]
+        wrapped = f"python3 /x/unless_main.py python3 {main}/hooks/dash_hook.py Stop"
+        guarded = "test -f /old/place/hooks/md_lint.py || exit 0; python3 /old/place/hooks/md_lint.py"
+        seeded = {"hooks": {
+            "Stop": [{"matcher": "", "hooks": [{"type": "command", "command": wrapped}]}],
+            "PostToolUse": [{"matcher": "Write|Edit|NotebookEdit", "hooks": [{"type": "command", "command": guarded}]}],
+        }}
+        with open(os.path.join(self.home, ".claude", "settings.json"), "w") as handle:
+            json.dump(seeded, handle)
+
+        run_setup(self.home)
+        found = [c for _, _, c in commands(read_settings(self.home))]
+
+        self.assertIn(wrapped, found)
+        self.assertIn(f"test -f {main}/hooks/md_lint.py || exit 0; python3 {main}/hooks/md_lint.py", found)
+
     def test_broken_settings_is_not_overwritten(self):
         os.makedirs(os.path.join(self.home, ".claude"))
         path = os.path.join(self.home, ".claude", "settings.json")

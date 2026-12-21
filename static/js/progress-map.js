@@ -11,6 +11,7 @@ const CATEGORIES = {
   analysis: t("progressMap.catAnalysis"),
   architecture: t("progressMap.catArchitecture"),
   design: t("progressMap.catDesign"),
+  prep: t("progressMap.catPrep"),
   build: t("progressMap.catBuild"),
   debug: t("progressMap.catDebug"),
   qa: t("progressMap.catQa"),
