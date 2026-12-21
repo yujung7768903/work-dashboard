@@ -101,6 +101,12 @@ def make_legacy_db(path):
           mgr_notified_at="2026-12-02T10:00:00", mgr_updated_at="2026-12-02T09:00:00", mgr_open_target="https://x",
           mgr_reason="끝냄", mgr_handoff="1")
     ids["asks"] = (first, second, third, fourth)
+    # 단계 행 아래 단계 행 — 상위 단계 행은 지워지므로 질문은 그 위 할일로
+    outer = _todo(con, "배포 준비", role="step", parent_id=ids["finished"], status="done")
+    ids["nested_closed"] = _todo(con, "정기 배포", role="step", parent_id=outer, mgr_kind="action", mgr_status="open")
+    ids["nest_top"] = _todo(con, "중첩 단계 상위", status="doing")
+    outer = _todo(con, "진행 중 단계", role="step", parent_id=ids["nest_top"], status="doing")
+    _todo(con, "보조 확인", role="step", parent_id=outer, mgr_kind="action", mgr_status="confirm")
     con.commit()
     con.close()
     return ids
@@ -184,6 +190,13 @@ class StatusAsksCutoverTest(unittest.TestCase):
         self.assertEqual(dumped[self.ids["decision"]]["mgr_detail"], "배경")
         envelope = next(row for row in dumped.values() if row.get("role") == "ask" and row["parent_id"] == self.ids["carried"])
         self.assertEqual((envelope["mgr_notified_at"], envelope["mgr_open_target"]), ("2026-12-02T10:00:00", "https://x"))
+
+    def test_nested_step_asks_move_to_nearest_remaining_todo(self):
+        refs = self.con.execute("SELECT todo_id, status FROM todo_asks WHERE question IN ('정기 배포', '보조 확인')"
+                                " ORDER BY question").fetchall()
+        self.assertEqual([tuple(r) for r in refs], [(self.ids["nest_top"], "open"), (self.ids["finished"], "cancelled")])
+        self.assertEqual(self.row(self.ids["nest_top"])["status"], "pending_confirm")
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check(todo_asks)").fetchall(), [])
 
     def test_runs_once(self):
         self.con.close()

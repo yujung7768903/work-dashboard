@@ -926,10 +926,18 @@ def _verify_status_asks(con, counts):
 
 
 def _drop_role_rows(con, role):
-    """봉투·단계 행 삭제. 진행 지도·결과는 상위 할일로, 그 밖 참조는 함께 삭제"""
-    rows = con.execute("SELECT id, parent_id FROM todos WHERE role=?", (role,)).fetchall()
-    for row in rows:
+    """봉투·단계 행 삭제. 진행 지도·결과·질문은 상위 할일로, 그 밖 참조는 함께 삭제
+    - 단계 행 아래 단계 행 → 질문이 지워질 상위 단계 행에 걸림, 이관 중 FK 꺼짐 → CASCADE 없이 고아로 남음"""
+    ids = [r["id"] for r in con.execute("SELECT id FROM todos WHERE role=?", (role,)).fetchall()]
+    for step_id in ids:
+        # 앞서 지운 상위 단계 행 → parent_id 가 바뀌었을 수 있음, 매번 다시 읽음
+        row = con.execute("SELECT id, parent_id FROM todos WHERE id=?", (step_id,)).fetchone()
         _move_to_parent(con, row["id"], row["parent_id"])
+        if row["parent_id"] is None:
+            con.execute("DELETE FROM ask_options WHERE ask_id IN (SELECT id FROM todo_asks WHERE todo_id=?)", (row["id"],))
+            con.execute("DELETE FROM todo_asks WHERE todo_id=?", (row["id"],))
+        else:
+            con.execute("UPDATE todo_asks SET todo_id=? WHERE todo_id=?", (row["parent_id"], row["id"]))
         con.execute("UPDATE todos SET parent_id=? WHERE parent_id=?", (row["parent_id"], row["id"]))
         for table in ("todo_labels", "stale_judgments", "link_judgments", "todo_contexts", "todo_rankings"):
             if _has_table(con, table):
