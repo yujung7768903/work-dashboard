@@ -38,7 +38,7 @@ class ProgressSchemaTest(unittest.TestCase):
     def test_categories_seeded(self):
         codes = [r[0] for r in self.con.execute("SELECT code FROM stage_categories ORDER BY rowid")]
         self.assertEqual(
-            codes, ["plan", "research", "analysis", "architecture", "design", "build", "debug", "qa", "docs"]
+            codes, ["plan", "research", "analysis", "architecture", "design", "prep", "build", "debug", "qa", "docs"]
         )
 
     def test_failed_run_needs_reason(self):

@@ -764,6 +764,7 @@
   "progressMap.catAnalysis": "分析",
   "progressMap.catArchitecture": "設計",
   "progressMap.catDesign": "デザイン",
+  "progressMap.catPrep": "準備",
   "progressMap.catBuild": "制作",
   "progressMap.catDebug": "デバッグ",
   "progressMap.catQa": "QA",

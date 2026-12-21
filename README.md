@@ -695,7 +695,7 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 | `todos` | A todo (`role` NULL) or a hidden helper-feedback record (`role='feedback'`). `status` is the single state column. `parent_id` points at the parent (NULL = tree top). `mgr_*` columns hold the manager's notification state; the view `manager_tasks` shows them under the manager's names together with the todo's open (else latest) question. `google_task_id` links the Google task |
 | `labels`, `todo_labels` | Labels describe a todo's nature; a todo can carry several |
 | `sessions` | Claude Code sessions, registered and updated by the hooks |
-| `stage_categories` | The nine fixed stage categories (plan, research, analysis, architecture, design, build, debug, qa, docs) |
+| `stage_categories` | The ten fixed stage categories (plan, research, analysis, architecture, design, prep, build, debug, qa, docs) |
 | `todo_stages`, `stage_items` | A todo's plan: stages, each classified by one category, holding items. `is_record=1` marks the "이전 기록" stage kept out of the map and progress |
 | `item_dependencies` | Which item has to finish before another; both items must belong to the same todo, and cycles are rejected |
 | `stage_item_runs` | One execution of an item — who (session, subagent, external tool), when, result or failure reason. Planned runs exist before they start |
