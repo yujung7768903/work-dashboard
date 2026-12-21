@@ -9,7 +9,7 @@ CHECK = os.path.join(os.path.dirname(__file__), "tree_todos_check.mjs")
 
 class TreeTodosTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node 없음")
-    def test_doing_rows_member_trees_and_panel_branch(self):
+    def test_todo_rows_member_trees_and_panel_branch(self):
         done = subprocess.run(["node", CHECK], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
