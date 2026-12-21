@@ -84,19 +84,6 @@ def list_by_todo(con, todo_id):
     ]
 
 
-def map_by_todo(con):
-    """할일 id → 라벨 목록 전체. 보드가 한 번에 가져가 할일마다 다시 묻지 않는다"""
-    grouped = {}
-    rows = con.execute(
-        f"SELECT tl.todo_id, {COLUMNS} FROM todo_labels tl"
-        " JOIN labels l ON l.id=tl.label_id ORDER BY l.sort_order, l.id"
-    )
-    for row in rows:
-        item = dict(row)
-        grouped.setdefault(item.pop("todo_id"), []).append(item)
-    return grouped
-
-
 def set_for_todo(con, todo_id, label_ids):
     """할일의 라벨을 통째로 교체. 없는 라벨 id 가 섞이면 전체를 거부한다"""
     resolved = [get(con, int(label_id))["id"] for label_id in label_ids or []]

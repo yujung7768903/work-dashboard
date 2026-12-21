@@ -427,11 +427,6 @@ def sweep(con):
     return {"expired": expired, "deleted": deleted}
 
 
-def _row_by_id(con, session_row_id):
-    row = con.execute("SELECT * FROM sessions WHERE id=?", (session_row_id,)).fetchone()
-    return dict(row) if row else None
-
-
 def _named(con, row):
     """세션 행에 그 세션이 지금 잡은 할일의 트리 맨 위 할일(root_title·root_id)을 붙인다.
     workspace_id·workspace_name 은 옛 소비자(CLI)를 위한 별칭이다 — workspace_id 는 늘 None,

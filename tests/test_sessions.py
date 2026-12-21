@@ -309,20 +309,3 @@ class SessionLinkTest(unittest.TestCase):
         payload = session_link.active_payload(self.con)
         self.assertEqual(list(payload), ["sessions"])
         self.assertEqual(len(payload["sessions"]), 1)
-
-
-class ScopeGuardRenderTest(unittest.TestCase):
-    def test_scope_block_has_background_goal_and_steps(self):
-        con = temp_db()
-        dev = category_repo.get_by_name(con, "개발")["id"]
-        workspace = todo_repo.create(con, "KT 동시성", category_id=dev, note="Jira: KT-1530\n배경: 엑셀 충돌\n목적: 서버사이드 차단\n목표: 락 재설계")
-        todo_repo.create(con, "락 초안", parent_id=workspace["id"])
-        text = session_link.scope_guard_block(con, "kt-1530")
-        self.assertIn('<scope-guard active="KT-1530"', text)
-        self.assertIn("배경: 엑셀 충돌", text)
-        self.assertIn("목표: 락 재설계", text)
-        self.assertIn("1. [todo] 락 초안", text)
-
-    def test_scope_block_missing_jira(self):
-        con = temp_db()
-        self.assertIn('missing="KT-9999"', session_link.scope_guard_block(con, "KT-9999"))

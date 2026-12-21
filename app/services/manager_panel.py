@@ -32,7 +32,6 @@ from app.services import ask_titles, candidates, cron, manager_links, manager_to
 
 PARTS = ("automations", "helpers", "dones", "candidates", "tools", "decisions", "permissions", "confirms")
 STATUS_FAIL = "fail"
-STATUS_NODATA = "nodata"
 # 로그 끝에서 실패를 읽을 때 보는 양. 마지막 실행의 출력만 보면 되므로 작게
 LOG_TAIL_BYTES = 4096
 # 마지막 줄이 이렇게 생겼으면 그 실행은 예외로 끝났다고 본다. 확신할 수 없는 줄은 판정하지 않는다

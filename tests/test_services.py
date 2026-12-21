@@ -109,14 +109,6 @@ class PlanningTest(unittest.TestCase):
         picked = planning.next_todo(self.con, claude_session_id=MINE)
         self.assertEqual(picked["todo"]["id"], todo["id"])
 
-    def test_stale_doing_lists_only_old_ones(self):
-        old = todo_repo.create(self.con, "오래 붙잡은 것", parent_id=self.first["id"])
-        fresh = todo_repo.create(self.con, "방금 시작", parent_id=self.first["id"])
-        for todo in (old, fresh):
-            todo_repo.update(self.con, todo["id"], status=STATUS_DOING)
-        self._age(old["id"], planning.STALE_DOING_HOURS + 1)
-        self.assertEqual([row["id"] for row in planning.stale_doing(self.con)], [old["id"]])
-
     def _age(self, todo_id, hours):
         stamp = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(
             timespec="seconds"

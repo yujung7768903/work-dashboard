@@ -88,7 +88,6 @@ class LabelRepoTest(unittest.TestCase):
         todo_repo.update(self.con, todo["id"], label_ids=[label["id"]])
         todo_repo.delete(self.con, todo["id"])
         self.assertEqual(len(label_repo.list_all(self.con)), 1)
-        self.assertEqual(label_repo.map_by_todo(self.con), {})
 
 
 if __name__ == "__main__":

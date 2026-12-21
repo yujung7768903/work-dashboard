@@ -307,8 +307,9 @@ class ServingProcessTest(unittest.TestCase):
         self.addCleanup(idle.wait)
         self.addCleanup(idle.kill)
 
-        found = worktrees.processes_by_path([self.serving, self.quiet])
-        self.assertEqual(sorted(found), [self.serving])
+        found = worktrees._serving_by_path()
+        self.assertIn(self.serving, found)
+        self.assertNotIn(self.quiet, found)
         entry = found[self.serving][0]
         self.assertIn(port, entry["ports"])
         self.assertIn("server.py", entry["command"])
@@ -317,14 +318,9 @@ class ServingProcessTest(unittest.TestCase):
         """스크립트 검사가 띄운 서버가 워크트리 탭에 진짜 작업 서버처럼 섞이면 안 된다"""
         _, port = serve(self.serving, self)
         serve(self.serving, self, port=free_test_port())
-        found = worktrees.processes_by_path([self.serving])
+        found = worktrees._serving_by_path()
         self.assertEqual([[port]], [entry["ports"] for entry in found[self.serving]])
 
-    def test_lsof_is_not_called_without_paths(self):
-        with mock.patch.object(worktrees, "_run") as never:
-            self.assertEqual(worktrees.processes_by_path([]), {})
-            self.assertEqual(worktrees.processes_by_path(["", None]), {})
-        never.assert_not_called()
 
 
 class ProjectOrderTest(unittest.TestCase):

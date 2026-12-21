@@ -49,14 +49,6 @@ def get(con, workspace_id):
     return dict(row)
 
 
-def get_by_jira(con, jira_id):
-    """대소문자 무시. 없으면 None — scope-guard 연결점"""
-    row = con.execute(
-        "SELECT * FROM workspaces WHERE UPPER(jira_id)=UPPER(?)", (jira_id,)
-    ).fetchone()
-    return dict(row) if row else None
-
-
 def update(con, workspace_id, **fields):
     get(con, workspace_id)
     assignments = _validated_assignments(con, fields)
