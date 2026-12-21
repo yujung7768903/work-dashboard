@@ -108,7 +108,7 @@ session if you want to seed todos from it.
 
 | Command | When | What it does |
 | --- | --- | --- |
-| `./setup.sh` | Once, at install | Registers the eight hooks in `~/.claude/settings.json` |
+| `./setup.sh` | Once, at install | Registers the eight hooks in `~/.claude/settings.json` and links `~/.claude/skills/work-dashboard` to `plugin/` |
 | `./start.sh` | Every time | Starts the server, prints its pid and log path |
 | `./restart.sh` | Every time | Replaces the server started from this directory |
 | `./stop.sh` | Every time | Stops the server started from this directory |
@@ -270,8 +270,8 @@ python3 dash.py plan ask <item-id> --kind decision|confirm --question TEXT [--op
 ```
 
 `plan` writes the progress map. A session that takes a todo registers its plan
-first (the global `plan` skill holds the JSON shape and the per-category
-criteria); `--agent-ref` marks a run as a subagent's. `ask` sends the answer back
+first (the `work-dashboard:plan` skill in `plugin/skills/plan` holds the JSON
+shape and the per-category criteria); `--agent-ref` marks a run as a subagent's. `ask` sends the answer back
 to the item's running run unless `--run` says otherwise.
 
 Session arguments may be omitted: the CLI falls back to `CLAUDE_CODE_SESSION_ID`,
@@ -713,7 +713,8 @@ the six default categories once. All `*_at` columns are ISO 8601 UTC text.
 work-dashboard/
 ├── dash.py               # CLI entry point — parses, delegates, prints
 ├── server.py             # HTTP entry point (http.server, no framework)
-├── setup.sh              # registers the hooks in ~/.claude/settings.json
+├── plugin/               # Claude Code skills (work-dashboard:merge·run·plan·scope-guard)
+├── setup.sh              # registers the hooks, links the skill plugin
 ├── start.sh              # background start, dated logs, 7-day retention
 ├── stop.sh · restart.sh  # act only on this directory's server
 ├── serving.sh            # shared server discovery and shutdown functions
