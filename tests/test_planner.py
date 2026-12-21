@@ -7,6 +7,7 @@ from app.errors import Validation
 from app.progress import PlanError, register_plan
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
+from app.progress import notes
 from app.services import planner
 from tests.support import temp_db
 
@@ -78,3 +79,64 @@ class Dispatch(PlannerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Notes(PlannerCase):
+    def worker_run(self, title="A"):
+        item = self.plan({"key": "a", "title": title, "worker": "session"})["item_ids"]["a"]
+        return item, planner.dispatch(self.con, item, launcher=Recorder())["run_id"]
+
+    def test_worker_finish_notes_planner(self):
+        _, run = self.worker_run()
+        note = progress.finish_run(self.con, run, "done", result="PR #1")
+        rows = notes.undelivered(self.con, self.todo)
+        self.assertEqual([r["id"] for r in rows], [note])
+        self.assertIn("PR #1", rows[0]["body"])
+
+    def test_planner_own_run_makes_no_note(self):
+        item = self.plan({"key": "a", "title": "A"})["item_ids"]["a"]
+        planner_sid = progress.live_planner(self.con, self.todo)
+        run = progress.start_item_run(self.con, item, planner_sid)
+        self.assertIsNone(progress.finish_run(self.con, run, "done"))
+
+    def test_prompt_hook_delivers_once_to_planner(self):
+        _, run = self.worker_run()
+        progress.finish_run(self.con, run, "done", result="끝")
+        self.assertIn("planner 알림", planner.pending_notes(self.con, "planner-sid"))
+        self.assertEqual(planner.pending_notes(self.con, "planner-sid"), "")
+        self.assertEqual(planner.pending_notes(self.con, "worker-sid"), "")
+
+    def test_worker_session_end_notes(self):
+        _, run = self.worker_run()
+        worker = session_repo.find(self.con, "worker-sid")["id"]
+        self.assertEqual(len(notes.on_session_end(self.con, worker)), 1)
+
+    def test_watch_stalled_once_and_condition_interval(self):
+        _, run = self.worker_run()
+        self.con.execute("UPDATE sessions SET last_seen_at='2026-01-01T00:00:00+00:00' WHERE claude_session_id='worker-sid'")
+        self.con.commit()
+        register_plan(self.con, self.todo, [{"category": "qa", "title": "확인", "items": [
+            {"title": "배포 확인", "wait": "로그 조회 1건"}]}])
+        first = notes.watch(self.con)
+        self.assertEqual(sorted(notes.undelivered(self.con)[i]["kind"] for i in range(2)), ["check_condition", "stalled"])
+        self.assertEqual(len(first), 2)
+        self.assertEqual(notes.watch(self.con), [])
+
+    def test_dead_planner_is_resumed_with_notes(self):
+        _, run = self.worker_run()
+        progress.finish_run(self.con, run, "done", result="끝")
+        session_repo.set_state(self.con, "planner-sid", "ended")
+        calls = []
+        woken = planner.wake_dead_planners(self.con, resume=lambda sid, text, cwd: calls.append((sid, text)) or True)
+        self.assertEqual(calls[0][0], "planner-sid")
+        self.assertEqual(woken[0]["notes"], 1)
+        self.assertEqual(notes.undelivered(self.con), [])
+
+    def test_manager_gets_notes_after_grace(self):
+        from datetime import datetime, timedelta, timezone
+        _, run = self.worker_run()
+        progress.finish_run(self.con, run, "done", result="끝")
+        self.assertEqual(planner.manager_notes(self.con), [])
+        later = datetime.now(timezone.utc) + timedelta(seconds=planner.MANAGER_GRACE_SEC + 5)
+        out = planner.manager_notes(self.con, at=later)
+        self.assertEqual(out[0]["planner_session_id"], "planner-sid")

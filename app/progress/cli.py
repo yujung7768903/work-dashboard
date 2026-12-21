@@ -117,13 +117,17 @@ def _start(con, args):
 
 
 def _done(con, args):
-    progress.finish_run(con, args.run_id, "done", result=args.result, done_count=args.done_count)
-    print(f"수행 {args.run_id} 완료")
+    note = progress.finish_run(con, args.run_id, "done", result=args.result, done_count=args.done_count)
+    print(f"수행 {args.run_id} 완료" + _note_tail(note))
 
 
 def _fail(con, args):
-    progress.finish_run(con, args.run_id, "failed", fail_reason=args.reason)
-    print(f"수행 {args.run_id} 실패: {args.reason}")
+    note = progress.finish_run(con, args.run_id, "failed", fail_reason=args.reason)
+    print(f"수행 {args.run_id} 실패: {args.reason}" + _note_tail(note))
+
+
+def _note_tail(note_id):
+    return f" · planner 알림 {note_id}" if note_id else ""
 
 
 def _skip(con, args):

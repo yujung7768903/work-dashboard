@@ -170,7 +170,7 @@ def start_item_run(con, item_id, session_id, cwd=None):
 
 
 def finish_run(con, run_id, status, *, result=None, fail_reason=None, done_count=None):
-    """running → done|failed|cancelled"""
+    """running → done|failed|cancelled. planner 에 남긴 알림 id(없으면 None)"""
     if status not in FINISHED_STATUSES:
         raise PlanError(f"끝 상태는 {FINISHED_STATUSES} 중 하나: {status!r}")
     if status == "failed" and not (fail_reason or "").strip():
@@ -184,6 +184,8 @@ def finish_run(con, run_id, status, *, result=None, fail_reason=None, done_count
     if not changed:
         _require_run(con, run_id)
         raise StaleError(f"running 이 아닌 수행: {run_id}")
+    from app.progress import notes  # notes 가 이 모듈을 import — 순환을 피해 여기서
+    return notes.on_run_finished(con, run_id)
 
 
 def finish_session_runs(con, session_id, status="done"):

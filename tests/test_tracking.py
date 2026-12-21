@@ -251,7 +251,8 @@ class TrackCliTest(unittest.TestCase):
                 mock.patch.object(dash.subprocess, "Popen") as popen, contextlib.redirect_stdout(out):
             self.assertEqual(dash.main(["track"]), 0)
         self.assertEqual(popen.call_args[0][0][-2:], ["rank", "--stale"])
-        self.assertEqual(json.loads(out.getvalue()), {"closed": [], "unblocked": [], "rank_stale": 1})
+        self.assertEqual(json.loads(out.getvalue()), {"closed": [], "unblocked": [], "rank_stale": 1,
+                                                      "planner_notes": 0, "planner_woken": []})
 
 
 if __name__ == "__main__":
