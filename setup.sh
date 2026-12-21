@@ -15,6 +15,7 @@ main=$(cd "$(dirname "$common")" && pwd -P)
 python3 - "$main" <<'PY'
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -71,8 +72,12 @@ for event, matcher, spec, timeout in HOOKS:
     groups = events.setdefault(event, [])
     hook = registered(groups, tail)
     if hook is not None:
-        if hook.get("command") != command:
-            hook["command"] = command
+        # 사용자가 감싼 래퍼·가드(unless_main.py·test -f)는 남기고 스크립트 경로만 바꾼다
+        script = spec.split()[0]
+        current = hook.get("command", "")
+        updated = re.sub(r"\S*/hooks/" + re.escape(script), f"{repo}/hooks/{script}", current)
+        if updated != current:
+            hook["command"] = updated
             moved.append(f"{event} · {spec}")
         continue
     group_for(groups, matcher).setdefault("hooks", []).append(
