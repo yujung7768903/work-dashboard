@@ -703,6 +703,7 @@
   "progressMap.skipped": "已跳过",
   "progressMap.pendingDecision": "等待决定",
   "progressMap.pendingConfirm": "等待确认",
+  "progressMap.waiting": "等待条件",
   "progressMap.count": "{done}/{target} 条",
   "progressMap.session": "会话 {id}",
   "progressMap.subagent": "子代理",

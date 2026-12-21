@@ -12,11 +12,13 @@ PLANNER_STAGE = ("plan", "계획")
 PLANNER_ITEM = "계획 세우기"
 RECORD_STAGE = ("plan", "이전 기록")
 RECORD_ITEM = "이전 기록"
+JOIN_ITEM = "참여"  # planner 가 있는 할일에 연결된 다른 세션 — 이전 기록 단계에 둬 지도에 안 보임
 FINISHED_STATUSES = ("done", "failed", "cancelled")
 SESSION_END_STATUSES = ("done", "cancelled")
 EXECUTORS = ("session", "subagent", "external")
 RUN_FIELDS = ("executor", "purpose", "provider", "model", "agent_ref")
 PURPOSES = ("primary", "cross_check", "retry")
+WORKER_SESSION = "session"  # 항목 worker — planner 가 별도 세션으로 띄움
 
 
 def register_plan(con, todo_id, stages, session_id=None):
@@ -30,7 +32,8 @@ def register_plan(con, todo_id, stages, session_id=None):
             stage_id = _insert_stage(con, todo_id, stage["category"], stage["title"])
             stage_ids.append(stage_id)
             for item_no, item in enumerate(stage.get("items", [])):
-                item_id = _insert_item(con, stage_id, item["title"], item.get("target_count"))
+                item_id = _insert_item(con, stage_id, item["title"], item.get("target_count"),
+                                       worker=item.get("worker"), wait_check=_text(item.get("wait")) or None)
                 item_ids[item.get("key") or f"{stage_no}.{item_no}"] = item_id
                 pending_after.append((item_id, item.get("after", [])))
                 for run in item.get("runs") or [{}]:
@@ -47,7 +50,7 @@ def register_plan(con, todo_id, stages, session_id=None):
 
 def claim(con, session_id, todo_id, cwd=None):
     """세션이 할일을 맡음 → 그 세션의 수행 id. 이미 맡았으면 기존 행.
-    맡은 세부 할일이 없으면 planner 로 맡음 — 다른 세션이 살아 있는 planner 면 PlanError"""
+    살아 있는 planner 가 없으면 planner 로, 있으면 참여 기록으로 맡음"""
     with write(con):
         existing = con.execute(
             "SELECT r.id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
@@ -58,15 +61,17 @@ def claim(con, session_id, todo_id, cwd=None):
         ).fetchone()
         if existing:
             return existing[0]
-        live = live_planner(con, todo_id)
-        if live is not None:
-            raise PlanError(f"할일 {todo_id} 은 planner 세션 {live} 가 맡고 있음 — 세부 할일을 지정하거나 그 planner 에 맡김")
-        _retire_planners(con, todo_id)
+        if live_planner(con, todo_id) is None:
+            _retire_planners(con, todo_id)
+            item_id = _planner_item(con, todo_id)
+        else:
+            # 다른 세션이 planner — 세부 할일을 함부로 잡지 않고 지도에 안 보이는 참여 기록으로만 잇는다
+            item_id = _find_or_create_item(con, todo_id, RECORD_STAGE, JOIN_ITEM, is_record=1)
         stamp = now()
         return con.execute(
             "INSERT INTO stage_item_runs(item_id, status, executor, session_id, cwd, created_at, started_at)"
             " VALUES(?, 'running', 'session', ?, ?, ?, ?)",
-            (_planner_item(con, todo_id), session_id, cwd, stamp, stamp),
+            (item_id, session_id, cwd, stamp, stamp),
         ).lastrowid
 
 
@@ -251,6 +256,10 @@ def _validate_item(item, where, position):
         raise PlanError(f"{where}: after 는 key·항목 id 목록")
     if key in after:
         raise PlanError(f"{where}: 자기 자신을 선행으로 걸 수 없음")
+    if item.get("worker") not in (None, WORKER_SESSION):
+        raise PlanError(f"{where}: worker 는 {WORKER_SESSION!r} 만 가능")
+    if "wait" in item and not _text(item.get("wait")):
+        raise PlanError(f"{where}: wait 는 확인 방법 글")
     runs = item.get("runs", [])
     if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
         raise PlanError(f"{where}: runs 는 객체 목록")
@@ -281,13 +290,14 @@ def _insert_stage(con, todo_id, category, title, is_record=0):
     ).lastrowid
 
 
-def _insert_item(con, stage_id, title, target_count=None):
+def _insert_item(con, stage_id, title, target_count=None, worker=None, wait_check=None):
     seq = con.execute(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM stage_items WHERE stage_id=?", (stage_id,)
     ).fetchone()[0]
     return con.execute(
-        "INSERT INTO stage_items(stage_id, title, seq, target_count, created_at) VALUES(?,?,?,?,?)",
-        (stage_id, title, seq, target_count, now()),
+        "INSERT INTO stage_items(stage_id, title, seq, target_count, created_at, worker, wait_check)"
+        " VALUES(?,?,?,?,?,?,?)",
+        (stage_id, title, seq, target_count, now(), worker, wait_check),
     ).lastrowid
 
 

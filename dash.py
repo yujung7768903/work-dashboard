@@ -42,6 +42,7 @@ from app.db import connect, resolve_path
 from app import ranking, tracking
 from app.errors import DomainError, Validation
 from app.progress import cli as plan_cli
+from app.services import planner_cli
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
@@ -295,6 +296,7 @@ def _build_parser():
     track_cmd.set_defaults(handler=_cmd_track)
 
     plan_cli.register(sub)
+    planner_cli.register(sub)
 
     return parser
 

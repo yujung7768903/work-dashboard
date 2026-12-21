@@ -703,6 +703,7 @@
   "progressMap.skipped": "スキップ",
   "progressMap.pendingDecision": "決定待ち",
   "progressMap.pendingConfirm": "確認待ち",
+  "progressMap.waiting": "条件待ち",
   "progressMap.count": "{done}/{target}件",
   "progressMap.session": "セッション {id}",
   "progressMap.subagent": "サブエージェント",

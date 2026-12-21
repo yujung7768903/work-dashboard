@@ -703,6 +703,7 @@
   "progressMap.skipped": "Skipped",
   "progressMap.pendingDecision": "Awaiting decision",
   "progressMap.pendingConfirm": "Awaiting confirmation",
+  "progressMap.waiting": "Waiting on condition",
   "progressMap.count": "{done}/{target}",
   "progressMap.session": "Session {id}",
   "progressMap.subagent": "Subagent",

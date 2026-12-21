@@ -4,7 +4,6 @@ import json
 from app.db import now
 from app.progress.asks import edit_ask, open_ask, open_asks_of
 from app.progress.plan import _insert_item, _insert_stage, claim
-from app.progress.errors import PlanError
 from app.progress.tx import write
 
 QUESTION_STAGE = ("plan", "결정·확인")
@@ -90,10 +89,7 @@ def _session_run(con, session_id):
     ).fetchone()
     if not linked:
         return None
-    try:
-        return _run(con, "r.id=?", claim(con, session_id, linked[0]))
-    except PlanError:  # 다른 세션이 planner — 이 세션 몫 수행이 없음
-        return None
+    return _run(con, "r.id=?", claim(con, session_id, linked[0]))
 
 
 def _run(con, where, param):

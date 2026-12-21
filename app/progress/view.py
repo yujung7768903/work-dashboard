@@ -6,6 +6,7 @@ from app.progress.asks import PENDING
 from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
+WAITING = "waiting"  # 조건 대기 — planner 가 확인해 done
 ATTEMPT_PURPOSES = ("primary", "retry")
 NOT_READY = object()  # 선행 항목이 아직 안 끝남
 RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session_id", "agent_ref",
@@ -14,10 +15,10 @@ RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session
 
 def item_status(con, item_id):
     """skipped | pending_decision | pending_confirm | doing | done | failed | todo"""
-    skip = con.execute("SELECT skip_reason FROM stage_items WHERE id=?", (item_id,)).fetchone()
+    row = con.execute("SELECT skip_reason, wait_check FROM stage_items WHERE id=?", (item_id,)).fetchone()
     runs = [dict(r) for r in con.execute("SELECT * FROM stage_item_runs WHERE item_id=? ORDER BY id", (item_id,))]
     asks = [dict(r) for r in con.execute("SELECT kind, status FROM todo_asks WHERE item_id=? ORDER BY id", (item_id,))]
-    return _status(skip[0] if skip else None, runs, asks)
+    return _status(row[0] if row else None, runs, asks, row[1] if row else None)
 
 
 def has_open_runs(con, session_id):
@@ -100,15 +101,20 @@ def _load(con, todo_id, include_records=False):
         for row in con.execute(f"SELECT * FROM todo_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
             snap.asks[row["item_id"]].append(_ask_payload(con, row))
     for item_id, item in snap.items.items():
-        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], snap.asks[item_id])
+        snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], snap.asks[item_id], item["wait_check"])
     return snap
 
 
 ASK_ITEM_STATUS = {"answered": "done", "cancelled": "skipped"}  # 수행 없는 질문 항목의 마지막 질문 → 항목 status
 
 
-def _status(skip_reason, runs, asks):
-    """asks: 항목에 걸린 질문(id 순, kind·status)"""
+def _status(skip_reason, runs, asks, wait_check=None):
+    """asks: 항목에 걸린 질문(id 순, kind·status). 조건 대기 항목은 끝나기 전까지 waiting"""
+    status = _base_status(skip_reason, runs, asks)
+    return WAITING if wait_check and status == "todo" else status
+
+
+def _base_status(skip_reason, runs, asks):
     if skip_reason:
         return "skipped"
     open_kinds = {ask["kind"] for ask in asks if ask["status"] == "open"}
@@ -211,6 +217,8 @@ def _item_payload(snap, item_id, cols):
         "status": snap.status[item_id],
         "col": cols[item_id],
         "target_count": item["target_count"],
+        "worker": item["worker"],
+        "wait_check": item["wait_check"],
         "done_count": counted[-1] if counted else None,
         "reason": item["skip_reason"] or (failed[-1] if failed else None),
         "asks": snap.asks[item_id],

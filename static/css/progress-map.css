@@ -59,7 +59,7 @@
 }
 .pm-item[data-status="doing"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .pm-item[data-status="failed"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
-.pm-item[data-status="pending_decision"], .pm-item[data-status="pending_confirm"] { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
+.pm-item[data-status="pending_decision"], .pm-item[data-status="pending_confirm"], .pm-item[data-status="waiting"] { border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); }
 .pm-item[data-status="skipped"] .pm-item-title { color: var(--muted); text-decoration: line-through; }
 .pm-item-line, .pm-item-sub { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; overflow: hidden; }
 .pm-item-title {
@@ -78,6 +78,6 @@
 .pm-badge[data-status="doing"], .pm-run.running { background: var(--softer); color: var(--accent); }
 .pm-badge[data-status="done"], .pm-run.done { background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
 .pm-badge[data-status="failed"], .pm-run.failed { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
-.pm-badge[data-status="pending_decision"], .pm-badge[data-status="pending_confirm"], .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
+.pm-badge[data-status="pending_decision"], .pm-badge[data-status="pending_confirm"], .pm-badge[data-status="waiting"], .pm-chip.warn { background: color-mix(in srgb, var(--warn) 16%, var(--surface)); color: var(--warn); }
 .pm-chip.warn { font-weight: 500; }
 .pm-chip, .pm-run { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -169,6 +169,8 @@ CREATE TABLE IF NOT EXISTS stage_items(
     target_count INTEGER CHECK(target_count IS NULL OR target_count > 0),
     skip_reason TEXT,
     created_at TEXT NOT NULL,
+    worker TEXT CHECK(worker IS NULL OR worker = 'session'), -- session: planner 가 별도 세션으로 띄움
+    wait_check TEXT, -- 조건 대기 항목의 확인 방법. planner 가 확인해 done
     UNIQUE(stage_id, seq)
 );
 CREATE TABLE IF NOT EXISTS item_dependencies(
@@ -472,6 +474,7 @@ def _migrate(con):
     _status_asks_cutover(con)
     _after_cutover(con)
     _add_manager_task_columns(con)
+    _add_stage_item_planner_columns(con)
 
 
 @contextmanager
@@ -1254,6 +1257,16 @@ def _normalize_step_basis(con):
             "UPDATE edges SET basis='background' WHERE relation='parent' AND basis=?",
             (LEGACY_STEP_BASIS,),
         )
+
+
+def _add_stage_item_planner_columns(con):
+    """planner 가 정하는 항목 실행 방식 — 별도 세션(worker), 조건 대기(wait_check)"""
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(stage_items)")}
+    if "worker" not in columns:
+        con.execute("ALTER TABLE stage_items ADD COLUMN worker TEXT CHECK(worker IS NULL OR worker = 'session')")
+    if "wait_check" not in columns:
+        con.execute("ALTER TABLE stage_items ADD COLUMN wait_check TEXT")
+    con.commit()
 
 
 def _add_manager_columns(con):

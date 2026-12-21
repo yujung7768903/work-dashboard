@@ -25,7 +25,7 @@
 ## 구현 기준
 
 - planner = "계획 세우기" 항목의 running 수행 중 세션이 끝나지 않은 것. 진행 지도에서는 숨김
-- claim: 살아 있는 planner 가 없으면 맡은 세션이 planner, 다른 세션이 planner 면 거절
+- claim: 살아 있는 planner 가 없으면 맡은 세션이 planner, 있으면 지도에 안 보이는 참여 기록으로만 연결. 화면 시작·`spawn --task` 는 거절
 - 시작 경로: planner 지시문을 기동 프롬프트에 직접 넣음(화면 시작·`spawn --task`), `link-todo` 는 첫 입력 때 안내
 - 별도 세션 항목: `"worker": "session"`. `dash.py planner dispatch <item>` 은 선행이 끝난 항목만 띄움
 - 조건 대기 항목: `"wait": "<확인 방법>"`. tracker 가 1시간마다 planner 에 확인을 알리고 판정은 planner 가 함 — DB 의 글을 명령으로 직접 실행하지 않음

@@ -130,11 +130,15 @@ class PlanTest(unittest.TestCase):
         claim(self.con, self.session, self.todo)
         self.assertEqual(count(self.con, "stage_items WHERE title='계획 세우기'"), 1)
 
-    def test_second_session_refused_while_planner_alive(self):
+    def test_second_session_joins_without_planning_again(self):
         claim(self.con, self.session, self.todo)
-        with self.assertRaises(PlanError):
-            claim(self.con, make_session(self.con, "s2"), self.todo)
+        run = claim(self.con, make_session(self.con, "s2"), self.todo)
         self.assertEqual(live_planner(self.con, self.todo), self.session)
+        self.assertEqual(count(self.con, "stage_items WHERE title='계획 세우기'"), 1)
+        item = self.con.execute(
+            "SELECT i.title, s.is_record FROM stage_item_runs r JOIN stage_items i ON i.id=r.item_id"
+            " JOIN todo_stages s ON s.id=i.stage_id WHERE r.id=?", (run,)).fetchone()
+        self.assertEqual(tuple(item), ("참여", 1))
 
     def test_ended_planner_is_retired_and_replaced(self):
         first = claim(self.con, self.session, self.todo)

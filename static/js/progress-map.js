@@ -25,6 +25,7 @@ const STATUSES = {
   skipped: t("progressMap.skipped"),
   pending_decision: t("progressMap.pendingDecision"),
   pending_confirm: t("progressMap.pendingConfirm"),
+  waiting: t("progressMap.waiting"),
 };
 const PURPOSES = {
   primary: t("progressMap.purposePrimary"),
