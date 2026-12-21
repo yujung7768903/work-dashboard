@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code 훅을 ~/.claude/settings.json 에 등록한다.
 #   ./setup.sh   → 훅 8개 등록. 이미 있으면 경로만 갱신하고, 같으면 그대로 둔다
+#                  + 스킬 플러그인 링크 ~/.claude/skills/work-dashboard → <저장소>/plugin
 # 워크트리 안에서 실행해도 메인 체크아웃 경로를 등록한다 — 워크트리는 병합 뒤 지워진다.
 # worktree_serve.py 는 이 저장소의 .claude/settings.json 이 들고 있어 여기서 다루지 않는다.
 # 서버를 띄우는 것은 ./start.sh.
@@ -99,6 +100,16 @@ else:
         print(f"경로 갱신  {name}")
     print(f"{path} 저장" + (f" · 이전 파일은 {backup}" if backup else ""))
 PY
+
+# 스킬(work-dashboard:merge·run·plan·scope-guard)은 저장소 plugin/ 이 정본 — 전역 스킬 폴더엔 링크만 둔다
+link="$HOME/.claude/skills/work-dashboard"
+if [ -L "$link" ] || [ ! -e "$link" ]; then
+  mkdir -p "$(dirname "$link")"
+  ln -sfn "$main/plugin" "$link"
+  echo "스킬 링크  $link → $main/plugin"
+else
+  echo "스킬 링크  $link 가 링크가 아닌 폴더라 그대로 둔다 — 옮긴 뒤 다시 실행한다" >&2
+fi
 
 cat <<'EOF'
 
