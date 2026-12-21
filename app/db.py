@@ -770,9 +770,9 @@ def _direct_asks(con):
     for row in rows:
         kind = row["mgr_kind"] if row["mgr_status"] == "open" else "confirm"
         question = row["mgr_detail"] or row["mgr_title"] or row["title"]
-        # 옛 confirm = 완료 보고 확인 → 답하면 끝남 (매니저가 새로 여는 완료 확인도 after="done")
-        prev = "done" if row["mgr_status"] == "confirm" else None
-        _insert_legacy_ask(con, row["id"], kind, question, row, session_id=row["mgr_session_id"], prev_status=prev)
+        # 매니저 할일 자체의 질문(결정·직접 할 일·완료 보고 확인) → 답하면 끝남, 매니저가 새로 열 때도 after="done"
+        # 단계 행에서 올라온 질문(_step_asks)은 상위 할일 진행 중 확인이라 그대로
+        _insert_legacy_ask(con, row["id"], kind, question, row, session_id=row["mgr_session_id"], prev_status="done")
     return len(rows)
 
 
