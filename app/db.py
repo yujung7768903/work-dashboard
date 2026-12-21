@@ -1224,7 +1224,6 @@ MANAGER_TASK_PLAIN = (
 )
 # 매니저 이름 → todos 칸. title·priority·status 는 대시보드 칸과 나눠 쓴다(아래 뷰 정의)
 MANAGER_TASK_RENAMED = {"created_at": "mgr_created_at", "updated_at": "mgr_updated_at"}
-MANAGER_ORIGIN = "manager"  # 매니저가 만든 행
 UNIFIED_FLAG = "unified_todos"  # 이관(매니저 tasks → todos)이 끝났다 — 매니저가 이 표시를 보고 통합 테이블로 바꾼다
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%S', {}, 'localtime')"  # 대시보드 UTC 시각 → 매니저 시각 형식
 OPTION_KEY = "char(64 + {}.seq)"  # 선택지 키 A·B·C… (순번에서)

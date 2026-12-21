@@ -6,7 +6,7 @@ import unittest
 
 import dash
 import server
-from app.constants import PRECONDITION_EXAMPLE, PRECONDITION_HINT
+from app.constants import PRECONDITION_HINT
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
 from app.services import precondition, session_link
@@ -230,9 +230,7 @@ class PreconditionAddFormTest(unittest.TestCase):
         popup = (STATIC / "js" / "sessions.js").read_text(encoding="utf-8")
         self.assertIn('t("common.preconditionHint")', popup)
         self.assertIn(PRECONDITION_HINT, dash.PRECONDITION_HELP)
-        # 예시는 placeholder 로 보여 준다. 안내 문구와 같이 사전에서 꺼내 쓰므로
-        # 화면 언어를 따라가고, 한국어 값은 CLI 도움말과 같은 상수여야 한다
-        self.assertEqual(korean["common.preconditionExample"], PRECONDITION_EXAMPLE)
+        # 예시는 placeholder 로 보여 준다. 안내 문구와 같이 사전에서 꺼내 써 화면 언어를 따라감
         self.assertIn('t("common.preconditionExample")', popup)
 
 

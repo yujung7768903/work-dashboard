@@ -18,7 +18,6 @@ BLOCK_OPEN = '<work-dashboard session="{session}" state="{state}">'
 BLOCK_CLOSE = "</work-dashboard>"
 STATE_CLASSIFIED = "classified"
 STATE_UNCLASSIFIED = "unclassified"
-STATE_ONBOARDING = "onboarding"
 STATE_RELEASED = "released"
 # 미분류 블록에 보여 줄 진행 중 트리 수. 전부 넣으면 세션 첫 주입이 길어진다
 UNCLASSIFIED_TREE_LIMIT = 20
@@ -59,10 +58,6 @@ UNCLASSIFIED_GUIDE = "지침:" + NO_FILING_RULE + " 위 목록은 참고용이�
 PLAN_GUIDE = (
     "계획: 첫 행동으로 plan 스킬대로 계획을 등록한다. "
     "이미 있으면 plan show {todo_id} 로 보고 수행 기록을 갱신한다."
-)
-SCOPE_GUIDE = (
-    "지침: 이 브랜치 작업은 위 하위단계 범위 내에서만 진행한다. "
-    "범위를 벗어나는 작업은 착수 전 사용자에게 안내하고 확인받는다."
 )
 
 
@@ -185,32 +180,6 @@ def _external_conditions(con, todo):
         (todo["id"], CONDITION_PREFIX + "%"),
     )
     return [row["body"][len(CONDITION_PREFIX):].strip() for row in rows]
-
-
-def scope_guard_block(con, jira_id):
-    """scope-guard 가 쓰던 블록 형식 유지. SKILL.md 를 고치지 않기 위함.
-    그 Jira 키가 적힌 할일의 트리 맨 위 할일 note(옛 워크스페이스 배경·목표)와 그 트리 할일을 싣는다"""
-    normalized = (jira_id or "").upper()
-    found = lineage.todo_by_jira(con, normalized)
-    root = lineage.root_todo(con, found["id"]) if found else None
-    if not root:
-        return (
-            f'<scope-guard missing="{normalized}">\n'
-            f"이 브랜치({normalized})가 적힌 할일이 없다.\n"
-            "지침: 첫 응답에서 사용자에게 배경·목적·목표를 물어보고, "
-            "답은 작업 대시보드 할일(note)로 남도록 사용자에게 알린다 — 세션이 할일을 만들지 않는다.\n"
-            "</scope-guard>"
-        )
-    lines = [
-        f'<scope-guard active="{normalized}" status="{root["status"]}">',
-        f"맨 위 할일: #{root['id']} {root['title']}",
-        root["note"] or "(배경·목표 미입력)",
-        "하위단계:",
-    ]
-    lines.extend(_todo_lines(con, root["id"]))
-    lines.append(SCOPE_GUIDE)
-    lines.append("</scope-guard>")
-    return "\n".join(lines)
 
 
 def _classified_block(con, session, todo_id, linked=True):

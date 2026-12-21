@@ -67,10 +67,6 @@ def get_by_name(con, name):
     return dict(row)
 
 
-def rename(con, category_id, name):
-    return update(con, category_id, name=name)
-
-
 def update(con, category_id, **fields):
     """이름·색을 부분 수정. 준 필드만 건드림"""
     get(con, category_id)

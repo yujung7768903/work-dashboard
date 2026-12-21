@@ -65,11 +65,9 @@ PARENT_INVALID_MSG = "상위 할일은 할일 번호로 지정해 주세요"
 SESSION_ID_ENV = "CLAUDE_CODE_SESSION_ID"
 SESSION_STATES = ("working", "idle", "ended")
 STATE_WORKING, STATE_IDLE, STATE_ENDED = SESSION_STATES
-HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")
 STALE_IDLE_HOURS = 24
 ENDED_RETENTION_DAYS = 7
 LAST_PROMPT_MAX_CHARS = 120
-POLL_INTERVAL_MS = 2000
 JIRA_PATTERN = r"[A-Za-z]+-[0-9]+"
 
 # 세션 팝업의 최근 대화. 원문은 DB 가 아니라 Claude Code 의 transcript jsonl 에만 있다
@@ -84,10 +82,6 @@ TRANSCRIPT_MAX_CHARS = 400
 HISTORY_HEAD_BYTES = 64 * 1024
 HISTORY_FIRST_PROMPT_CHARS = 200
 HISTORY_DAY_CHOICES = (7, 14)
-# 세션 2건 이하 묶음은 워크스페이스로 만들지 않는다 — 확인 트리가 검수 가능한 크기를 넘으면
-# 사용자는 읽지 않고 승인하게 되고, 그때부터 이 기능은 쓰레기를 만드는 장치가 된다.
-# 묶는 것도 하한선을 적용하는 것도 주입 블록을 받은 Claude 가 한다 (의미 판단이라 코드가 못 함)
-ONBOARDING_MIN_SESSIONS = 3
 ONBOARDING_DECLINED_FLAG = "onboarding_declined"
 
 # 착수 조건 작성 안내. CLI(--precondition 도움말)와 추가 팝업이 같은 문구를 쓴다 —
@@ -98,25 +92,11 @@ PRECONDITION_HINT = (
     " 다른 할일이 조건이면 #id 로 적고, 명령으로 확인되면 다음 줄에 '확인: <명령>'."
     " #id 조건은 그 할일이 done 이 되면 저절로 풀린다."
 )
-PRECONDITION_EXAMPLE = "#57 이 done 일 것\n확인: git -C ~/work/work-dashboard status --short"
 
-# 대시보드에서 세션을 워크스페이스로 분류할 때 자동으로 만드는 할일.
-# 그 자리에는 Claude 가 없어 의미 판단을 할 수 없으므로 지시 원문에서 뽑을 수 있는 만큼만 만든다
-AUTO_TODO_TITLE_CHARS = 60
-AUTO_TODO_NOTE_PROMPTS = 5  # note 에 싣는 지시 건수. 뒤로 갈수록 곁가지라 앞쪽만
-AUTO_TODO_NOTE_HEAD = "(자동) 세션 분류 때 지시 원문에서 만든 할일. 진행하며 다듬는다."
 # 요약은 뒷일로 돌리므로 할일이 만들어지는 순간의 제목은 늘 지시 첫 문장이다. 그 사실을
 # note 한 줄로 남기고, 요약이 붙으면 그 줄을 지운다 — 남아 있으면 '손봐야 할 제목' 표시가 된다.
 # 컬럼을 늘리지 않고 보드·팝업이 같은 판단(todos.needs_title)을 쓰게 하려고 note 에 둔다
 AUTO_TODO_NOTE_RAW_TITLE = "제목: 요약이 붙지 않아 지시 첫 문장을 그대로 씀"
-
-# 제목 요약. 한국어 문장을 규칙으로 줄이면 "…보이는데, 너무 길어져서" 같은 군더더기가 남는다.
-# 요약은 의미 판단이라 설치된 claude CLI 에 맡기고, 실패하면 첫 문장을 그대로 쓴다
-SUMMARY_MODEL = "claude-haiku-4-5-20251001"  # 제목 한 줄이라 가장 싼 모델로 충분
-# CLI 기동만 7~8초이고, 다른 claude 프로세스와 겹치면 20초를 넘긴 적도 있다. 요약은 뒷일로
-# 도는 뒤라 아무도 기다리지 않으므로 넉넉히 준다 — 짧게 잡아 실패하면 제목이 첫 문장으로 남는다
-SUMMARY_TIMEOUT_SEC = 60
-SUMMARY_MAX_CHARS = 40  # 이보다 길면 요약이 아니라 설명이므로 버린다
 
 # 사용량. 한도 %는 statusline 페이로드에만 실려오는 값이라 파일에서 주워온다
 # (훅 페이로드에는 rate_limits 가 없다). token-optimizer statusline 이 떨어뜨리는 사이드카.
@@ -297,7 +277,6 @@ TOOLS_CLI_TIMEOUT_SEC = 15
 # 관계는 edges 한 곳에 둔다. 수행만 예외 — 수행 행(stage_item_runs)에서 계산한 session_todos 뷰를 graph_edges 뷰로 합친다
 # (두 곳에 적으면 세션 연결·해제 경로마다 맞춰야 하고, 어긋나면 어느 쪽이 맞는지 모른다)
 NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION = "todo", "context", "doc", "session"
-NODE_KINDS = (NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION)
 # 상위(parent)는 왜, 선행(precedes)은 언제. 근거(evidence)는 할일 → 문서, 수행(performs)은 세션 → 할일,
 # 관련(related)은 위 어느 것도 아니지만 같은 질문을 다루는 둘 — 방향이 없어 작은 쪽을 출발로 둔다.
 # 결과(result)는 세션 → 문서 — 그 세션이 만들거나 고친 것. 근거와 같은 문서 노드를 가리킬 수 있다
@@ -305,7 +284,6 @@ NODE_KINDS = (NODE_TODO, NODE_CONTEXT, NODE_DOC, NODE_SESSION)
 REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, REL_RESULT, REL_DUPLICATE = (
     "parent", "precedes", "evidence", "performs", "related", "result", "duplicate",
 )
-RELATIONS = (REL_PARENT, REL_PRECEDES, REL_EVIDENCE, REL_PERFORMS, REL_RELATED, REL_RESULT, REL_DUPLICATE)
 # 순환을 막는 관계. 상위가 고리면 루트에서 닿지 않는 가지가 생기고, 선행이 고리면 아무것도 먼저 못 한다
 ACYCLIC_RELATIONS = (REL_PARENT, REL_PRECEDES)
 # 관계마다 허용하는 (출발, 도착) 종류. 맥락은 워크스페이스 아래 루트라 누구의 하위도 아니다.
@@ -341,7 +319,6 @@ BY_MANAGER = "manager"
 PARENT_COLUMN_CREATORS = (BY_PARENT_COLUMN, BY_UNIFY, BY_MANAGER)
 BY_NOTE = "auto:note"
 BY_SHARED_DOC = "auto:shared-doc"
-BY_REBUILD = "rebuild"
 BY_SPAWN = "spawn"
 BY_LINKER = "auto:linker"  # 할일 연관성 판정(link_judge)이 남긴 상위·관련·중복
 BY_TRANSCRIPT = "auto:transcript"  # 세션 transcript 의 쓰기 호출·완료 보고에서 뽑은 결과

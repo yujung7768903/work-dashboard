@@ -46,24 +46,6 @@ def recent(claude_session_id, root=None, limit=TRANSCRIPT_MAX_MESSAGES):
         window *= 4
 
 
-def user_prompts(claude_session_id, root=None, max_bytes=HISTORY_HEAD_BYTES):
-    """사람이 친 지시만 순서대로 [str]. transcript 가 없으면 빈 목록.
-
-    꼬리가 아니라 앞 조각을 읽는다 — 무엇을 하려는 세션인지는 첫 지시들에 들어 있고,
-    뒤로 갈수록 곁가지·수정 지시라 할일 제목으로 쓰면 주제가 어긋난다
-    """
-    path = find_path(claude_session_id, root)
-    if not path:
-        return []
-    return [
-        entry["text"]
-        for entry in (parse_line(line, collapse=False) for line in head(path, max_bytes))
-        if entry
-        and entry["role"] == USER_ROLE
-        and not entry["text"].startswith(NOISE_PREFIXES)
-    ]
-
-
 def find_path(claude_session_id, root=None):
     """~/.claude/projects/<프로젝트>/<세션id>.jsonl. 프로젝트 폴더명은 모르므로 glob, 찾은 경로는 기억
     glob = 프로젝트 폴더(수백 개)마다 lstat → 매니저 탭 한 번에 세션마다 여러 번, 동시 요청끼리 GIL 경합
@@ -101,10 +83,8 @@ def head(path, max_bytes):
     return lines[:-1] if len(chunk) == max_bytes else lines
 
 
-def parse_line(line, collapse=True):
+def parse_line(line):
     """대화 한 줄. 사람이 읽을 발화가 아니면 None.
-
-    collapse=False 면 줄바꿈을 살린다 — 지시 안의 목록 표기를 봐야 하는 쪽(user_prompts)용.
 
     stamp·cwd 는 온보딩 히스토리 스캔이 쓴다 — 어느 세션이 언제 어디서 돌았는지는
     같은 줄에 있고, 발화를 골라내는 규칙을 두 곳에 두지 않기 위해 여기서 함께 돌려준다
@@ -118,7 +98,7 @@ def parse_line(line, collapse=True):
     role = entry.get("type")
     if role not in ROLES:
         return None
-    text = _text((entry.get("message") or {}).get("content"), collapse)
+    text = _text((entry.get("message") or {}).get("content"))
     if not text or text.startswith(SKIP_PREFIXES):
         return None
     return {

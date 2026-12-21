@@ -110,8 +110,6 @@ class CategoryRepoTest(unittest.TestCase):
              lambda: category_repo.create(self.con, SEED_CATEGORIES[0])),
             (Validation, "빈 이름", lambda: category_repo.create(self.con, "   ")),
             (NotFound, "없는 id 조회", lambda: category_repo.get(self.con, MISSING_ID)),
-            (Conflict, "이미 있는 이름으로 개명",
-             lambda: category_repo.rename(self.con, ops, "개발")),
             (Validation, "색 형식 오류",
              lambda: category_repo.update(self.con, ops, color="red")),
             (Validation, "고칠 필드 없음", lambda: category_repo.update(self.con, ops)),
@@ -122,11 +120,6 @@ class CategoryRepoTest(unittest.TestCase):
 
     def test_get_by_name_finds_seeded(self):
         self.assertEqual(category_repo.get_by_name(self.con, "개발")["name"], "개발")
-
-    def test_rename_changes_name(self):
-        target = category_repo.get_by_name(self.con, "운영")
-        renamed = category_repo.rename(self.con, target["id"], "운영업무")
-        self.assertEqual(renamed["name"], "운영업무")
 
     def test_seeded_category_gets_palette_color(self):
         self.assertEqual(category_repo.get_by_name(self.con, "개발")["color"], CATEGORY_PALETTE[0])
@@ -241,13 +234,6 @@ class WorkspaceRepoTest(unittest.TestCase):
         self.con.commit()
         updated = workspace_repo.update(self.con, created["id"], goal="새 목표")
         self.assertNotEqual(updated["updated_at"], STALE_STAMP)
-
-    def test_get_by_jira_returns_none_when_absent(self):
-        self.assertIsNone(workspace_repo.get_by_jira(self.con, "KT-9999"))
-
-    def test_get_by_jira_is_case_insensitive(self):
-        workspace_repo.create(self.con, self.dev, "KT", jira_id="KT-1530")
-        self.assertIsNotNone(workspace_repo.get_by_jira(self.con, "kt-1530"))
 
     def test_list_all_filters_by_status(self):
         active = workspace_repo.create(self.con, self.dev, "진행중")

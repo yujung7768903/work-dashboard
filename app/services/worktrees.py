@@ -642,17 +642,6 @@ def _log(root, revs, *extra):
     return commits
 
 
-def processes_by_path(paths):
-    """경로 → 거기서 포트를 듣고 있는 프로세스.
-
-    lsof 두 번이라 비면 아예 부르지 않는다
-    """
-    if not any(paths):
-        return {}
-    serving = _serving_by_path()
-    return {path: serving[path] for path in map(_real, filter(None, paths)) if path in serving}
-
-
 def _serving_by_path():
     """작업 위치 → 거기서 포트를 듣고 있는 프로세스.
     셸·에디터까지 다 보이면 잡음이라 듣는 포트가 있는 것만 남긴다.

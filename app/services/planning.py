@@ -11,8 +11,6 @@ from app.services import lineage
 
 DOING_RANK = 0
 DEFAULT_RANK = 1
-# 세션이 끝나도 doing 은 되돌리지 않으므로, 오래 물려 있는 것만 따로 경고함
-STALE_DOING_HOURS = 24
 
 
 def today_text():
@@ -45,12 +43,6 @@ def _trees(con):
         dict(row) for row in con.execute("SELECT * FROM todos ORDER BY sort_order, id")
     ]
     return lineage.grouped_todos(con, todos)
-
-
-def stale_doing(con):
-    """24시간 넘게 doing 인 할일. 대시보드 경고용 판정만 하고 UI 연결은 아직 없음"""
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=STALE_DOING_HOURS)
-    return todo_repo.list_doing_before(con, cutoff.isoformat(timespec="seconds"))
 
 
 def done_on(con, date_text=None):
