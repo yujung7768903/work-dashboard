@@ -205,6 +205,10 @@ class StatusAsksCutoverTest(unittest.TestCase):
         self.assertEqual((row["status"], row["completed_at"]), ("done", T))
         self.assertIsNone(self.open_ask(self.ids["closed_confirm"]))
 
+    def test_done_report_confirm_closes_todo_when_answered(self):
+        self.assertEqual(self.open_ask(self.ids["confirm"])["prev_status"], "done")
+        self.assertNotEqual(self.open_ask(self.ids["action"])["prev_status"], "done")
+
     def test_runs_once(self):
         self.con.close()
         db._MIGRATED.clear()
