@@ -6,7 +6,6 @@
 import unittest
 
 from app.constants import NODE_DOC, NODE_TODO, PARENT_BASES, REL_EVIDENCE
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.services import linker, linker_eval
@@ -16,10 +15,9 @@ from tests.support import temp_db
 class LinkerFactsTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]["id"]
 
     def _todo(self, title, created_at, **fields):
-        todo = todo_repo.create(self.con, title, category_id=self.category, **fields)
+        todo = todo_repo.create(self.con, title, **fields)
         self.con.execute("UPDATE todos SET created_at=? WHERE id=?", (created_at, todo["id"]))
         self.con.commit()
         return todo["id"]

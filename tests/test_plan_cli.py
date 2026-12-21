@@ -11,7 +11,6 @@ import dash
 from app import progress
 from app.constants import DB_PATH_ENV, SESSION_ID_ENV
 from app.db import connect
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from tests.support import temp_db_path
@@ -34,8 +33,7 @@ class PlanCliTest(unittest.TestCase):
         self.addCleanup(os.environ.pop, DB_PATH_ENV, None)
         self.addCleanup(os.environ.pop, SESSION_ID_ENV, None)
         self.con = connect()
-        category = category_repo.list_all(self.con)[0]["id"]
-        self.todo = todo_repo.create(self.con, "시장 조사", category_id=category)["id"]
+        self.todo = todo_repo.create(self.con, "시장 조사")["id"]
         self.session = session_repo.register(self.con, "plan-sess")["id"]
 
     def run_cli(self, *argv, stdin=None):

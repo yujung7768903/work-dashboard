@@ -19,7 +19,6 @@ from app.constants import (
 from app import db
 from app.db import connect
 from app.errors import Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
@@ -32,14 +31,13 @@ class TreeFixture(unittest.TestCase):
 
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]
         self.space = self._todo("결제 개편", top=True)
         self.other = self._todo("KT 동시성", top=True)
 
     def _todo(self, title, parent=None, top=False):
         """parent 를 안 주면 결제 개편(self.space) 아래. top 이면 상위 없는 새 트리"""
         if top:
-            return todo_repo.create(self.con, title, category_id=self.category["id"])
+            return todo_repo.create(self.con, title)
         return todo_repo.create(self.con, title, parent_id=(parent or self.space)["id"])
 
     def _ask(self, title, task, answered=False):
@@ -64,10 +62,9 @@ class TreeFixture(unittest.TestCase):
 
 
 class ParentRuleTest(TreeFixture):
-    def test_child_takes_category_of_parent(self):
+    def test_child_hangs_under_parent(self):
         child = self._todo("API 초안")
         self.assertEqual(child["parent_id"], self.space["id"])
-        self.assertEqual(child["category_id"], self.space["category_id"])
         self.assertIsNone(child["workspace_id"])
 
     def test_parent_from_any_tree_is_allowed(self):
@@ -162,8 +159,7 @@ class ForestTest(TreeFixture):
         tree = self._tree(lone)
         self.assertEqual(tree["name"], "혼자")
         self.assertEqual([node["id"] for node in tree["children"]], [lone["id"]])
-        self.assertEqual(tree["category_id"], self.category["id"])
-        self.assertEqual(tree["category_name"], self.category["name"])
+        self.assertNotIn("category_name", tree)
 
     def test_nested_children_and_subtree_progress(self):
         root = self._todo("설계")
@@ -252,7 +248,7 @@ class ForestTest(TreeFixture):
         todo = self._todo("수정한 일")
         todo_repo.update(self.con, todo["id"], title="제목 고침")
         saved = self._reload(todo)["updated_at"]
-        context = graph_repo.create_context(self.con, "배경", category_id=self.category["id"])
+        context = graph_repo.create_context(self.con, "배경")
         nodes = {node["key"]: node for node in self._kids()}
         self.assertEqual(nodes[f"t{todo['id']}"]["updated_at"], saved)
         trees = todo_tree.forest(self.con)["trees"]
@@ -318,16 +314,14 @@ class ApiTest(TreeFixture):
         created = server.route(
             self.con, "POST", "/api/todos", {}, {"title": "API", "parent_id": root["id"]}
         )
-        self.assertEqual(created["category_id"], self.category["id"])
+        self.assertEqual(created["parent_id"], root["id"])
         payload = server.route(self.con, "GET", "/api/todo-trees", {}, {})
         self.assertIn(STATUS_PENDING_CONFIRM, payload["statuses"])
         tree = next(t for t in payload["trees"] if t["key"] == f"t{self.space['id']}")
         self.assertEqual(tree["children"][0]["children"][0]["children"][0]["id"], created["id"])
 
-    def test_create_top_level_todo_needs_a_category(self):
-        created = server.route(
-            self.con, "POST", "/api/todos", {}, {"title": "새 트리", "category_id": self.category["id"]}
-        )
+    def test_create_top_level_todo_with_title_only(self):
+        created = server.route(self.con, "POST", "/api/todos", {}, {"title": "새 트리"})
         self.assertIsNone(created["parent_id"])
         keys = [tree["key"] for tree in server.route(self.con, "GET", "/api/todo-trees", {}, {})["trees"]]
         self.assertIn(f"t{created['id']}", keys)
@@ -370,9 +364,8 @@ class CliTest(unittest.TestCase):
     def test_set_parent(self):
         # 할일 준비는 저장소로 — add-workspace·add-todo 명령은 없다
         con = connect()
-        dev = category_repo.get_by_name(con, "개발")["id"]
-        todo_repo.create(con, "설계", category_id=dev)
-        todo_repo.create(con, "구현", category_id=dev)
+        todo_repo.create(con, "설계")
+        todo_repo.create(con, "구현")
         todo_repo.create(con, "API", parent_id=1)
         code, out, _ = self.run_cli("set-parent", "3", "2")
         self.assertEqual(code, 0)
@@ -395,12 +388,11 @@ class MigrationTest(unittest.TestCase):
         self.assertNotIn(
             "parent_id", {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
         )
-        category_id = category_repo.list_all(con)[0]["id"]
-        space = workspace_repo.create(con, category_id, "결제 개편")
+        space = workspace_repo.create(con, "결제 개편")
         con.execute(
-            "INSERT INTO todos(category_id, workspace_id, title, status, sort_order,"
-            " created_at, updated_at) VALUES(?,?,?,?,?,?,?)",
-            (category_id, space["id"], "설계", "doing", 1, "2026-11-01", "2026-11-01"),
+            "INSERT INTO todos(workspace_id, title, status, sort_order,"
+            " created_at, updated_at) VALUES(?,?,?,?,?,?)",
+            (space["id"], "설계", "doing", 1, "2026-11-01", "2026-11-01"),
         )
         con.commit()
         before = dict(con.execute("SELECT * FROM todos").fetchone())

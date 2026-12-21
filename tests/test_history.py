@@ -6,7 +6,6 @@ import unittest
 
 from app.constants import HISTORY_FIRST_PROMPT_CHARS, HISTORY_HEAD_BYTES
 from app.errors import NotFound
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import history, transcript
@@ -174,16 +173,14 @@ class PastLinkTest(unittest.TestCase):
     def test_past_link_does_not_claim_the_todo(self):
         """끝난 세션 연결은 기록이지 착수 선언이 아니다 — 추정한 상태가 뒤집히면 안 된다"""
         con = temp_db()
-        category = category_repo.get_by_name(con, "개발")["id"]
-        todo = todo_repo.create(con, "글귀 수집", category_id=category)
+        todo = todo_repo.create(con, "글귀 수집")
         session_repo.register(con, "sess-live")
         session_repo.link_todo(con, "sess-live", todo["id"], claim=False)
         self.assertEqual(todo_repo.get(con, todo["id"])["status"], "todo")
 
     def test_normal_link_still_claims(self):
         con = temp_db()
-        category = category_repo.get_by_name(con, "개발")["id"]
-        todo = todo_repo.create(con, "글귀 수집", category_id=category)
+        todo = todo_repo.create(con, "글귀 수집")
         session_repo.register(con, "sess-live")
         session_repo.link_todo(con, "sess-live", todo["id"])
         self.assertEqual(todo_repo.get(con, todo["id"])["status"], "doing")

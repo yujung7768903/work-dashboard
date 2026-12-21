@@ -8,7 +8,6 @@ from app.constants import (
 )
 from app import progress
 from app.db import BLOCKED_EXTERNAL, CONDITION_PREFIX, meta_get, meta_set
-from app.repositories import categories as category_repo
 from app.repositories import labels as label_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -184,10 +183,9 @@ def _external_conditions(con, todo):
 
 def _classified_block(con, session, todo_id, linked=True):
     root = lineage.root_todo(con, todo_id) or todo_repo.get(con, todo_id)
-    category = category_repo.get(con, root["category_id"]) if root.get("category_id") else None
     lines = [
         BLOCK_OPEN.format(session=session["claude_session_id"], state=STATE_CLASSIFIED),
-        f"트리: #{root['id']} {root['title']}" + (f" ({category['name']})" if category else ""),
+        f"트리: #{root['id']} {root['title']}",
         "배경·목표(맨 위 할일 note):",
         root["note"] or "(미입력)",
         "할일:",
@@ -202,8 +200,6 @@ def _classified_block(con, session, todo_id, linked=True):
 
 
 def _unclassified_block(con, session):
-    categories = category_repo.list_all(con)
-    names = {row["id"]: row["name"] for row in categories}
     lines = [
         BLOCK_OPEN.format(session=session["claude_session_id"], state=STATE_UNCLASSIFIED),
         f"현재 위치: {session['cwd'] or '(알 수 없음)'}"
@@ -213,8 +209,7 @@ def _unclassified_block(con, session):
     active = lineage.open_roots(con, UNCLASSIFIED_TREE_LIMIT)
     if active:
         for root in active:
-            category_name = names.get(root["category_id"], "?")
-            lines.append(f"  {root['id']}. {root['title']} ({category_name})")
+            lines.append(f"  {root['id']}. {root['title']}")
     else:
         lines.append("  (없음)")
     lines.append(UNCLASSIFIED_GUIDE)

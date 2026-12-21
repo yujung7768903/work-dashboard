@@ -28,8 +28,6 @@ from app.constants import (
     REL_PARENT,
     REL_PRECEDES,
     REL_RELATED,
-    GTASKS_CLIENT_ID_ENV,
-    GTASKS_CLIENT_SECRET_ENV,
     HISTORY_DAY_CHOICES,
     LANGUAGES,
     PRECONDITION_HINT,
@@ -44,16 +42,12 @@ from app.db import connect, resolve_path
 from app import ranking, tracking
 from app.errors import DomainError, Validation
 from app.progress import cli as plan_cli
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
 from app.services import (
-    auto_classify,
     cleanup,
-    gtasks,
-    gtasks_auth,
     history,
     lineage,
     link_judge,
@@ -83,16 +77,6 @@ SESSION_ARG_HELP = (
 # 사용률 막대와 다른 줄에 그리므로 폭은 넉넉하다. 한글은 두 칸을 먹으니 줄 폭의 절반쯤
 STATUSLINE_TITLE_MAX = 40
 USAGE_CLI_DAYS = 7
-# 삭제를 먼저 보여준다 — 되돌리기 어려운 것부터 눈에 들어와야 한다
-GTASKS_ACTION_LABELS = (
-    ("deleted_local", "대시보드에서 삭제"),
-    ("deleted_remote", "구글에서 삭제"),
-    ("created_local", "폰에서 받아 새로 만듦"),
-    ("pulled", "폰이 최신이라 반영"),
-    ("created_remote", "구글로 새로 보냄"),
-    ("pushed", "대시보드가 최신이라 밀어넣음"),
-    ("skipped", "규칙에 막혀 건너뜀"),
-)
 COMPACT_UNITS = ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K"))
 SECONDS_PER_HOUR = 3600
 
@@ -117,10 +101,6 @@ def _build_parser():
     listing = sub.add_parser("ls", help="전체 트리 개요 (맨 위 할일별)")
     _add_json_flag(listing)
     listing.set_defaults(handler=_cmd_ls)
-
-    add_category = sub.add_parser("add-category")
-    add_category.add_argument("name")
-    add_category.set_defaults(handler=_cmd_add_category)
 
     set_parent = sub.add_parser(
         "set-parent", help="상위 할일 변경 (none 이면 트리 맨 위로)"
@@ -152,7 +132,6 @@ def _build_parser():
 
     add_context = sub.add_parser("add-context", help="맥락(할일은 아니지만 배경이 되는 묶음) 추가 — 트리의 맨 위")
     add_context.add_argument("title")
-    add_context.add_argument("--category", default=None, help="카테고리 이름")
     add_context.add_argument("--note", default=None)
     add_context.set_defaults(handler=_cmd_add_context)
 
@@ -181,10 +160,6 @@ def _build_parser():
         "--priority", default=None, help="1 이상 정수, 클수록 높음. '-' 를 주면 우선순위를 없앤다"
     )
     edit_todo.set_defaults(handler=_cmd_edit_todo)
-
-    remove_category = sub.add_parser("rm-category")
-    remove_category.add_argument("category_id", type=int)
-    remove_category.set_defaults(handler=_cmd_rm_category)
 
     sessions = sub.add_parser("sessions", help="활성 세션 목록")
     _add_json_flag(sessions)
@@ -267,24 +242,6 @@ def _build_parser():
     _add_json_flag(usage_cmd)
     usage_cmd.set_defaults(handler=_cmd_usage)
 
-    auth = sub.add_parser("gtasks-auth", help="구글 태스크 최초 인증 (1회)")
-    auth.add_argument(
-        "--client-id",
-        help=f"GCP 데스크톱 OAuth 클라이언트 id. 없으면 {GTASKS_CLIENT_ID_ENV} 환경변수",
-    )
-    auth.add_argument(
-        "--client-secret",
-        help=f"없으면 {GTASKS_CLIENT_SECRET_ENV} 환경변수. 히스토리에 남기지 않으려면 이쪽",
-    )
-    auth.set_defaults(handler=_cmd_gtasks_auth)
-
-    gsync = sub.add_parser("gtasks-sync", help="구글 태스크 양방향 동기화")
-    gsync.add_argument(
-        "--dry-run", action="store_true", help="무엇이 바뀔지만 보고 아무것도 쓰지 않음"
-    )
-    _add_json_flag(gsync)
-    gsync.set_defaults(handler=_cmd_gtasks_sync)
-
     judge_stale = sub.add_parser(
         "judge-stale", help="방치된 doing 을 모델이 읽고 done·무효·대기로 정리 (일 1회 크론)"
     )
@@ -318,16 +275,6 @@ def _build_parser():
     )
     _add_json_flag(cleanup_build)
     cleanup_build.set_defaults(handler=_cmd_cleanup_build)
-
-    auto_cls = sub.add_parser(
-        "auto-classify",
-        help="임시 카테고리 할일 일괄 분류 (기본은 판정만 보여주는 dry-run)",
-    )
-    auto_cls.add_argument(
-        "--apply", action="store_true", help="판정대로 실제로 적는다 (애매한 건은 그대로 남김)"
-    )
-    _add_json_flag(auto_cls)
-    auto_cls.set_defaults(handler=_cmd_auto_classify)
 
     context_cmd = sub.add_parser("context", help="할일 맥락(배경·목표·추가 요구) — 한 줄씩 쌓음")
     context_sub = context_cmd.add_subparsers(dest="context_op", required=True)
@@ -406,10 +353,6 @@ def _cmd_ls(con, args):
         print(f"{group['name']}  {group['done_count']}/{group['total_count']}")
         for todo in group["todos"]:
             print(f"  [{todo['status']}] {todo['id']}. {todo['title']}")
-
-
-def _cmd_add_category(con, args):
-    print(category_repo.create(con, args.name)["name"])
 
 
 def _cmd_set_parent(con, args):
@@ -517,12 +460,7 @@ def _cmd_edge(con, args):
 
 
 def _cmd_add_context(con, args):
-    category_id = None
-    if args.category:
-        category_id = category_repo.get_by_name(con, args.category)["id"]
-    context = graph_repo.create_context(
-        con, args.title, category_id=category_id, note=args.note
-    )
+    context = graph_repo.create_context(con, args.title, note=args.note)
     print(f"{CONTEXT_PREFIX}{context['id']} {context['title']}")
 
 
@@ -561,12 +499,6 @@ def _cmd_edit_todo(con, args):
     if "title" in fields:
         session_name.sync_todo(con, updated)
     print(f"{updated['id']}. {updated['title']}")
-
-
-def _cmd_rm_category(con, args):
-    """할일·워크스페이스가 남은 카테고리는 거부"""
-    category_repo.delete(con, args.category_id)
-    print("삭제됨")
 
 
 def _cmd_sessions(con, args):
@@ -767,40 +699,6 @@ def _cmd_usage(con, args):
         print(f"{day['date']}  {_compact(day['total'])} 토큰  ${day['cost_usd']}")
 
 
-def _cmd_gtasks_auth(con, args):
-    path = gtasks_auth.authorize(args.client_id, args.client_secret)
-    print(f"인증 정보 저장됨: {path}")
-    print("이제 dash.py gtasks-sync 로 동기화할 수 있습니다")
-
-
-def _cmd_gtasks_sync(con, args):
-    """되돌리기 어려운 삭제가 섞이므로 무엇을 했는지 건별로 남긴다"""
-    report = gtasks.run(con, dry_run=args.dry_run)
-    if report is None:
-        # cron 이 부르는 자리다. 꺼 뒀다고 실패로 처리하면 로그가 매번 시끄럽다
-        if args.as_json:
-            _emit_json({"enabled": False})
-        else:
-            print("연동이 꺼져 있어 아무것도 하지 않음 (설정 화면에서 켤 수 있습니다)")
-        return
-    if args.as_json:
-        _emit_json(report)
-        return
-    if args.dry_run:
-        print("[dry-run] 아무것도 쓰지 않음")
-    changed = False
-    for action, label in GTASKS_ACTION_LABELS:
-        items = report[action]
-        if not items:
-            continue
-        changed = True
-        print(f"{label} {len(items)}건")
-        for item in items:
-            print(f"  - {item}")
-    if not changed:
-        print("바뀐 것 없음")
-
-
 def _compact(value):
     for size, suffix in COMPACT_UNITS:
         if value >= size:
@@ -930,31 +828,6 @@ def _cmd_link_judge(con, args):
         v = report["verdict"]
         done = ", ".join(report["applied"]) or "연결 없음"
         print(f"{report['todo_id']}. {v['action']} #{v['target']} {v['kind']} {v['confidence']:.2f} → {done} — {v['reason']}")
-
-
-def _cmd_auto_classify(con, args):
-    report = auto_classify.run(con, apply=args.apply)
-    if args.as_json:
-        _emit_json(report)
-        return
-    items = report["items"]
-    print(f"학습한 할일 {report['training_size']}건 · 임시 카테고리 할일 {len(items)}건")
-    counts = {}
-    for item in items:
-        if item["category"]:
-            key = (item["category"], item["source"])
-            counts[key] = counts.get(key, 0) + 1
-    print("분류:")
-    for (category, source), count in sorted(counts.items(), key=lambda kv: -kv[1]):
-        print(f"  {category} {count}건 ({source})")
-    left = [item for item in items if not item["category"]]
-    print(f"미분류로 남김 {len(left)}건:")
-    for item in left:
-        print(f"  할일 #{item['id']} [{item['state']}] {item['text'][:60]} — {item['reason']}")
-    if report["applied"] is None:
-        print("dry-run — 적지 않았다. 적으려면 --apply")
-    else:
-        print(f"적용: 할일 {report['applied']['todos']}건")
 
 
 def _emit_json(payload):

@@ -9,8 +9,8 @@ T = "2026-12-20T00:00:00+00:00"
 
 def make_todo(con, todo_id):
     con.execute(
-        "INSERT OR IGNORE INTO todos(id, category_id, title, sort_order, created_at, updated_at)"
-        " VALUES(?, 1, 't', 1, ?, ?)",
+        "INSERT OR IGNORE INTO todos(id, title, sort_order, created_at, updated_at)"
+        " VALUES(?, 't', 1, ?, ?)",
         (todo_id, T, T),
     )
 

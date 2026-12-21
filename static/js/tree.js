@@ -38,7 +38,6 @@ import { todoKebab } from "./task-menu.js";
 const VIEW_KEY = "tree-view";
 const HIDE_KEY = "tree-hide-done";
 const PANEL_KEY = "tree-panel-width";
-const CATEGORY_KEY = "tree-add-category";
 const VIEW_LIST = "list";
 const VIEW_TODOS = "todos";
 const VIEW_MAP = "map";
@@ -196,40 +195,23 @@ function bindControls() {
   bindQuickAdd();
 }
 
-// 맨 위 새 할일(= 새 트리). 상위가 없으니 카테고리를 함께 고른다 — 고른 카테고리는 기억해 둔다.
-// 카테고리 목록은 뒤에 채운다 — 못 받아도 트리는 그려야 한다(고를 것이 없으면 추가만 막힌다)
+// 맨 위 새 할일(= 새 트리)
 function bindQuickAdd() {
   const form = byId("tree-add");
-  const select = byId("tree-add-category");
   const input = byId("tree-add-title");
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const title = input.value.trim();
-    if (!title || !select.value) return;
-    writeStore(CATEGORY_KEY, select.value);
+    if (!title) return;
     input.disabled = true;
     try {
-      await api.createTodo({ title, category_id: Number(select.value) });
+      await api.createTodo({ title });
       input.value = "";
     } finally {
       input.disabled = false;
       await reload();
     }
   });
-  api
-    .getCategories()
-    .then((categories) => {
-      const saved = readStore(CATEGORY_KEY);
-      select.replaceChildren(
-        ...categories.map((category) => {
-          const option = element("option", null, category.name);
-          option.value = String(category.id);
-          option.selected = option.value === saved;
-          return option;
-        })
-      );
-    })
-    .catch(() => {});
 }
 
 function syncControls() {
@@ -293,7 +275,6 @@ function rowBlock(tree) {
   row.setAttribute("role", "button");
   if (tree.complete) row.dataset.status = DONE;
   if (panel?.treeId === id) row.classList.add("active");
-  if (tree.category_color) row.style.setProperty("--cat", tree.category_color);
 
   const open = expanded.has(id);
   const toggle = element("button", "icon-btn tree-expand");
@@ -316,10 +297,9 @@ function rowBlock(tree) {
   if (todo) name.append(element("span", "tree-kid-id", `#${head.id}`), rankBadge(head, listTop));
   name.append(element("span", "tree-row-title", treeName));
   name.title = treeName;
-  const category = element("span", "tree-row-cat", tree.category_name ?? "");
 
   const menu = todo ? todoKebab(head, (fields) => updateTodo(head.id, fields)) : element("span");
-  row.append(toggle, name, category, progressCell(tree.progress), countsCell(tree), waitingCell(tree), menu);
+  row.append(toggle, name, progressCell(tree.progress), countsCell(tree), waitingCell(tree), menu);
   const choose = () => openPanel(id, null);
   row.addEventListener("click", choose);
   row.addEventListener("keydown", (event) => {
@@ -545,12 +525,11 @@ function rankBadge(node, top) {
   return rank;
 }
 
-// 트리 이름 하나. 카테고리 색 점 + 이름. 누르면 그 트리에서 이 할일을 보인다
+// 트리 이름 하나. 점 + 이름. 누르면 그 트리에서 이 할일을 보인다
 function treeChip(node, home, tree, shownIn) {
   const name = tree.name ?? t("common.unassigned");
   const chip = element("button", "tree-todo-tree");
   chip.type = "button";
-  if (tree.color) chip.style.setProperty("--cat", tree.color);
   if (tree.proposed) chip.dataset.proposed = "";
   chip.setAttribute("aria-pressed", String(shownIn === tree.id));
   chip.append(element("span", "tree-todo-dot"), element("span", "tree-todo-tree-name", name));

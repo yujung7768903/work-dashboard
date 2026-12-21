@@ -4,28 +4,23 @@
 (11-11~16 비매니저 보조 99개 중 83개) 트리에서 그 일과 맥락이 통째로 사라졌다. 그래서 띄우는 쪽이:
 1) 출처(원래 세션·매니저 할일)를 남기고 — 원래 세션이 잡고 있던 할일이 새 할일의 상위(계기) 제안이 된다
 2) 수행 행으로 잇는다 — 세부 할일(item_id)을 주면 그 항목의 수행, 매니저 할일에서 띄웠으면 그 할일에 claim,
-   둘 다 아니면 할일을 새로 만들어 claim. 새 할일의 카테고리는 원래 세션 할일의 것, 모르면 임시 카테고리.
+   둘 다 아니면 할일을 새로 만들어 claim
 매니저는 이 모듈을 import 해 부른다(~/work/manager manager.py _launch)
 """
 import re
 
 from app.constants import (
-    SPAWN_FALLBACK_CATEGORY,
     SPAWN_NOTE_CHARS,
-    SPAWN_PROVISIONAL_LINE,
     SPAWN_TODO_MARK,
 )
 from app import progress
 from app.db import UNIFIED_FLAG, meta_get
-from app.errors import NotFound, Validation
-from app.repositories import categories as category_repo
+from app.errors import Validation
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import auto_classify
 
 HELPER_PREFIX = re.compile(r"^보조\d+\s*\|\s*")
-PROVISIONAL_LINE = SPAWN_PROVISIONAL_LINE
 
 
 def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task_id=None, detail=None, item_id=None):
@@ -48,7 +43,6 @@ def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task
     todo = todo_repo.create(
         con,
         clean_title(title),
-        category_id=origin["category_id"] if origin else _guessed_category(con, title, detail),
         note=_note(origin, manager_task_id, detail),
     )
     session_repo.link_todo(con, claude_session_id, todo["id"])
@@ -89,8 +83,6 @@ def _note(origin, manager_task_id, detail):
     lines = [f"{SPAWN_TODO_MARK} 매니저가 띄운 보조 세션의 일."]
     if origin:
         lines.append(f"자리: 원래 세션의 할일 #{origin['id']} 을 따름")
-    else:
-        lines.append(PROVISIONAL_LINE)
     if manager_task_id:
         lines.append(f"매니저 할일 {manager_task_id}")
     text = (detail or "").strip()
@@ -98,22 +90,3 @@ def _note(origin, manager_task_id, detail):
         lines.append(text[:SPAWN_NOTE_CHARS] + ("…" if len(text) > SPAWN_NOTE_CHARS else ""))
     return "\n".join(lines)
 
-
-def _guessed_category(con, title, detail):
-    """원래 세션이 없을 때 할일을 둘 카테고리. 제목·지시가 확실히 가리키는 카테고리가 있으면 그것,
-    애매하면 대체 카테고리. 어느 쪽이든 임시 자리라 세션이 분류하면 그곳으로 옮겨진다"""
-    guessed = auto_classify.category_for_new_todo(con, clean_title(title), detail or "")
-    if guessed["category"]:
-        try:
-            return category_repo.get_by_name(con, guessed["category"])["id"]
-        except NotFound:
-            pass
-    return _fallback_category(con)
-
-
-def _fallback_category(con):
-    try:
-        return category_repo.get_by_name(con, SPAWN_FALLBACK_CATEGORY)["id"]
-    except NotFound:
-        # 사용자가 그 카테고리를 지웠으면 맨 앞 카테고리 — 할일은 카테고리 없이 만들 수 없다
-        return category_repo.list_all(con)[0]["id"]

@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 
 import server
 from app.errors import Conflict, NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
@@ -67,8 +66,7 @@ class Fixture(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.root, "proj"))
         self.con = temp_db()
-        category = category_repo.list_all(self.con)[0]
-        space = workspace_repo.create(self.con, category["id"], "작업 대시보드")
+        space = workspace_repo.create(self.con, "작업 대시보드")
         self.todo = todo_repo.create(self.con, "CORS 제한", workspace_id=space["id"])
         self.other = todo_repo.create(self.con, "다른 할일", workspace_id=space["id"])
         self.live = {}

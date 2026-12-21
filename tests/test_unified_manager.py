@@ -8,7 +8,6 @@ from unittest import mock
 from app.constants import EDGE_CONFIRMED, NODE_TODO, REL_PRECEDES
 from app import progress
 from app.db import UNIFIED_FLAG, meta_set
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -23,12 +22,11 @@ class Fixture(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
         meta_set(self.con, UNIFIED_FLAG)
-        self.category = category_repo.list_all(self.con)[0]
         # 매니저 DB 가 없는 매니저 레포 — 통합 뒤에는 읽지 않아야 한다
         self.home = tempfile.mkdtemp()
 
     def todo(self, title, priority=None, status="todo", **mgr):
-        row = todo_repo.create(self.con, title, category_id=self.category["id"])
+        row = todo_repo.create(self.con, title)
         sets = {"status": status, "priority": priority}
         for key, value in mgr.items():
             sets[key if key in ("role", "parent_id", "completed_at") else f"mgr_{key}"] = value
@@ -134,7 +132,7 @@ class CandidatesTest(Fixture):
         self.assertEqual([item["id"] for item in result["items"]], [top, mid, extra])
         self.assertEqual(result["waiting"], 6)
         self.assertEqual(result["items"][0]["priority_max"], 9)
-        self.assertEqual(result["items"][0]["category_name"], self.category["name"])
+        self.assertNotIn("category_name", result["items"][0])
         # 질문을 기다리는 할일·외부 조건 대기는 후보가 아니다
         progress.set_status(self.con, decision, "done")
         result = candidates.snapshot(self.con, limit=20)

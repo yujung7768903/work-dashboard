@@ -8,7 +8,6 @@ from unittest import mock
 
 import dash
 from app import progress, tracking
-from app.repositories import categories as category_repo
 from app.repositories import todos as todo_repo
 from app.ranking import contexts as ranking_contexts
 from app.tracking import tracker
@@ -46,7 +45,6 @@ def merged(number, head="worktree-x", at="2026-12-20T02:00:00Z", sha="abc1234"):
 class TrackerTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]["id"]
         self.sid = self.con.execute(
             "INSERT INTO sessions(claude_session_id, cwd, git_branch, started_at, last_seen_at) VALUES(?,?,?,?,?)",
             ("s1", f"{REPO}/.claude/worktrees/x", "worktree-x", T, T)).lastrowid
@@ -54,7 +52,7 @@ class TrackerTest(unittest.TestCase):
         tracker._SLUGS[REPO] = SLUG
 
     def _todo(self, title="일"):
-        return todo_repo.create(self.con, title, category_id=self.category)["id"]
+        return todo_repo.create(self.con, title)["id"]
 
     def _claim(self, tid, at=T):
         run = progress.claim(self.con, self.sid, tid, f"{REPO}/.claude/worktrees/x")
@@ -209,8 +207,7 @@ class TrackerTest(unittest.TestCase):
 class PrereqTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        category = category_repo.list_all(self.con)[0]["id"]
-        self.tid = todo_repo.create(self.con, "배포 뒤 확인", category_id=category)["id"]
+        self.tid = todo_repo.create(self.con, "배포 뒤 확인")["id"]
         self.con.execute("UPDATE todos SET mgr_blocked='external', mgr_notified_at=? WHERE id=?", (T, self.tid))
         self.con.commit()
         ranking_contexts.add(self.con, self.tid, "manager", "[조건] 12-23 정기 배포가 끝나면")
@@ -246,8 +243,7 @@ class TrackCliTest(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
         self.con = temp_db(self.path)
-        category = category_repo.list_all(self.con)[0]["id"]
-        todo_repo.create(self.con, "판정 없는 일", category_id=category)
+        todo_repo.create(self.con, "판정 없는 일")
 
     def test_track_spawns_rank_without_waiting(self):
         out = io.StringIO()

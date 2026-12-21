@@ -331,35 +331,11 @@ button:disabled { color: var(--line); cursor: default; }
 }
 #todo-view button.active { background: var(--softer); color: var(--accent); }
 
-/* 카테고리 색을 쓰는 요소들. --cat 은 JS 가 인라인으로 덮고, 없으면 기본값 */
-.group, .ws-card, .kanban-card { --cat: #aab0c4; }  /* 분류 전 = 옅은 회색 */
-.cat-pill { --cat: #4e5468; }               /* 전체 라벨 = 중립 회색 */
-.group, .ws-card, .kanban-card, .cat-pill {
+/* 카드 상단·색띠 색 */
+.group, .ws-card, .kanban-card { --cat: #aab0c4; }
+.group, .ws-card, .kanban-card {
   --cat-bg: color-mix(in srgb, var(--cat) var(--cat-mix), var(--surface));
   --cat-ink: color-mix(in srgb, var(--cat) 72%, var(--fg));
-}
-
-/* 카테고리 라벨 필터. 고른 라벨만 색이 채워지므로 한눈에 구분된다 */
-#category-filter { display: flex; gap: var(--sp-8); flex-wrap: wrap; margin: var(--gap) 0; }
-/* 배경은 롱핸드로. button 의 background 단축 속성과 섞이지 않게 한다 */
-/* --on-cat: 카테고리 색 위에 얹을 글자색. 고른 라벨은 색이 진해지므로
-   '전체' 라벨과 똑같이 전부 흰 글씨로 통일한다 */
-.cat-pill {
-  --on-cat: #fff;
-  padding: var(--sp-8) var(--sp-16); border-radius: var(--r-pill);
-  background-color: var(--cat-bg); color: var(--cat-ink);
-  font-weight: 600; font-size: var(--fs-sm);
-}
-.cat-pill:hover:not(.active) {
-  background-color: color-mix(in srgb, var(--cat) 26%, var(--surface));
-}
-/* 선택된 라벨만 카테고리 색을 그대로 채운다. hover 해도 그대로 둔다 —
-   :hover 를 같이 적어야 일반 button:hover 규칙(0,2,1)을 명시도(0,3,0)로 이긴다.
-   안 그러면 고른 라벨에 마우스를 얹었을 때 회색으로 덮여 선택이 안 보인다 */
-.cat-pill.active,
-.cat-pill.active:hover {
-  background-color: var(--cat); color: var(--on-cat);
-  box-shadow: var(--shadow-press);
 }
 
 /* 세로 화면은 1컬럼, 넓으면 2컬럼. 간격은 grid gap 이 담당하므로 카드 세로 마진 없음 */
@@ -425,7 +401,6 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
   background: var(--surface); border-radius: var(--r-card);
   box-shadow: var(--shadow-card);
 }
-/* 카드 상단 배경은 그 워크스페이스의 카테고리 색 */
 /* 라운딩은 summary 가 직접 가짐. 접혀 있으면 아래 모서리까지 둥글게 */
 .group > summary {
   padding: var(--sp-12) var(--pad-card); cursor: grab;
@@ -760,8 +735,7 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
 .dir-browse-primary { background: var(--accent); color: #fff; }
 .dir-browse-primary:hover { background: color-mix(in srgb, var(--accent) 85%, black); }
 
-/* ── 설정 (카테고리·라벨) ─────────────────────────────────────────────────── */
-/* 두 목록이 한 화면에 겹치므로 무엇의 목록인지 제목으로 가른다 */
+/* ── 설정 (라벨) ─────────────────────────────────────────────────── */
 .set-head { margin: var(--gap) 0 var(--sp-8); font-size: var(--fs-body); font-weight: 700; }
 .set-head:first-child { margin-top: 0; }
 .set-list { list-style: none; padding: 0; margin: 0; }
@@ -771,84 +745,6 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow-card);
 }
 .set-list li > input:not([type="color"]) { flex: 1 1 8em; }
-/* 구글 태스크 연동 ─────────────────────────────────────────────── */
-/* 제목 줄에 스위치와 경고가 함께 선다. 경고는 오른쪽 끝으로 밀어 제목과 안 붙게 한다 */
-#gtasks-head { display: flex; align-items: center; gap: var(--sp-8); }
-#gtasks-warn {
-  margin-left: auto; font-size: var(--fs-sm); font-weight: 600; color: var(--warn);
-}
-.set-card {
-  padding: var(--sp-12); background: var(--surface);
-  border-radius: var(--r-card); box-shadow: var(--shadow-card);
-}
-/* 연동 전 안내. 카드를 비워 두면 고장인지 아직 안 켠 것인지 구분이 안 된다 */
-.gt-empty { color: var(--muted); font-size: var(--fs-sm); margin: 0 0 var(--sp-12); }
-.gt-row {
-  display: flex; align-items: center; gap: var(--sp-8);
-  padding: var(--sp-8) 0; border-bottom: 1px solid var(--line);
-}
-.gt-row:last-of-type { border-bottom: none; }
-.gt-row .name { flex: 1; min-width: 0; }
-/* 꺼져 있으면 값은 그대로 두고 회색으로만 눌러 둔다 — 무엇이 켜져 있었는지 계속 보인다 */
-.set-card.off .gt-row .name { color: var(--muted); }
-.gt-foot {
-  display: flex; align-items: center; gap: var(--sp-8);
-  margin-top: var(--sp-12); font-size: var(--fs-sm); color: var(--muted);
-}
-/* 첫 버튼만 밀어야 뒤따르는 버튼이 그 옆에 붙는다. 전부에 걸면 저마다 남은 공간을
-   나눠 먹어 버튼들이 줄 전체에 흩어진다 */
-.gt-foot button:first-of-type { margin-left: auto; }
-/* 카테고리를 맞추는 동안 도는 표시. 몇 초 걸리는지 알 수 없어 진행률이 아니라 원형이다 */
-/* span 이라 inline-block 을 안 주면 width·height 가 무시돼 테두리만 남은 막대가 된다 */
-.gt-spin {
-  display: inline-block; width: var(--sp-16); height: var(--sp-16); flex: none;
-  border: 2px solid var(--line); border-top-color: var(--accent);
-  border-radius: var(--r-pill); animation: gt-turn 0.7s linear infinite;
-}
-/* 도는 동안에도 무엇을 누른 것인지 읽혀야 한다 — disabled 기본색은 면과 거의 같아
-   글자가 통째로 사라진다. :disabled 를 함께 걸어 그 규칙보다 구체적으로 만든다 */
-button.busy:disabled {
-  display: inline-flex; align-items: center; gap: var(--sp-8); color: var(--muted);
-}
-@keyframes gt-turn { to { transform: rotate(360deg); } }
-/* 팝업 둘. 위 팝업들과 같은 외양을 쓴다 — 팝업이 여러 종류로 보일 이유가 없다.
-   [open] 없이 쓰면 display 가 dialog:not([open]) 의 display:none 을 이겨서
-   닫힌 팝업이 문서 맨 아래에 빈 상자로 남는다 */
-#gtasks-auth[open], #gtasks-plan[open] {
-  position: fixed; inset: 0; margin: auto; display: block;
-  width: min(520px, calc(100vw - var(--sp-24))); max-height: 80vh; overflow: auto;
-  padding: var(--sp-20); border: none; border-radius: var(--r-card);
-  background: var(--surface); color: var(--fg); box-shadow: var(--shadow-pop);
-}
-#gtasks-auth::backdrop, #gtasks-plan::backdrop { background: rgba(0, 23, 51, 0.45); }
-html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
-/* 전역 form 은 한 줄 flex 라 [hidden] 을 이긴다 — 단계를 숨겨도 그대로 보인다.
-   .switch[hidden] 과 같은 함정이다 */
-#gtasks-auth form, #gtasks-plan form { display: block; margin: 0; }
-#gtasks-auth form[hidden] { display: none; }
-#gtasks-auth h3, #gtasks-plan h3 { margin: 0 0 var(--sp-12); font-size: var(--fs-body); }
-/* 자격증명은 구글 콘솔을 거쳐야 나온다. 순서를 번호로 보여줘야 어디까지 했는지 안다 */
-.gt-steps { margin: 0 0 var(--sp-12); padding-left: var(--sp-20); line-height: 1.7; }
-.gt-steps li { margin-bottom: var(--sp-4); }
-/* 전역 a 규칙이 없어 두면 브라우저 기본 파랑(#0000ee)이 뜬다 — 팔레트와 어긋나고
-   어두운 테마에서는 배경에 묻힌다 */
-.gt-steps a { color: var(--accent); }
-.gt-field { display: block; margin-bottom: var(--sp-12); }
-.gt-field span { display: block; margin-bottom: var(--sp-4); font-size: var(--fs-sm); }
-.gt-field input { width: 100%; }
-#gtasks-plan-list h4 {
-  margin: var(--sp-16) 0 var(--sp-4); font-size: var(--fs-sm); color: var(--muted);
-}
-#gtasks-plan-list h4:first-child { margin-top: 0; }
-.gt-pick {
-  display: flex; align-items: center; gap: var(--sp-8);
-  padding: var(--sp-4) 0; cursor: pointer;
-}
-/* 건수가 오른쪽에 줄맞춰 서야 대시보드와 구글의 크기 차이가 한눈에 보인다 */
-.gt-count { margin-left: auto; font-size: var(--fs-sm); color: var(--muted); }
-.gt-line { margin: 0 0 var(--sp-8); }
-.gt-note { margin: 0 0 var(--sp-8); font-size: var(--fs-sm); color: var(--muted); }
-.gt-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
 /* 색 견본은 둥근 사각형으로. 브라우저 기본 여백을 없앤다 */
 .set-list input[type="color"] {
   width: var(--sp-32); height: var(--sp-32); padding: 0;
@@ -1120,14 +1016,13 @@ html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
 }
 /* 줄 제목을 카드 기준으로 보일 때 앞에 붙는 트리(워크스페이스) 칩 */
 .mgr-tree-chip {
-  --cat: var(--muted);
   display: inline-flex; align-items: center; gap: var(--sp-4);
   margin-right: var(--sp-8); padding: 0 var(--sp-8); border-radius: var(--r-pill);
   font-size: var(--fs-sm); font-weight: 600; color: var(--muted);
   background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
 .mgr-tree-chip::before {
-  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cat);
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
 }
 .mgr-pop-sec { margin-top: var(--sp-16); }
 .mgr-pop-title { margin: 0 0 var(--sp-8); font-size: var(--fs-sm); font-weight: 700; }
@@ -1149,38 +1044,6 @@ html:has(#gtasks-auth[open]), html:has(#gtasks-plan[open]) { overflow: hidden; }
 /* 판까지는 어느 쪽이든 8. 힌트 줄이 뒤따를 때만 4 로 붙인다 — 힌트는 제목의 일부다.
    판 쪽에 margin 을 더하는 방법은 안 된다. 형제 margin 은 합쳐지지 않고 큰 쪽만 남는다 */
 .ar-head:has(+ .ar-hint) { margin-bottom: var(--sp-4); }
-
-/* ── 켜기·끄기 스위치 (구글 연동) ───────────────────────────────────────── */
-/* 활성 여부 표시 겸 조작. 켜짐이 곧 스위치라 상태와 스위치를 따로 두지 않는다.
-   체크박스는 숨기고 접근성만 남긴다 — 키보드·스크린리더는 그대로 동작한다 */
-.switch {
-  display: inline-flex; align-items: center; gap: var(--sp-4);
-  flex: none; cursor: pointer;
-}
-/* display 를 지정하면 브라우저 기본 [hidden] 규칙을 덮어써서 hidden=true 여도 그려진다.
-   연동 전에 스위치가 보이면 누를 수 없는 것을 누르게 된다 */
-.switch[hidden] { display: none; }
-.switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.switch .track {
-  position: relative; width: 26px; height: 14px; flex: none;
-  border-radius: var(--r-pill); background: var(--muted); transition: background 0.12s;
-}
-.switch .track::after {
-  content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px;
-  border-radius: var(--r-pill); background: var(--surface); transition: transform 0.12s;
-}
-.switch input:checked + .track { background: var(--accent); }
-.switch input:checked + .track::after { transform: translateX(12px); }
-.switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* 끈 동안에도 값은 그대로 두고 조작만 막는다. 회색이 '지금은 못 누른다'는 유일한 신호다 */
-.switch input:disabled + .track { background: var(--line); }
-.switch input:disabled ~ .state { color: var(--line); }
-.switch:has(input:disabled) { cursor: default; }
-/* 글자는 상태에서 파생시킨다 — JS 가 따로 갱신하지 않아 어긋날 자리가 없다 */
-.switch .state { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
-.switch .state::after { content: "OFF"; }
-.switch input:checked ~ .state { color: var(--accent); }
-.switch input:checked ~ .state::after { content: "ON"; }
 
 /* ── 착수 조건 체크리스트 (상세 팝업) ─────────────────────────────────────── */
 .cond-list { list-style: none; margin: var(--sp-4) 0 0; padding: 0; }
@@ -1618,7 +1481,6 @@ html:has(#dir-browse-modal[open]) {
   --shadow-press: 0 1px 2px rgba(0, 0, 0, 0.4);
   --cat-mix: 28%;
 }
-:where([data-theme="dark"]) .cat-pill { --cat: #8b95a1; --on-cat: #14181d; }
 :where([data-theme="dark"]) :is(.group, .ws-card, .kanban-card) { --cat: #444a5c; }
 :where([data-theme="dark"]) button { background-color: #2a2e3f; }
 :where([data-theme="dark"]) button:hover:not(:disabled) { background-color: #343950; }

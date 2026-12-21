@@ -284,10 +284,9 @@ def current_cards(con, claude_session_ids):
     marks = ",".join("?" * len(claude_session_ids))
     rows = con.execute(
         f"""SELECT s.claude_session_id AS session_id, t.id AS todo_id, t.title AS title,
-                   t.status AS status, t.priority AS priority, c.color AS category_color
+                   t.status AS status, t.priority AS priority
             FROM sessions s
             JOIN todos t ON t.id = (SELECT t.id {LATEST_LINKED})
-            LEFT JOIN categories c ON c.id = t.category_id
             WHERE s.claude_session_id IN ({marks})""",
         tuple(claude_session_ids),
     )

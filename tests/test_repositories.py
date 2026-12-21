@@ -1,21 +1,16 @@
-import sqlite3
 import unittest
 
 from app import ordering
 from app.constants import (
-    CATEGORY_PALETTE,
-    SEED_CATEGORIES,
     STATUS_DOING,
     STATUS_DONE,
     STATUS_TODO,
     WORKSPACE_ACTIVE,
 )
-from app.db import connect
-from app.errors import Conflict, NotFound, Validation
-from app.repositories import categories as category_repo
+from app.errors import NotFound, Validation
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
-from tests.support import temp_db, temp_db_path
+from tests.support import temp_db
 
 STALE_STAMP = "2000-01-01T00:00:00+00:00"
 MISSING_ID = 9999
@@ -28,21 +23,8 @@ class SchemaTest(unittest.TestCase):
             row["name"]
             for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        self.assertTrue({"categories", "workspaces", "todos"} <= names)
-
-    def test_seeds_default_categories(self):
-        con = temp_db()
-        rows = con.execute("SELECT name FROM categories ORDER BY sort_order").fetchall()
-        self.assertEqual([row["name"] for row in rows], list(SEED_CATEGORIES))
-
-    def test_seed_runs_only_once(self):
-        path = temp_db_path()
-        con = temp_db(path)
-        con.execute("DELETE FROM categories WHERE name=?", (SEED_CATEGORIES[0],))
-        con.commit()
-        reopened = connect(path)
-        count = reopened.execute("SELECT COUNT(*) AS n FROM categories").fetchone()["n"]
-        self.assertEqual(count, len(SEED_CATEGORIES) - 1)
+        self.assertTrue({"workspaces", "todos"} <= names)
+        self.assertNotIn("categories", names)
 
     def test_wal_mode_enabled(self):
         con = temp_db()
@@ -53,148 +35,58 @@ class SchemaTest(unittest.TestCase):
 class OrderingTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.con.execute("DELETE FROM categories")
+        self.con.execute("DELETE FROM labels")
         for order, name in enumerate(["a", "b", "c"], start=1):
             self.con.execute(
-                "INSERT INTO categories(name, sort_order, created_at) VALUES(?,?,?)",
+                "INSERT INTO labels(name, sort_order, created_at) VALUES(?,?,?)",
                 (name, order, STALE_STAMP),
             )
         self.con.commit()
 
     def _orders(self):
         rows = self.con.execute(
-            "SELECT name, sort_order FROM categories ORDER BY sort_order"
+            "SELECT name, sort_order FROM labels ORDER BY sort_order"
         ).fetchall()
         return [(row["name"], row["sort_order"]) for row in rows]
 
     def test_next_order_is_last_plus_one(self):
-        self.assertEqual(ordering.next_order(self.con, "categories", "1=1", ()), 4)
+        self.assertEqual(ordering.next_order(self.con, "labels", "1=1", ()), 4)
 
     def test_next_order_on_empty_range_is_first(self):
-        self.con.execute("DELETE FROM categories")
+        self.con.execute("DELETE FROM labels")
         self.con.commit()
-        self.assertEqual(ordering.next_order(self.con, "categories", "1=1", ()), 1)
+        self.assertEqual(ordering.next_order(self.con, "labels", "1=1", ()), 1)
 
     def test_reorder_reassigns_one_to_n(self):
         ids = [
             row["id"]
-            for row in self.con.execute("SELECT id FROM categories ORDER BY name DESC")
+            for row in self.con.execute("SELECT id FROM labels ORDER BY name DESC")
         ]
-        ordering.reorder(self.con, "categories", ids, "1=1", ())
+        ordering.reorder(self.con, "labels", ids, "1=1", ())
         self.assertEqual(self._orders(), [("c", 1), ("b", 2), ("a", 3)])
 
     def test_reorder_rejects_foreign_id(self):
         with self.assertRaises(Validation):
-            ordering.reorder(self.con, "categories", [MISSING_ID], "1=1", ())
+            ordering.reorder(self.con, "labels", [MISSING_ID], "1=1", ())
 
     def test_reorder_rejects_partial_id_set(self):
-        one = self.con.execute("SELECT id FROM categories LIMIT 1").fetchone()["id"]
+        one = self.con.execute("SELECT id FROM labels LIMIT 1").fetchone()["id"]
         with self.assertRaises(Validation):
-            ordering.reorder(self.con, "categories", [one], "1=1", ())
-
-
-class CategoryRepoTest(unittest.TestCase):
-    def setUp(self):
-        self.con = temp_db()
-
-    def test_create_appends_to_end(self):
-        created = category_repo.create(self.con, "신규")
-        self.assertEqual(created["name"], "신규")
-        self.assertEqual(created["sort_order"], len(SEED_CATEGORIES) + 1)
-
-    def test_rejects_bad_input(self):
-        """거부 조건이 한자리에 모여 있다. 새 제약이 생기면 여기에 한 줄 추가한다"""
-        ops = category_repo.get_by_name(self.con, "운영")["id"]
-        for exc, why, call in (
-            (Conflict, "이미 있는 이름으로 생성",
-             lambda: category_repo.create(self.con, SEED_CATEGORIES[0])),
-            (Validation, "빈 이름", lambda: category_repo.create(self.con, "   ")),
-            (NotFound, "없는 id 조회", lambda: category_repo.get(self.con, MISSING_ID)),
-            (Validation, "색 형식 오류",
-             lambda: category_repo.update(self.con, ops, color="red")),
-            (Validation, "고칠 필드 없음", lambda: category_repo.update(self.con, ops)),
-        ):
-            with self.subTest(why=why):
-                with self.assertRaises(exc):
-                    call()
-
-    def test_get_by_name_finds_seeded(self):
-        self.assertEqual(category_repo.get_by_name(self.con, "개발")["name"], "개발")
-
-    def test_seeded_category_gets_palette_color(self):
-        self.assertEqual(category_repo.get_by_name(self.con, "개발")["color"], CATEGORY_PALETTE[0])
-
-    def test_created_category_gets_next_palette_color(self):
-        created = category_repo.create(self.con, "신규")
-        expected = CATEGORY_PALETTE[len(SEED_CATEGORIES) % len(CATEGORY_PALETTE)]
-        self.assertEqual(created["color"], expected)
-
-    def test_update_sets_color_without_touching_name(self):
-        target = category_repo.get_by_name(self.con, "운영")
-        updated = category_repo.update(self.con, target["id"], color="#AABBCC")
-        self.assertEqual(updated["color"], "#aabbcc")
-        self.assertEqual(updated["name"], "운영")
-
-    def test_delete_without_occupants_needs_no_confirm(self):
-        """붙은 게 없으면 되묻지 않고 바로 지운다"""
-        target = category_repo.get_by_name(self.con, "운영")
-        category_repo.delete(self.con, target["id"])
-        with self.assertRaises(NotFound):
-            category_repo.get(self.con, target["id"])
-
-    def test_delete_rejects_workspace_occupants(self):
-        """워크스페이스·할일은 옮겨야 한다"""
-        target = category_repo.get_by_name(self.con, "운영")
-        workspace_repo.create(self.con, target["id"], "잔류")
-        with self.assertRaises(Conflict):
-            category_repo.delete(self.con, target["id"])
-
-    def test_style_columns_backfill_on_legacy_db(self):
-        """색 컬럼이 없던 DB 를 열면 팔레트 색으로 채워짐"""
-        path = temp_db_path()
-        legacy = sqlite3.connect(path)
-        legacy.executescript(
-            "CREATE TABLE categories(id INTEGER PRIMARY KEY AUTOINCREMENT,"
-            " name TEXT NOT NULL UNIQUE, sort_order INTEGER NOT NULL,"
-            " created_at TEXT NOT NULL);"
-            "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-            "INSERT INTO categories(name, sort_order, created_at)"
-            " VALUES('개발', 1, '2026-01-01T00:00:00+00:00');"
-            "INSERT INTO meta(key, value)"
-            " VALUES('categories_seeded', '2026-01-01T00:00:00+00:00');"
-        )
-        legacy.commit()
-        legacy.close()
-
-        self.assertEqual(category_repo.get_by_name(temp_db(path), "개발")["color"], CATEGORY_PALETTE[0])
-
-
-    def test_delete_rejects_non_empty_category(self):
-        target = category_repo.get_by_name(self.con, "개발")
-        self.con.execute(
-            "INSERT INTO todos(category_id, title, status, sort_order, created_at, updated_at)"
-            " VALUES(?,?,?,?,?,?)",
-            (target["id"], "남은 할일", STATUS_TODO, 1, STALE_STAMP, STALE_STAMP),
-        )
-        self.con.commit()
-        with self.assertRaises(Conflict):
-            category_repo.delete(self.con, target["id"])
+            ordering.reorder(self.con, "labels", [one], "1=1", ())
 
 
 class WorkspaceRepoTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
 
     def test_create_defaults_to_active(self):
-        created = workspace_repo.create(self.con, self.dev, "KT 동시성")
+        created = workspace_repo.create(self.con, "KT 동시성")
         self.assertEqual(created["status"], WORKSPACE_ACTIVE)
         self.assertEqual(created["sort_order"], 1)
 
     def test_create_stores_four_context_fields(self):
         created = workspace_repo.create(
             self.con,
-            self.dev,
             "KT 동시성",
             background="엑셀 동시 저장 충돌",
             purpose="서버사이드 차단",
@@ -205,12 +97,10 @@ class WorkspaceRepoTest(unittest.TestCase):
         self.assertEqual(created["considerations"], "웹소켓 영향 확인")
 
     def test_rejects_bad_input(self):
-        created = workspace_repo.create(self.con, self.dev, "거부 검사용")
+        created = workspace_repo.create(self.con, "거부 검사용")
         for exc, why, call in (
-            (NotFound, "없는 카테고리",
-             lambda: workspace_repo.create(self.con, MISSING_ID, "이름")),
             (Validation, "빈 이름",
-             lambda: workspace_repo.create(self.con, self.dev, "  ")),
+             lambda: workspace_repo.create(self.con, "  ")),
             (Validation, "없는 상태",
              lambda: workspace_repo.update(self.con, created["id"], status="종료됨")),
             (Validation, "고칠 수 없는 필드",
@@ -220,14 +110,13 @@ class WorkspaceRepoTest(unittest.TestCase):
                 with self.assertRaises(exc):
                     call()
 
-    def test_sort_order_is_global_across_categories(self):
-        ops = category_repo.get_by_name(self.con, "운영")["id"]
-        first = workspace_repo.create(self.con, self.dev, "첫번째")
-        second = workspace_repo.create(self.con, ops, "두번째")
+    def test_sort_order_is_global(self):
+        first = workspace_repo.create(self.con, "첫번째")
+        second = workspace_repo.create(self.con, "두번째")
         self.assertEqual([first["sort_order"], second["sort_order"]], [1, 2])
 
     def test_update_touches_updated_at(self):
-        created = workspace_repo.create(self.con, self.dev, "KT")
+        created = workspace_repo.create(self.con, "KT")
         self.con.execute(
             "UPDATE workspaces SET updated_at=? WHERE id=?", (STALE_STAMP, created["id"])
         )
@@ -236,8 +125,8 @@ class WorkspaceRepoTest(unittest.TestCase):
         self.assertNotEqual(updated["updated_at"], STALE_STAMP)
 
     def test_list_all_filters_by_status(self):
-        active = workspace_repo.create(self.con, self.dev, "진행중")
-        inactive = workspace_repo.create(self.con, self.dev, "보류")
+        active = workspace_repo.create(self.con, "진행중")
+        inactive = workspace_repo.create(self.con, "보류")
         workspace_repo.update(self.con, inactive["id"], status="inactive")
         names = [
             item["name"]
@@ -249,35 +138,23 @@ class WorkspaceRepoTest(unittest.TestCase):
 class TodoRepoTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
-        self.ops = category_repo.get_by_name(self.con, "운영")["id"]
-        self.workspace = workspace_repo.create(self.con, self.dev, "KT 동시성")
+        self.workspace = workspace_repo.create(self.con, "KT 동시성")
 
-    def test_create_requires_category_or_workspace(self):
-        with self.assertRaises(Validation):
-            todo_repo.create(self.con, "제목만")
-
-    def test_create_with_category_is_unassigned(self):
-        created = todo_repo.create(self.con, "문의 회신", category_id=self.ops)
+    def test_create_with_title_only_is_unassigned(self):
+        created = todo_repo.create(self.con, "문의 회신")
         self.assertIsNone(created["workspace_id"])
-        self.assertEqual(created["category_id"], self.ops)
+        self.assertNotIn("category_id", created)
 
-    def test_create_with_workspace_inherits_its_category(self):
-        created = todo_repo.create(
-            self.con, "락 재설계", workspace_id=self.workspace["id"], category_id=self.ops
-        )
-        self.assertEqual(created["category_id"], self.dev)
+    def test_create_rejects_missing_workspace(self):
+        with self.assertRaises(NotFound):
+            todo_repo.create(self.con, "락", workspace_id=MISSING_ID)
 
-    def test_assigning_workspace_syncs_category(self):
-        created = todo_repo.create(self.con, "문의", category_id=self.ops)
+    def test_assigning_and_clearing_workspace(self):
+        created = todo_repo.create(self.con, "문의")
         moved = todo_repo.update(self.con, created["id"], workspace_id=self.workspace["id"])
-        self.assertEqual(moved["category_id"], self.dev)
-
-    def test_clearing_workspace_keeps_category(self):
-        created = todo_repo.create(self.con, "락", workspace_id=self.workspace["id"])
+        self.assertEqual(moved["workspace_id"], self.workspace["id"])
         cleared = todo_repo.update(self.con, created["id"], workspace_id=None)
         self.assertIsNone(cleared["workspace_id"])
-        self.assertEqual(cleared["category_id"], self.dev)
 
     def test_done_stamps_completed_at(self):
         created = todo_repo.create(self.con, "락", workspace_id=self.workspace["id"])
@@ -298,7 +175,7 @@ class TodoRepoTest(unittest.TestCase):
     def test_sort_order_is_per_group(self):
         first = todo_repo.create(self.con, "1", workspace_id=self.workspace["id"])
         second = todo_repo.create(self.con, "2", workspace_id=self.workspace["id"])
-        unassigned = todo_repo.create(self.con, "3", category_id=self.ops)
+        unassigned = todo_repo.create(self.con, "3")
         self.assertEqual(
             [first["sort_order"], second["sort_order"], unassigned["sort_order"]],
             [1, 2, 1],
@@ -309,12 +186,6 @@ class TodoRepoTest(unittest.TestCase):
         todo_repo.demote_by_workspace(self.con, self.workspace["id"])
         demoted = todo_repo.get(self.con, created["id"])
         self.assertIsNone(demoted["workspace_id"])
-        self.assertEqual(demoted["category_id"], self.dev)
-
-    def test_sync_category_updates_member_todos(self):
-        created = todo_repo.create(self.con, "락", workspace_id=self.workspace["id"])
-        todo_repo.sync_category(self.con, self.workspace["id"], self.ops)
-        self.assertEqual(todo_repo.get(self.con, created["id"])["category_id"], self.ops)
 
     def test_list_completed_on_filters_by_date(self):
         created = todo_repo.create(self.con, "락", workspace_id=self.workspace["id"])
@@ -331,16 +202,13 @@ class TodoRepoTest(unittest.TestCase):
 class WorkspaceLifecycleTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.dev = category_repo.get_by_name(self.con, "개발")["id"]
-        self.ops = category_repo.get_by_name(self.con, "운영")["id"]
-        self.workspace = workspace_repo.create(self.con, self.dev, "KT 동시성")
+        self.workspace = workspace_repo.create(self.con, "KT 동시성")
 
     def test_delete_demotes_member_todos(self):
         todo = todo_repo.create(self.con, "락", workspace_id=self.workspace["id"])
         workspace_repo.delete(self.con, self.workspace["id"])
         demoted = todo_repo.get(self.con, todo["id"])
         self.assertIsNone(demoted["workspace_id"])
-        self.assertEqual(demoted["category_id"], self.dev)
 
     def test_delete_removes_workspace(self):
         workspace_repo.delete(self.con, self.workspace["id"])
@@ -350,12 +218,3 @@ class WorkspaceLifecycleTest(unittest.TestCase):
     def test_delete_missing_raises_not_found(self):
         with self.assertRaises(NotFound):
             workspace_repo.delete(self.con, MISSING_ID)
-
-    def test_category_change_syncs_member_todos(self):
-        todo = todo_repo.create(self.con, "락", workspace_id=self.workspace["id"])
-        workspace_repo.update(self.con, self.workspace["id"], category_id=self.ops)
-        self.assertEqual(todo_repo.get(self.con, todo["id"])["category_id"], self.ops)
-
-    def test_category_change_rejects_missing_category(self):
-        with self.assertRaises(NotFound):
-            workspace_repo.update(self.con, self.workspace["id"], category_id=MISSING_ID)

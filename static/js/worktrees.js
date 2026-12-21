@@ -81,12 +81,11 @@ document.getElementById("worktree-view").addEventListener("click", (event) => {
   run(renderWorktrees);
 });
 
-// .group 껍데기. 상단 배경은 그 트리 맨 위 할일의 카테고리 색
+// .group 껍데기
 function groupElement(group) {
   const details = document.createElement("details");
   details.open = true;
   details.className = "group";
-  if (group.category_color) details.style.setProperty("--cat", group.category_color);
 
   const summary = document.createElement("summary");
   const name = document.createElement("span");
@@ -94,7 +93,6 @@ function groupElement(group) {
   const meta = document.createElement("span");
   meta.className = "group-meta";
   meta.textContent = [
-    group.category_name,
     t("worktree.groupMeta", { count: group.rows.length, base: group.base }),
     group.hidden_branches ? t("worktree.hiddenBranches", { count: group.hidden_branches }) : "",
   ]

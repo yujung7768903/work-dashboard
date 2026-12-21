@@ -106,7 +106,6 @@ globalThis.fetch = (url, options) => {
   }
   const payload = {
     "/api/workspaces": [],
-    "/api/categories": [],
     "/api/sessions/7": detail(7, QUESTION),
     "/api/sessions/8": detail(8, null),
   }[url];

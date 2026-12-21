@@ -28,9 +28,9 @@ assert.deepStrictEqual(alerts, [failed.message]);
 globalThis.fetch = async () => ({
   ok: false,
   status: 409,
-  json: async () => ({ error: "세션 1건이 미분류로 바뀝니다. 삭제할까요?", confirm: true }),
+  json: async () => ({ error: "할일 1건에서 이 라벨이 떨어집니다. 삭제할까요?", confirm: true }),
 });
-await api.deleteCategory(7).catch(() => {});
+await api.deleteLabel(7).catch(() => {});
 assert.strictEqual(alerts.length, 1);
 
 // 조회 실패는 조용히 — 목록 폴링이 실패할 때마다 창이 뜨면 화면을 못 쓴다

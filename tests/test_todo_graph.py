@@ -38,7 +38,6 @@ from app.constants import (
 )
 from app.db import connect
 from app.errors import Validation
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -53,16 +52,15 @@ def T(todo):
 class GraphFixture(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        self.category = category_repo.list_all(self.con)[0]
         # 워크스페이스는 없다 — 상위 없는 할일이 트리 맨 위다
-        self.space = todo_repo.create(self.con, "통합DB 검색", category_id=self.category["id"])
-        self.other = todo_repo.create(self.con, "자료라이브러리", category_id=self.category["id"])
+        self.space = todo_repo.create(self.con, "통합DB 검색")
+        self.other = todo_repo.create(self.con, "자료라이브러리")
 
     def _todo(self, title, workspace=None, note=None):
         """workspace(맨 위 할일)를 주면 그 아래, 아니면 상위 없는 할일(제 트리의 맨 위)"""
         if workspace is not None:
             return todo_repo.create(self.con, title, parent_id=workspace["id"], note=note)
-        return todo_repo.create(self.con, title, category_id=self.category["id"], note=note)
+        return todo_repo.create(self.con, title, note=note)
 
     def _parent(self, parent, child, state=EDGE_CONFIRMED, basis=BASIS_TRIGGER):
         return graph_repo.add_edge(self.con, parent, child, REL_PARENT, basis=basis, state=state)
@@ -151,7 +149,7 @@ class EdgeRuleTest(GraphFixture):
         self.assertEqual(len(self._edges(REL_RELATED)), 1)
 
     def test_ancestors_follow_multiple_parents(self):
-        context = graph_repo.create_context(self.con, "검색 결과 이상", category_id=self.category["id"])
+        context = graph_repo.create_context(self.con, "검색 결과 이상")
         a, b, c = self._todo("사진 분석"), self._todo("필터 원인"), self._todo("한국일보 체크")
         self._parent((NODE_CONTEXT, context["id"]), T(a), basis=BASIS_BACKGROUND)
         self._parent(T(a), T(b))
@@ -210,9 +208,8 @@ class ParentColumnTest(GraphFixture):
     def test_old_parent_ids_become_edges_once(self):
         path = temp_db_path()
         con = connect(path)
-        category_id = category_repo.list_all(con)[0]["id"]
-        root = todo_repo.create(con, "루트", category_id=category_id)
-        child = todo_repo.create(con, "자식", category_id=category_id)
+        root = todo_repo.create(con, "루트")
+        child = todo_repo.create(con, "자식")
         # 이 기능 전의 DB — 열 값만 있고 연결도 표시도 없다
         con.execute("UPDATE todos SET parent_id=? WHERE id=?", (root["id"], child["id"]))
         con.execute("DELETE FROM edges")
@@ -381,7 +378,7 @@ class ForestTest(GraphFixture):
         self.assertEqual(other_tree["children"][0]["children"][0]["extra_children"], [f"t{mine['id']}"])
 
     def test_context_is_a_root_and_done_when_everything_under_it_is(self):
-        context = graph_repo.create_context(self.con, "검색 결과 이상", category_id=self.category["id"])
+        context = graph_repo.create_context(self.con, "검색 결과 이상")
         a = self._todo("사진 분석")
         self._parent((NODE_CONTEXT, context["id"]), T(a), basis=BASIS_BACKGROUND)
         tree, _ = self._tree((NODE_CONTEXT, context["id"]))
@@ -422,10 +419,9 @@ class ApiTest(GraphFixture):
         self.assertEqual(confirmed["state"], EDGE_CONFIRMED)
         server.route(self.con, "DELETE", f"/api/edges/{edge['id']}", {}, None)
         self.assertEqual(self._edges(REL_PARENT), [])
-        context = server.route(self.con, "POST", "/api/contexts", {}, {"title": "배경", "category_id": self.category["id"]})
+        context = server.route(self.con, "POST", "/api/contexts", {}, {"title": "배경"})
         child = server.route(self.con, "POST", "/api/todos", {}, {"title": "맥락 아래", "context_id": context["id"]})
-        # 맥락 카드의 + 로 만든 할일은 그 맥락의 카테고리를 따른다
-        self.assertEqual(child["category_id"], self.category["id"])
+        self.assertEqual(child["title"], "맥락 아래")
         self.assertEqual(self._edges(REL_PARENT)[0]["src_kind"], NODE_CONTEXT)
 
 
@@ -447,9 +443,8 @@ class CliTest(unittest.TestCase):
     def test_link_edges_and_states(self):
         # 할일 준비는 저장소로 — add-workspace·add-todo 명령은 없다
         con = connect()
-        dev = category_repo.get_by_name(con, "개발")["id"]
-        todo_repo.create(con, "사진 분석", category_id=dev)
-        todo_repo.create(con, "필터 원인", category_id=dev)
+        todo_repo.create(con, "사진 분석")
+        todo_repo.create(con, "필터 원인")
         code, out, _ = self.run_cli("link", "상위", "1", "2", "--basis", "계기", "--evidence", "분석 중 발견", "--proposed")
         self.assertEqual(code, 0)
         self.assertIn("상위(계기)", out)
@@ -459,16 +454,15 @@ class CliTest(unittest.TestCase):
         code, _, err = self.run_cli("link", "상위", "2", "1", "--basis", "배경")
         self.assertNotEqual(code, 0)
         self.assertIn(EDGE_CYCLE_MSG, err)
-        code, out, _ = self.run_cli("add-context", "검색 결과 이상", "--category", "개발")
+        code, out, _ = self.run_cli("add-context", "검색 결과 이상")
         self.assertIn("ctx:1", out)
         code, out, _ = self.run_cli("edges", "#2")
         self.assertIn("todo:1 -상위(계기)-> todo:2", out)
 
     def test_link_result_kind_bases_in_korean(self):
         con = connect()
-        dev = category_repo.get_by_name(con, "개발")["id"]
-        todo_repo.create(con, "HK 업로드", category_id=dev)
-        todo_repo.create(con, "KT 업로드", category_id=dev)
+        todo_repo.create(con, "HK 업로드")
+        todo_repo.create(con, "KT 업로드")
         code, _, _ = self.run_cli("link", "상위", "1", "2", "--basis", "짝")
         self.assertEqual(code, 0)
         code, out, _ = self.run_cli("edges", "#2")

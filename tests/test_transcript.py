@@ -6,7 +6,6 @@ from unittest import mock
 
 from app.constants import TRANSCRIPT_MAX_CHARS, TRANSCRIPT_MAX_MESSAGES
 from app.errors import NotFound
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import session_link, transcript
@@ -178,8 +177,7 @@ class DetailTest(unittest.TestCase):
         """세션에서 팝업을 열어도 개요 탭에 보여줄 할일이 함께 와야 한다"""
         con = temp_db()
         session = session_repo.register(con, SID)
-        category = category_repo.get_by_name(con, "운영")["id"]
-        todo = todo_repo.create(con, "락 재설계", category_id=category, note="본문")
+        todo = todo_repo.create(con, "락 재설계", note="본문")
         session_repo.link_todo(con, SID, todo["id"])
         with mock.patch.object(transcript, "TRANSCRIPT_ROOT", "/nowhere"):
             payload = session_link.detail(con, session["id"])

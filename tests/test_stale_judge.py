@@ -18,7 +18,6 @@ from app.constants import (
     VERDICT_KEEP,
     VERDICT_TODO,
 )
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import stale_judgments as judgment_repo
 from app.repositories import todos as todo_repo
@@ -49,9 +48,8 @@ def fixed(kind, **extra):
 class StaleCase(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        category = category_repo.create(self.con, "방치 판정")
         # 워크스페이스 대신 트리 맨 위 할일 — 그 note(배경·목표)가 판정 근거로 간다
-        self.workspace = todo_repo.create(self.con, "워크스페이스", category_id=category["id"], note="목표: 끝내기")
+        self.workspace = todo_repo.create(self.con, "워크스페이스", note="목표: 끝내기")
         self.todo = self._doing("오래 붙잡은 일", days=OLD_DAYS, note="처음 적은 맥락")
 
     def _doing(self, title, days, note=None):

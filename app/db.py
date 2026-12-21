@@ -8,25 +8,16 @@ from datetime import datetime, timezone
 
 from app.constants import (
     BUSY_TIMEOUT_MS,
-    CATEGORY_PALETTE,
     COLOR_PATTERN,
     DB_PATH_ENV,
     DEFAULT_DB_PATH,
-    SEED_CATEGORIES,
+    LABEL_PALETTE,
     STAGE_CATEGORIES,
 )
 from app.errors import Validation
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS categories(
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    sort_order INTEGER NOT NULL,
-    color TEXT,
-    created_at TEXT NOT NULL
-);
--- 라벨은 카테고리와 달리 한 할일에 여러 개 붙는다 (github 이슈 라벨과 같은 뜻).
--- 카테고리는 소속이라 하나, 라벨은 성격이라 여럿 — 그래서 조인 테이블을 따로 둔다
+-- 라벨은 한 할일에 여러 개 붙는다 (github 이슈 라벨과 같은 뜻) — 그래서 조인 테이블을 따로 둔다
 CREATE TABLE IF NOT EXISTS labels(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -41,7 +32,6 @@ CREATE TABLE IF NOT EXISTS todo_labels(
 );
 CREATE TABLE IF NOT EXISTS workspaces(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    category_id INTEGER NOT NULL REFERENCES categories(id),
     name TEXT NOT NULL,
     background TEXT, purpose TEXT, goal TEXT, considerations TEXT,
     status TEXT NOT NULL DEFAULT 'active',
@@ -53,7 +43,6 @@ CREATE TABLE IF NOT EXISTS workspaces(
 );
 CREATE TABLE IF NOT EXISTS todos(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    category_id INTEGER NOT NULL REFERENCES categories(id),
     workspace_id INTEGER REFERENCES workspaces(id),
     title TEXT NOT NULL,
     note TEXT,
@@ -133,7 +122,6 @@ CREATE TABLE IF NOT EXISTS graph_nodes(
     url TEXT,
     note TEXT,
     workspace_id INTEGER REFERENCES workspaces(id),
-    category_id INTEGER REFERENCES categories(id),
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -272,15 +260,6 @@ CREATE TABLE IF NOT EXISTS transcript_scans(
     offset INTEGER NOT NULL DEFAULT 0,
     scanned_at TEXT NOT NULL
 );
--- ⑤ 구글 태스크 연동. 설정 필드가 몇 개뿐이라 단일 행. 문제가 생겨도 enabled 를
--- 건드리지 않고 last_error 만 채운다 — 끄고 켜는 것은 사람의 판단이다
-CREATE TABLE IF NOT EXISTS gtasks_state(
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    enabled INTEGER NOT NULL DEFAULT 0,
-    last_sync_at TEXT,
-    last_error TEXT,
-    updated_at TEXT NOT NULL
-);
 """
 # 세션 ↔ 할일 연결. 수행 행에서 계산, 세션·할일별 최초 시각
 SESSION_TODOS_VIEW = """
@@ -305,7 +284,6 @@ CREATE VIEW IF NOT EXISTS graph_edges AS
 """
 SCHEMA += SESSION_TODOS_VIEW + ";" + GRAPH_EDGES_VIEW + ";"
 
-SEEDED_FLAG = "categories_seeded"
 PROGRESS_FLAG = "progress_tables"
 LEGACY_STEP_ROLE = "step"
 LEGACY_ASK_ROLE = "ask"  # 옛 질문 봉투 행
@@ -338,12 +316,12 @@ def now():
 
 
 def palette_color(sort_order):
-    """카테고리 기본 색. 팔레트를 다 쓰면 처음으로 돌아감"""
-    return CATEGORY_PALETTE[(sort_order - 1) % len(CATEGORY_PALETTE)]
+    """라벨 기본 색. 팔레트를 다 쓰면 처음으로 돌아감"""
+    return LABEL_PALETTE[(sort_order - 1) % len(LABEL_PALETTE)]
 
 
 def clean_color(color):
-    """#rrggbb 만 통과. 카테고리·라벨이 같은 규칙을 쓴다"""
+    """#rrggbb 만 통과"""
     cleaned = (color or "").strip()
     if not re.match(COLOR_PATTERN, cleaned):
         raise Validation("색은 #rrggbb 형식으로 입력해 주세요")
@@ -473,7 +451,6 @@ def _schema_version(con):
 def _migrate(con):
     con.executescript(SCHEMA)
     con.commit()
-    _add_category_style_columns(con)
     _add_manager_columns(con)
     _add_precondition_columns(con)
     _drop_autorun(con)
@@ -485,18 +462,16 @@ def _migrate(con):
     from app import ranking, tracking
     ranking.migrate(con)
     tracking.migrate(con)
-    _add_gtasks_columns(con)
     _rename_paused_status(con)
     _drop_session_workspace_column(con)
     _drop_subtasks_table(con)
     _migrate_parent_edges(con)
-    _seed_categories(con)
+    _drop_categories_cutover(con)
     _seed_stage_categories(con)
     _progress_cutover(con)
     _status_asks_cutover(con)
     _after_cutover(con)
     _add_manager_task_columns(con)
-    _drop_session_category(con)
 
 
 @contextmanager
@@ -526,20 +501,6 @@ def meta_set(con, key, value=None):
         (key, value if value is not None else now()),
     )
     con.commit()
-
-
-def _seed_categories(con):
-    """최초 1회만 삽입. 사용자가 지운 카테고리가 되살아나면 안 되므로 meta 플래그로 판단"""
-    if meta_get(con, SEEDED_FLAG):
-        return
-    stamp = now()
-    for order, name in enumerate(SEED_CATEGORIES, start=1):
-        con.execute(
-            "INSERT INTO categories(name, sort_order, color, created_at)"
-            " VALUES(?,?,?,?)",
-            (name, order, palette_color(order), stamp),
-        )
-    meta_set(con, SEEDED_FLAG, stamp)
 
 
 def _seed_stage_categories(con):
@@ -999,12 +960,140 @@ def _move_links_to_runs(con, record_past_run):
     con.execute(GRAPH_EDGES_VIEW)
 
 
-def _drop_session_category(con):
-    """세션 카테고리 제거. 카테고리는 할일에만"""
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(sessions)")}
-    if "category_id" in columns:
-        con.execute("ALTER TABLE sessions DROP COLUMN category_id")
-        con.commit()
+# 할일 분류·구글 태스크 동기화 제거 — 옛 테이블·칸·meta 키
+DROPPED_TABLES = ("categories", "gtasks_state")
+DROPPED_COLUMNS = ("category_id", "google_task_id")
+DROPPED_META = ("categories_seeded", "gtasks_seen_ids")
+MANAGER_VIEW = "manager_tasks"  # 옛 정의는 버림, _add_manager_task_columns 가 다시 만듦
+
+
+def _drop_categories_cutover(con):
+    """분류 테이블·칸이 남아 있으면 → 걷어냄. 백업 → FK 끔 → 칸 가진 테이블 재생성 → 테이블·meta 삭제 → 검증, 한 트랜잭션
+    - SQLite 는 FK 걸린 칸을 DROP COLUMN 못 함 → 테이블 재생성"""
+    if not _has_categories(con):
+        return
+    con.commit()
+    con.execute("PRAGMA foreign_keys=OFF")  # 재생성 중 DROP TABLE 이 CASCADE 로 다른 행을 지우지 않게
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            if _has_categories(con):
+                _backup(con, "drop-categories")
+                before = _fk_violations(con)
+                _drop_categories(con)
+                _verify_drop_categories(con, before)
+            con.commit()
+        except BaseException:
+            con.rollback()
+            raise
+    finally:
+        con.execute("PRAGMA foreign_keys=ON")
+
+
+def _has_categories(con):
+    return any(_has_table(con, name) for name in DROPPED_TABLES) or bool(_tables_with_dropped_columns(con))
+
+
+def _tables_with_dropped_columns(con):
+    tables = [row["name"] for row in con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    return [name for name in tables if name not in DROPPED_TABLES and set(DROPPED_COLUMNS) & _columns(con, name)]
+
+
+def _columns(con, table):
+    return {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+
+
+def _drop_categories(con):
+    """트랜잭션은 부르는 쪽. 뷰·트리거는 재생성 동안 내렸다가 그대로 다시 만듦"""
+    views = con.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type='view' AND name<>?", (MANAGER_VIEW,)).fetchall()
+    triggers = con.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger'").fetchall()
+    con.execute(f"DROP VIEW IF EXISTS {MANAGER_VIEW}")
+    for row in views:
+        con.execute(f"DROP VIEW {row['name']}")
+    for row in triggers:
+        con.execute(f"DROP TRIGGER {row['name']}")
+    for table in _tables_with_dropped_columns(con):
+        _rebuild_without(con, table, DROPPED_COLUMNS)
+    for name in DROPPED_TABLES:
+        con.execute(f"DROP TABLE IF EXISTS {name}")
+    con.executemany("DELETE FROM meta WHERE key=?", [(key,) for key in DROPPED_META])
+    for row in triggers:
+        con.execute(row["sql"])
+    for row in views:
+        con.execute(row["sql"])
+
+
+def _rebuild_without(con, table, dropped):
+    """칸을 뺀 새 테이블 → 행 복사 → 옛 테이블 교체 → 순번·인덱스 복원(뺀 칸을 쓰던 인덱스는 버림)"""
+    names = [row["name"] for row in con.execute(f"PRAGMA table_info({table})")]
+    keep = [name for name in names if name not in dropped]
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()["sql"]
+    indexes = [row for row in con.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL", (table,))
+        if not {info["name"] for info in con.execute(f"PRAGMA index_info({row['name']})")} & set(dropped)]
+    seq = con.execute("SELECT seq FROM sqlite_sequence WHERE name=?", (table,)).fetchone() if _has_table(
+        con, "sqlite_sequence") else None
+    temp = f"{table}__rebuild"
+    con.execute(_table_sql_without(sql, temp, dropped))
+    made = [row["name"] for row in con.execute(f"PRAGMA table_info({temp})")]
+    if made != keep:
+        raise RuntimeError(f"{table} 재생성 칸 불일치: {made} ≠ {keep}")
+    columns = ", ".join(keep)
+    con.execute(f"INSERT INTO {temp}({columns}) SELECT {columns} FROM {table}")
+    con.execute(f"DROP TABLE {table}")
+    con.execute(f"ALTER TABLE {temp} RENAME TO {table}")
+    if seq:  # 지운 뒤 번호를 다시 쓰지 않게 AUTOINCREMENT 순번 유지
+        con.execute("UPDATE sqlite_sequence SET seq=MAX(seq, ?) WHERE name=?", (seq["seq"], table))
+    for row in indexes:
+        con.execute(row["sql"])
+
+
+def _table_sql_without(sql, name, dropped):
+    """CREATE TABLE 문 → 이름을 바꾸고 dropped 칸 정의를 뺀 문. 괄호·따옴표 안 쉼표는 나누지 않음"""
+    sql = re.sub(r"--[^\n]*", "", sql)
+    start, end = sql.index("("), sql.rindex(")")
+    parts, depth, quote, current = [], 0, None, ""
+    for char in sql[start + 1:end]:
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "'\"`":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(current)
+            current = ""
+            continue
+        current += char
+    parts.append(current)
+    kept = [part.strip() for part in parts if part.split()[0].strip("\"`[]") not in dropped]
+    return f"CREATE TABLE {name}(\n    " + ",\n    ".join(kept) + "\n)"
+
+
+def _fk_violations(con):
+    """(테이블, rowid, 부모 테이블) 집합. 걷어낼 테이블을 가리키는 것은 뺌"""
+    return {(row[0], row[1], row[2]) for row in con.execute("PRAGMA foreign_key_check")
+            if row[2] not in DROPPED_TABLES}
+
+
+def _verify_drop_categories(con, before):
+    """걷어낸 뒤 규칙 확인 — 어긋나면 예외(롤백). 원래 있던 FK 위반은 이 이전 탓이 아니라 셈에서 뺌"""
+    problems = []
+    left = [name for name in DROPPED_TABLES if _has_table(con, name)]
+    if left:
+        problems.append(f"테이블 남음: {left}")
+    columns = _tables_with_dropped_columns(con)
+    if columns:
+        problems.append(f"칸 남음: {columns}")
+    new = _fk_violations(con) - before
+    if new:
+        problems.append(f"새 참조 깨짐 {len(new)}건: {sorted(new)[:5]}")
+    if problems:
+        raise RuntimeError("분류 제거 검증 실패: " + "; ".join(problems))
 
 
 def _rename_paused_status(con):
@@ -1060,32 +1149,6 @@ def _add_usage_account_column(con):
         if column not in columns:
             con.execute(f"ALTER TABLE usage_samples ADD COLUMN {column} TEXT")
     con.commit()
-
-
-def _add_gtasks_columns(con):
-    """구글 태스크 연결 열을 뒤늦게 붙임. 연동을 안 쓰면 계속 NULL 로 남는다
-
-    구글 목록 하나가 카테고리 하나, 그 안의 최상위 태스크가 워크스페이스,
-    최상위에 딸린 하위 태스크가 그 워크스페이스의 할일이다 (구글은 1단계만 중첩된다)
-    """
-    pairs = (
-        ("categories", "google_list_id"),
-        ("workspaces", "google_task_id"),
-        ("todos", "google_task_id"),
-    )
-    for table, column in pairs:
-        columns = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
-        if column not in columns:
-            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
-    # 카테고리별 연동 여부. 기본 0 — 목록을 맞추는 것과 할일을 주고받는 것은 다른 결정이다.
-    # 켜진 채로 시작하면 첫 동기화가 전 카테고리의 할일을 한꺼번에 폰으로 올린다
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(categories)")}
-    if "gtasks_enabled" not in columns:
-        con.execute(
-            "ALTER TABLE categories ADD COLUMN gtasks_enabled INTEGER NOT NULL DEFAULT 0"
-        )
-    con.commit()
-
 
 
 def _drop_autorun(con):
@@ -1191,22 +1254,6 @@ def _normalize_step_basis(con):
             "UPDATE edges SET basis='background' WHERE relation='parent' AND basis=?",
             (LEGACY_STEP_BASIS,),
         )
-
-
-def _add_category_style_columns(con):
-    """색 컬럼을 뒤늦게 붙이고 빈 값을 팔레트 색으로 채움"""
-    columns = {row["name"] for row in con.execute("PRAGMA table_info(categories)")}
-    if "color" not in columns:
-        con.execute("ALTER TABLE categories ADD COLUMN color TEXT")
-    rows = con.execute(
-        "SELECT id, sort_order FROM categories WHERE color IS NULL OR color = ''"
-    ).fetchall()
-    for row in rows:
-        con.execute(
-            "UPDATE categories SET color=? WHERE id=?",
-            (palette_color(row["sort_order"]), row["id"]),
-        )
-    con.commit()
 
 
 def _add_manager_columns(con):

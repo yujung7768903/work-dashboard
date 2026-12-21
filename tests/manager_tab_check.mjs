@@ -66,8 +66,8 @@ const PAYLOAD = {
   candidates: {
     error: null, waiting: 2,
     items: [
-      { id: 41, title: "보도자료 자동 분류", status: "doing", priority: 3, priority_max: 3, category_name: "회사", category_color: "#d33" },
-      { id: 52, title: "블로그 2편", status: "todo", priority: null, priority_max: 3, category_name: null, category_color: null },
+      { id: 41, title: "보도자료 자동 분류", status: "doing", priority: 3, priority_max: 3 },
+      { id: 52, title: "블로그 2편", status: "todo", priority: null, priority_max: 3 },
     ],
   },
   dones: {
@@ -141,7 +141,7 @@ const PAYLOAD = {
         },
         // 이 일이 붙어 있는 트리 카드. 줄 제목이 이 카드 기준이 된다
         card: { todo_id: 355, title: "트리 메뉴 추가", status: "doing", root_id: 3, tree_key: "t3",
-          root_title: "작업 대시보드", category_color: "#4a5ae8" },
+          root_title: "작업 대시보드" },
       },
     ],
   },
@@ -209,7 +209,6 @@ globalThis.fetch = async (url, options) => {
     };
   }
   if (url === "/api/todo-trees") return { ok: true, status: 200, json: async () => ({ trees: [], links: [] }) };
-  if (url === "/api/categories") return { ok: true, status: 200, json: async () => [] };
   // 그 밖의 할일 상세 칸(결정·권한) — 이 검사는 그 모양을 보지 않는다
   if (!url.startsWith("/api/manager?")) return { ok: true, status: 200, json: async () => ({}) };
   const part = new URL(url, "http://x").searchParams.get("part");
@@ -243,17 +242,17 @@ await manager.renderManager();
 // 처음은 작업 탭 — 그 탭 칸만 받고, 설정 판은 숨긴다
 assert.deepEqual([...fetched].sort(), ["candidates", "confirms", "decisions", "dones", "helpers", "permissions"], "작업 탭 칸만 받는다");
 
-// 후보 할일 — 머리는 후보 수가 아니라 '대기 중 N건' 한 줄. 줄은 '#id 우선순위 제목', 아래 카테고리 칩, 옆 상태
+// 후보 할일 — 머리는 후보 수가 아니라 '대기 중 N건' 한 줄. 줄은 '#id 우선순위 제목', 옆 상태
 assert.equal(elements["mgr-candidates-count"].textContent, "대기 중 2건");
 const candidateRows = elements["mgr-candidates"].children;
 assert.equal(candidateRows.length, 2);
 const candidateText = (line) => {
   const [main, side] = line.children;
-  return [main.children[0].children.map((kid) => kid.textContent).join(" "), main.children[1].children[0].textContent,
+  return [main.children[0].children.map((kid) => kid.textContent).join(" "), main.children[1].textContent,
     side.children[0].textContent];
 };
-assert.deepEqual(candidateText(candidateRows[0]), ["#41 3/3 보도자료 자동 분류", "회사", "진행 중"]);
-assert.deepEqual(candidateText(candidateRows[1]), ["#52 - 블로그 2편", "미분류", "할 일"]);
+assert.deepEqual(candidateText(candidateRows[0]), ["#41 3/3 보도자료 자동 분류", "", "진행 중"]);
+assert.deepEqual(candidateText(candidateRows[1]), ["#52 - 블로그 2편", "", "할 일"]);
 assert.match(candidateRows[0].children[1].children[0].className, /\bworking\b/);
 // 누르면 할일 상세가 열린다
 candidateRows[0].listeners.click();

@@ -90,16 +90,11 @@ export async function renderUsage() {
 }
 
 async function load() {
-  const [usage, next, sessions, categories] = await Promise.all([
-    api.getUsage(),
-    api.getNext(),
-    api.getSessions(),
-    api.getCategories(),
-  ]);
-  return { usage, next, sessions, categories };
+  const [usage, next, sessions] = await Promise.all([api.getUsage(), api.getNext(), api.getSessions()]);
+  return { usage, next, sessions };
 }
 
-function paint({ usage, next, sessions, categories }) {
+function paint({ usage, next, sessions }) {
   renderTop(usage);
   renderLimits(usage);
   renderDaily(usage.tokens);
@@ -108,7 +103,7 @@ function paint({ usage, next, sessions, categories }) {
   renderShare(usage.tokens);
   renderWeekly(usage.weekly);
   renderWeeklyTokens(usage.weekly);
-  renderNext(next, categories);
+  renderNext(next);
   renderSessions(sessions);
 }
 
@@ -618,7 +613,7 @@ function renderShare(tokens) {
 }
 
 // ── 우측 레일: 다음에 할일 ─────────────────────────────────────────────────
-function renderNext(next, categories) {
+function renderNext(next) {
   const box = slot("u-next");
   if (!box) return;
   box.appendChild(railHead(t("usage.nextTodo"), treeLink()));
@@ -637,8 +632,6 @@ function renderNext(next, categories) {
 
   const meta = tag("div", "u-next-meta");
   meta.appendChild(tag("span", "u-chip", STATUS_LABEL[todo.status] || todo.status));
-  const categoryName = nameOf(categories, todo.category_id);
-  if (categoryName) meta.appendChild(tag("span", "u-chip plain", categoryName));
 
   const shell = railCard(item);
   shell.appendChild(meta);
@@ -797,11 +790,6 @@ export function isHoliday(isoDate) {
 
 function classOf(model) {
   return MODEL_CLASS[model] || FALLBACK_CLASS;
-}
-
-function nameOf(categories, id) {
-  if (!id || !Array.isArray(categories)) return null;
-  return categories.find((category) => category.id === id)?.name || null;
 }
 
 function clockText(epochMs) {

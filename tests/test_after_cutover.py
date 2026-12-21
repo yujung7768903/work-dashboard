@@ -17,9 +17,9 @@ def legacy_db(path):
     ids = {}
 
     def todo(name, status="todo", **cols):
-        names = ["category_id", "title", "status", "sort_order", "created_at", "updated_at", *cols]
+        names = ["title", "status", "sort_order", "created_at", "updated_at", *cols]
         cur = con.execute(f"INSERT INTO todos({', '.join(names)}) VALUES({', '.join('?' * len(names))})",
-                          (1, name, status, 1, STAMP, STAMP, *cols.values()))
+                          (name, status, 1, STAMP, STAMP, *cols.values()))
         ids[name] = cur.lastrowid
         return cur.lastrowid
 

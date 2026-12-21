@@ -88,8 +88,8 @@ class HistoryStateTest(unittest.TestCase):
 
 def _todo_with_worktree_session(con, path):
     todo = con.execute(
-        "INSERT INTO todos(category_id, title, status, sort_order, created_at, updated_at)"
-        " VALUES(1,'워크트리 탭','todo',1,?,?) RETURNING id", (now(), now())
+        "INSERT INTO todos(title, status, sort_order, created_at, updated_at)"
+        " VALUES('워크트리 탭','todo',1,?,?) RETURNING id", (now(), now())
     ).fetchone()["id"]
     session_repo.register(con, "sess-1", cwd=path, git_branch="worktree-gone")
     session_repo.link_todo(con, "sess-1", todo)

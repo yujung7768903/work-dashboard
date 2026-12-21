@@ -74,7 +74,6 @@ const DROPPED = {
 
 const PAYLOAD = {
   "/api/workspaces": [],
-  "/api/categories": [],
   "/api/todos/42": { todo: TODO, sessions: [], worktrees: [MERGED, DROPPED] },
 };
 globalThis.fetch = (url) =>

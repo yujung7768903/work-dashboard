@@ -33,10 +33,9 @@ const node = (id, status, { parents = [], children = [], seen = null, updated = 
 });
 const parent = (key, state = "confirmed") => ({ key, title: `상위${key}`, state });
 // 트리 = 맨 위 노드 하나(상위 없는 할일·맥락). id 는 그 key, 이름은 그 제목
-const tree = (top, color = null) => ({
+const tree = (top) => ({
   key: top.key,
   name: top.title,
-  category_color: color,
   children: [top],
   complete: false,
   progress: { done: 0, total: 0 },
@@ -57,8 +56,7 @@ const SECURITY = tree(
       node(11, "doing", { parents: [primary("t10")], seen: "2026-11-17T10:00:00", results: [{ key: "r1-t11", children: [] }] }),
       node(12, "done", { parents: [parent("t10")] }),
     ],
-  }),
-  "#e5484d"
+  })
 );
 const AGENT = tree(node(5, "context", { kind: "context", children: [node(20, "todo", { parents: [primary("c5")] })] }));
 const HOME = tree(
@@ -85,7 +83,6 @@ const TREES = [SECURITY, AGENT, HOME];
   assert.equal(linked.trees[0].home, true);
   assert.equal(linked.trees[0].name, "할일3", "트리 이름은 맨 위 할일 제목");
   assert.equal(linked.trees[1].home, false);
-  assert.equal(linked.trees[1].color, "#e5484d");
   assert.deepEqual(linked.trees[1].via, [{ key: "t10", id: 10, title: "상위t10" }]);
   assert.equal(linked.trees[1].proposed, false, "확정 연결");
   assert.equal(linked.trees[2].proposed, true, "제안뿐인 연결은 제안으로 표시");

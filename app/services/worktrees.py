@@ -16,7 +16,6 @@ from datetime import datetime, timezone
 from app.constants import STATUS_DONE, TEST_SERVER_PORTS
 from app.db import now
 from app.errors import Conflict, NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import worktrees as worktree_repo
 from app.services import lineage, release, serve
@@ -78,7 +77,6 @@ def overview(con, group_by=GROUP_BY_TREE):
 
 
 def _tree_groups(con, summaries, todo_id_by_path, processes):
-    categories = {row["id"]: row for row in category_repo.list_all(con)}
     heads = []
     for top in lineage.open_roots(con):
         cwds = session_repo.cwds_by_todos(con, lineage.tree_todo_ids(con, top["id"]))
@@ -87,14 +85,10 @@ def _tree_groups(con, summaries, todo_id_by_path, processes):
         root = _repo_root(cwds)
         if not root:
             continue
-        category = categories.get(top["category_id"]) or {}
         heads.append(
             {
                 "id": top["id"],
                 "name": top["title"],
-                "category_id": top["category_id"],
-                "category_name": category.get("name"),
-                "category_color": category.get("color"),
                 "repo": root,
             }
         )
@@ -107,9 +101,6 @@ def _project_groups(con, summaries, todo_id_by_path, processes):
         {
             "id": None,
             "name": os.path.basename(root),
-            "category_id": None,
-            "category_name": None,
-            "category_color": None,
             "repo": root,
         }
         for root in _known_repo_roots(session_repo.all_cwds(con))

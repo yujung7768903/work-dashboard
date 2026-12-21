@@ -7,8 +7,7 @@ import { bootKorean } from "./i18n_boot.mjs";
 
 const GROUPS = [
   {
-    id: 1, name: "작업 대시보드", category_id: 2, category_name: "카테고리",
-    category_color: null, repo: "/repo", base: "master", hidden_branches: 0,
+    id: 1, name: "작업 대시보드", repo: "/repo", base: "master", hidden_branches: 0,
     rows: [
       {
         branch: "master", path: "/repo", is_base: true, ahead: 0, behind: 0,

@@ -23,7 +23,6 @@ from app.constants import (
 )
 from app.db import connect
 from app.errors import NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -244,8 +243,7 @@ class TargetRefTest(unittest.TestCase):
 class ResultFixture(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
-        category = category_repo.list_all(self.con)[0]
-        self.space = todo_repo.create(self.con, "취약점 점검", category_id=category["id"])
+        self.space = todo_repo.create(self.con, "취약점 점검")
         self.first = todo_repo.create(self.con, "스캐닝", parent_id=self.space["id"])
         self.second = todo_repo.create(self.con, "보고서", parent_id=self.space["id"])
         session_repo.register(self.con, SID, cwd="/tmp")

@@ -9,7 +9,6 @@ from unittest import mock
 import dash
 from app.constants import DB_PATH_ENV, SESSION_ID_ENV
 from app.db import connect
-from app.repositories import categories as category_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.services import session_message
@@ -30,11 +29,10 @@ class CliTest(unittest.TestCase):
         os.environ.pop(DB_PATH_ENV, None)
         os.environ.pop(SESSION_ID_ENV, None)
 
-    def add_todo(self, title, category="운영", note=None):
+    def add_todo(self, title, note=None):
         """할일 준비 — add-todo 명령은 없다(세션이 할일을 만들지 않는다. 매니저·화면이 만든다)"""
         con = connect()
-        category_id = category_repo.get_by_name(con, category)["id"]
-        return todo_repo.create(con, title, category_id=category_id, note=note)["id"]
+        return todo_repo.create(con, title, note=note)["id"]
 
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -50,8 +48,7 @@ class CliTest(unittest.TestCase):
     def test_ls_groups_by_top_todo(self):
         """트리(맨 위 할일)별 묶음 — 워크스페이스는 없어졌다"""
         con = connect()
-        dev = category_repo.get_by_name(con, "개발")["id"]
-        top = todo_repo.create(con, "결제 개편", category_id=dev)
+        top = todo_repo.create(con, "결제 개편")
         todo_repo.create(con, "설계", parent_id=top["id"])
         code, out, _ = self.run_cli("ls", "--json")
         self.assertEqual(code, 0)
@@ -64,7 +61,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("groups", json.loads(out))
 
     def test_edit_todo_updates_note(self):
-        self.add_todo("락", "개발")
+        self.add_todo("락")
         code, out, _ = self.run_cli("edit-todo", "1", "--note", "새 컨텍스트")
         self.assertEqual(code, 0)
         self.assertIn("락", out)
@@ -72,22 +69,10 @@ class CliTest(unittest.TestCase):
         self.assertIn("새 컨텍스트", note_out)
 
     def test_edit_todo_without_any_field_exits_one(self):
-        self.add_todo("락", "개발")
+        self.add_todo("락")
         code, _, err = self.run_cli("edit-todo", "1")
         self.assertEqual(code, 1)
         self.assertIn("--title", err)
-
-    def test_rm_category_conflict_exits_one(self):
-        self.add_todo("문의", "운영")
-        ops_id = 2
-        code, _, err = self.run_cli("rm-category", str(ops_id))
-        self.assertEqual(code, 1)
-        self.assertIn("남아", err)
-
-    def test_rm_category_without_occupants_succeeds(self):
-        code, out, _ = self.run_cli("rm-category", "2")
-        self.assertEqual(code, 0)
-        self.assertIn("삭제됨", out)
 
     def test_unknown_command_exits_nonzero(self):
         with self.assertRaises(SystemExit):
@@ -104,7 +89,7 @@ class CliTest(unittest.TestCase):
 
         session_repo.register(connect(), "env-sess")
         os.environ[SESSION_ID_ENV] = "env-sess"
-        self.add_todo("문의", "운영")
+        self.add_todo("문의")
         code, out, _ = self.run_cli("link-todo", "1")
         self.assertEqual(code, 0)
         self.assertIn("연결", out)
@@ -116,7 +101,7 @@ class CliTest(unittest.TestCase):
 
         session_repo.register(connect(), "env-sess")
         os.environ[SESSION_ID_ENV] = "env-sess"
-        self.add_todo("진행할 일", "운영")
+        self.add_todo("진행할 일")
         self.run_cli("link-todo", "1")
         self.assertEqual(todo_repo.get(connect(), 1)["status"], "doing")
 
@@ -128,7 +113,7 @@ class CliTest(unittest.TestCase):
 
         session_repo.register(connect(), "env-sess")
         os.environ[SESSION_ID_ENV] = "env-sess"
-        self.add_todo("이미 끝난 일", "운영")
+        self.add_todo("이미 끝난 일")
         code, out, _ = self.run_cli("link-todo", "1", "--status", "done")
         self.assertEqual(code, 0)
         self.assertIn("done", out)
@@ -145,7 +130,7 @@ class CliTest(unittest.TestCase):
         """이 세션이 할일을 잡으면 `claude agents` 목록의 이름도 `#id | 제목` 이 된다"""
         session_repo.register(connect(), "env-sess")
         os.environ[SESSION_ID_ENV] = "env-sess"
-        self.add_todo("세션 이름 맞추기", "운영")
+        self.add_todo("세션 이름 맞추기")
         sent = []
         live = {"env-sess": {"pid": 77, "name": "옛 이름"}}
         with mock.patch.object(
@@ -160,7 +145,7 @@ class CliTest(unittest.TestCase):
     def test_edit_todo_title_renames_the_live_session(self):
         session_repo.register(connect(), "env-sess")
         os.environ[SESSION_ID_ENV] = "env-sess"
-        self.add_todo("처음 제목", "운영")
+        self.add_todo("처음 제목")
         self.run_cli("link-todo", "1")
         sent = []
         live = {"env-sess": {"pid": 77, "name": "#1 | 처음 제목"}}
@@ -176,7 +161,7 @@ class CliTest(unittest.TestCase):
         from app.repositories import sessions as session_repo
 
         session_repo.register(connect(), "cli-sess")
-        self.add_todo("문의", "운영")
+        self.add_todo("문의")
         code, out, _ = self.run_cli("link-todo", "cli-sess", "1")
         self.assertEqual(code, 0)
         self.assertIn("연결", out)
@@ -212,7 +197,8 @@ class CliTest(unittest.TestCase):
     def test_removed_commands_are_gone(self):
         """세션이 분류·할일 추가를 하지 않는다 — 분류는 대시보드가, 할일 연결은 매니저가 한다"""
         for command in ("classify", "add-todo", "next", "set-status", "done-today", "add-workspace", "show",
-                        "move-todo", "reorder"):
+                        "move-todo", "reorder", "add-category", "rm-category", "auto-classify", "gtasks-auth",
+                        "gtasks-sync"):
             with self.assertRaises(SystemExit):
                 self.run_cli(command)
 
@@ -235,7 +221,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("없음", out)
 
     def test_show_note_without_note(self):
-        self.add_todo("노트 없음", "운영")
+        self.add_todo("노트 없음")
         code, out, _ = self.run_cli("show-note", "1")
         self.assertEqual(code, 0)
         self.assertIn("(없음)", out)
@@ -247,7 +233,7 @@ class CliTest(unittest.TestCase):
 
     def test_statusline_shows_the_linked_todo_and_its_status(self):
         session_repo.register(connect(), "sess-line", cwd="/tmp")
-        self.add_todo("락 재설계", "개발")
+        self.add_todo("락 재설계")
         self.run_cli("link-todo", "sess-line", "1")
         code, out, _ = self.run_cli("statusline", "sess-line", "--cwd", "/tmp")
         self.assertEqual(code, 0)
@@ -256,8 +242,8 @@ class CliTest(unittest.TestCase):
     def test_statusline_clips_a_long_title_and_counts_the_rest(self):
         """한 줄에 다 못 담는다 — 제목은 자르고 나머지는 개수로"""
         session_repo.register(connect(), "sess-line", cwd="/tmp")
-        self.add_todo("긴 제목을 가진 할일 하나 여기에 더 길게 붙여서 한 줄을 넘기게 만든 제목 끝", "개발")
-        self.add_todo("두 번째", "개발")
+        self.add_todo("긴 제목을 가진 할일 하나 여기에 더 길게 붙여서 한 줄을 넘기게 만든 제목 끝")
+        self.add_todo("두 번째")
         self.run_cli("link-todo", "sess-line", "1")
         self.run_cli("link-todo", "sess-line", "2")
         code, out, _ = self.run_cli("statusline", "sess-line", "--cwd", "/tmp")
@@ -268,7 +254,7 @@ class CliTest(unittest.TestCase):
 
     def test_statusline_marks_read_status_place_port_in_that_order(self):
         session_repo.register(connect(), "sess-line", cwd="/tmp", git_branch="worktree-abc")
-        self.add_todo("락 재설계", "개발")
+        self.add_todo("락 재설계")
         self.run_cli("link-todo", "sess-line", "1")
         code, out, _ = self.run_cli("statusline", "sess-line", "--cwd", "/tmp")
         self.assertEqual(code, 0)

@@ -404,9 +404,7 @@ export function createTreeMap(host, options = {}) {
     node.style.top = `${lane.top}px`;
     node.style.width = `${layout.width + LANE_PAD * 2}px`;
     node.style.height = `${lane.bottom - lane.top}px`;
-    if (lane.tree.category_color) node.style.setProperty("--cat", lane.tree.category_color);
-    const label = [lane.tree.name, lane.tree.category_name].filter(Boolean).join(" · ");
-    node.appendChild(element("span", "tm-lane-name", label));
+    node.appendChild(element("span", "tm-lane-name", lane.tree.name ?? ""));
     return node;
   }
 

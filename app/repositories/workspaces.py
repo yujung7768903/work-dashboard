@@ -1,25 +1,23 @@
-"""워크스페이스 저장·조회. sort_order 는 카테고리를 가로지르는 전역 순위"""
+"""워크스페이스 저장·조회. sort_order 는 전역 순위"""
 from app import ordering
 from app.constants import WORKSPACE_ACTIVE, WORKSPACE_STATUSES
 from app.db import now, transaction
 from app.errors import NotFound, Validation
-from app.repositories import categories as category_repo
 
 TABLE = "workspaces"
 ALL_SCOPE = ("1=1", ())
 CONTEXT_FIELDS = ("background", "purpose", "goal", "considerations")
 # cwd = 사람이 지정한 작업 위치. 세션 이력으로 추론이 안 될 때 할일 "시작"이 쓴다
 OPTIONAL_FIELDS = CONTEXT_FIELDS + ("jira_id", "cwd")
-EDITABLE_FIELDS = ("name", "status", "category_id") + OPTIONAL_FIELDS
+EDITABLE_FIELDS = ("name", "status") + OPTIONAL_FIELDS
 
 
-def create(con, category_id, name, **fields):
-    category_repo.get(con, category_id)
+def create(con, name, **fields):
     cleaned = _clean_name(name)
     order = ordering.next_order(con, TABLE, *ALL_SCOPE)
     stamp = now()
-    columns = ["category_id", "name", "status", "sort_order", "created_at", "updated_at"]
-    values = [category_id, cleaned, WORKSPACE_ACTIVE, order, stamp, stamp]
+    columns = ["name", "status", "sort_order", "created_at", "updated_at"]
+    values = [cleaned, WORKSPACE_ACTIVE, order, stamp, stamp]
     for key in OPTIONAL_FIELDS:
         columns.append(key)
         values.append(fields.get(key))
@@ -61,21 +59,7 @@ def update(con, workspace_id, **fields):
             f"UPDATE workspaces SET {clause} WHERE id=?",
             tuple(assignments.values()) + (workspace_id,),
         )
-    if "category_id" in assignments:
-        _todo_repo().sync_category(con, workspace_id, assignments["category_id"])
     return get(con, workspace_id)
-
-
-def set_google_link(con, workspace_id, task_id):
-    """구글 태스크 링크만 갱신. updated_at 은 일부러 건드리지 않는다
-
-    updated_at 은 양방향 동기화에서 '누가 최신인가'를 가르는 기준이다. 링크를 붙이는
-    것만으로 시각이 올라가면 그 뒤로는 로컬이 늘 이겨 폰의 수정이 영영 안 들어온다
-    """
-    with transaction(con):
-        con.execute(
-            "UPDATE workspaces SET google_task_id=? WHERE id=?", (task_id, workspace_id)
-        )
 
 
 def delete(con, workspace_id):
@@ -99,8 +83,6 @@ def _validated_assignments(con, fields):
             _validate_status(value)
         if key == "name":
             value = _clean_name(value)
-        if key == "category_id":
-            category_repo.get(con, value)
         assignments[key] = value
     return assignments
 

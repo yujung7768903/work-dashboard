@@ -1,4 +1,4 @@
-"""할일 저장·조회. 워크스페이스 배정 시 카테고리 동기화가 여기서 강제됨"""
+"""할일 저장·조회"""
 from app import ordering, progress
 from app.progress.asks import SETTABLE as SETTABLE_STATUSES
 from app.constants import (
@@ -6,7 +6,6 @@ from app.constants import (
     PARENT_CYCLE_MSG,
     PARENT_INVALID_MSG,
     PRIORITY_INVALID_MSG,
-    SCOPE_REQUIRED_MSG,
     STATE_IDLE,
     STATE_WORKING,
     STATUS_DOING,
@@ -14,7 +13,6 @@ from app.constants import (
 )
 from app.db import now, transaction
 from app.errors import NotFound, Validation
-from app.repositories import categories as category_repo
 from app.repositories import graph as graph_repo
 from app.repositories import labels as label_repo
 from app.repositories import workspaces as workspace_repo
@@ -31,33 +29,26 @@ LABEL_FIELD = "label_ids"  # 컬럼이 아니라 조인 테이블이라 따로 �
 def create(
     con,
     title,
-    category_id=None,
     workspace_id=None,
     note=None,
     precondition=None,
     parent_id=None,
 ):
-    """parent_id 를 주고 카테고리를 안 주면 카테고리는 상위 할일의 것을 따른다.
-
-    워크스페이스는 없어졌다(사용자 결정 11-18). workspace_id 는 옛 호출이 깨지지 않게 받기만 하고
-    값이 오면 옛 규칙(그 워크스페이스 카테고리)대로 둔다 — 이관 뒤 workspaces 는 비어 있다
-    """
+    """workspace_id 는 옛 호출이 깨지지 않게 받기만 함 — 워크스페이스는 없어졌고 이관 뒤 workspaces 는 비어 있음"""
     cleaned = _clean_title(title)
     parent_id = clean_parent(parent_id)
     if parent_id is not None:
         _validate_parent(con, None, parent_id)
-        if category_id is None and workspace_id is None:
-            category_id = get(con, parent_id)["category_id"]
-    resolved_category = _resolve_category(con, category_id, workspace_id)
+    if workspace_id is not None:
+        workspace_repo.get(con, workspace_id)
     order = ordering.next_order(con, TABLE, *_group_scope(workspace_id))
     stamp = now()
     with transaction(con):
         cursor = con.execute(
-            "INSERT INTO todos(category_id, workspace_id, parent_id, title, note,"
+            "INSERT INTO todos(workspace_id, parent_id, title, note,"
             " precondition, status, sort_order, created_at, updated_at)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            " VALUES(?,?,?,?,?,?,?,?,?)",
             (
-                resolved_category,
                 workspace_id,
                 parent_id,
                 cleaned,
@@ -88,16 +79,6 @@ def list_by_workspace(con, workspace_id):
         _shaped(row)
         for row in con.execute(
             f"SELECT * FROM todos WHERE {where} ORDER BY sort_order, id", params
-        )
-    ]
-
-
-def list_by_category(con, category_id):
-    return [
-        _shaped(row)
-        for row in con.execute(
-            "SELECT * FROM todos WHERE category_id=? ORDER BY sort_order, id",
-            (category_id,),
         )
     ]
 
@@ -137,18 +118,6 @@ def update(con, todo_id, **fields):
     return get(con, todo_id)
 
 
-def set_google_link(con, todo_id, task_id):
-    """구글 태스크 링크만 갱신. updated_at 은 일부러 건드리지 않는다
-
-    updated_at 은 양방향 동기화에서 '누가 최신인가'를 가르는 기준이다. 링크를 붙이는
-    것만으로 시각이 올라가면 그 뒤로는 로컬이 늘 이겨 폰의 수정이 영영 안 들어온다
-    """
-    with transaction(con):
-        con.execute(
-            "UPDATE todos SET google_task_id=? WHERE id=?", (task_id, todo_id)
-        )
-
-
 def delete(con, todo_id):
     """붙어 있던 라벨은 연결만 끊는다 — 라벨 자체는 다른 할일도 쓰는 공용이다.
 
@@ -181,7 +150,7 @@ def reorder(con, ids, workspace_id):
 
 
 def demote_by_workspace(con, workspace_id):
-    """워크스페이스 삭제 시 소속 할일을 미분류로 내림. 카테고리는 유지.
+    """워크스페이스 삭제 시 소속 할일을 미분류로 내림.
 
     트리는 워크스페이스가 루트라 루트가 사라지면 상하 관계도 함께 풀린다 —
     미분류에는 트리가 없다 (할일 자체는 하나도 지우지 않는다)
@@ -196,15 +165,6 @@ def demote_by_workspace(con, workspace_id):
                 " updated_at=? WHERE id=?",
                 (base + offset, stamp, todo["id"]),
             )
-
-
-def sync_category(con, workspace_id, category_id):
-    """워크스페이스 카테고리 변경 시 소속 할일 전부 따라가게 함"""
-    with transaction(con):
-        con.execute(
-            "UPDATE todos SET category_id=?, updated_at=? WHERE workspace_id=?",
-            (category_id, now(), workspace_id),
-        )
 
 
 def list_completed_on(con, date_prefix):
@@ -258,7 +218,8 @@ def _validated_assignments(con, current, fields):
         _validate_status(assignments["status"])
     if "workspace_id" in assignments:
         target = assignments["workspace_id"]
-        assignments["category_id"] = _resolve_category(con, current["category_id"], target)
+        if target is not None:
+            workspace_repo.get(con, target)
         assignments["sort_order"] = ordering.next_order(con, TABLE, *_group_scope(target))
         # 다른 트리로 옮기면 옛 부모는 남의 트리에 있다. 새 부모를 같이 안 줬으면 루트 바로 아래로
         if target != current["workspace_id"] and "parent_id" not in assignments:
@@ -286,18 +247,17 @@ def descendant_ids(con, todo_id):
 
 
 def _carry_descendants(con, ids, assignments):
-    """옮긴 할일의 하위를 같은 워크스페이스·카테고리로. 순서는 새 묶음의 뒤에 붙인다"""
+    """옮긴 할일의 하위를 같은 워크스페이스로. 순서는 새 묶음의 뒤에 붙인다"""
     if not ids:
         return
     target = assignments["workspace_id"]
     base = ordering.next_order(con, TABLE, *_group_scope(target))
     for offset, child_id in enumerate(ids):
         con.execute(
-            "UPDATE todos SET workspace_id=?, category_id=?, sort_order=?, updated_at=?"
+            "UPDATE todos SET workspace_id=?, sort_order=?, updated_at=?"
             " WHERE id=?",
             (
                 target,
-                assignments["category_id"],
                 base + offset,
                 assignments["updated_at"],
                 child_id,
@@ -340,16 +300,6 @@ def _group_scope(workspace_id):
     if workspace_id is None:
         return ("workspace_id IS NULL", ())
     return ("workspace_id=?", (workspace_id,))
-
-
-def _resolve_category(con, category_id, workspace_id):
-    """워크스페이스가 있으면 그쪽 카테고리가 이김"""
-    if workspace_id is not None:
-        return workspace_repo.get(con, workspace_id)["category_id"]
-    if category_id is None:
-        raise Validation(SCOPE_REQUIRED_MSG)
-    category_repo.get(con, category_id)
-    return category_id
 
 
 def _shaped(row):

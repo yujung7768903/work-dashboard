@@ -50,7 +50,6 @@ BROWSER_FACING = (
     "server.py",
     "app/db.py",
     "app/ordering.py",
-    "app/repositories/categories.py",
     "app/repositories/labels.py",
     "app/repositories/settings.py",
     "app/repositories/todos.py",

@@ -3,7 +3,6 @@ import unittest
 
 import server
 from app.errors import Conflict, NotFound, UnknownEndpoint, Validation
-from app.repositories import categories as category_repo
 from tests.support import temp_db
 
 NOT_FOUND = 404
@@ -80,9 +79,18 @@ class RouteTest(unittest.TestCase):
             with self.subTest(method=method, path=path), self.assertRaises(NotFound):
                 server.route(self.con, method, path, {}, {"name": "x"})
 
-    def test_create_category_endpoint(self):
-        payload = server.route(self.con, "POST", "/api/categories", {}, {"name": "새것"})
-        self.assertEqual(payload["name"], "새것")
+    def test_category_and_gtasks_endpoints_are_gone(self):
+        for method, path in (
+            ("GET", "/api/categories"),
+            ("POST", "/api/categories"),
+            ("PATCH", "/api/categories/1"),
+            ("DELETE", "/api/categories/1"),
+            ("GET", "/api/gtasks"),
+            ("POST", "/api/gtasks-sync"),
+            ("PATCH", "/api/gtasks-categories/1"),
+        ):
+            with self.subTest(method=method, path=path), self.assertRaises(NotFound):
+                server.route(self.con, method, path, {}, {"name": "x"})
 
     def test_route_rejects_bad_requests(self):
         """라우팅 거부 조건이 한자리에. 새 엔드포인트의 거부 규칙도 여기에 붙인다"""
@@ -92,7 +100,7 @@ class RouteTest(unittest.TestCase):
             (Validation, "reorder 의 알 수 없는 kind", "POST", "/api/reorder",
              {"kind": "x", "ids": []}),
             (Validation, "id 없이 할일 조회", "GET", "/api/todos", {}),
-            (Validation, "id 없이 세션 수정", "PATCH", "/api/sessions", {"category_id": 1}),
+            (Validation, "id 없이 세션 수정", "PATCH", "/api/sessions", {"state": "idle"}),
             (Validation, "빈 문장을 세션에 보냄", "POST", "/api/session-message",
              {"session_id": 1, "text": "  "}),
         ):
@@ -112,8 +120,7 @@ class RouteTest(unittest.TestCase):
         from app.repositories import sessions as session_repo
         from app.repositories import todos as todo_repo
 
-        ops = category_repo.get_by_name(self.con, "운영")["id"]
-        todo = todo_repo.create(self.con, "락 재설계", category_id=ops, note="컨텍스트 본문")
+        todo = todo_repo.create(self.con, "락 재설계", note="컨텍스트 본문")
         session_repo.register(self.con, "route-sess")
         session_repo.link_todo(self.con, "route-sess", todo["id"])
 
@@ -125,12 +132,11 @@ class RouteTest(unittest.TestCase):
 
     def test_patch_session_is_gone(self):
         with self.assertRaises(UnknownEndpoint):
-            server.route(self.con, "PATCH", "/api/sessions/1", {}, {"category_id": 1})
+            server.route(self.con, "PATCH", "/api/sessions/1", {}, {"state": "idle"})
 
     def test_delete_todo_endpoint(self):
-        ops = category_repo.get_by_name(self.con, "운영")["id"]
         created = server.route(
-            self.con, "POST", "/api/todos", {}, {"title": "문의", "category_id": ops}
+            self.con, "POST", "/api/todos", {}, {"title": "문의"}
         )
         payload = server.route(
             self.con, "DELETE", f"/api/todos/{created['id']}", {}, {}

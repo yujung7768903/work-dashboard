@@ -48,7 +48,7 @@ _request_cache = {}
 
 
 def cards(con, session_ids):
-    """세션 id → 카드 {todo_id, title, status, category_color, root_id, root_title, tree_key}.
+    """세션 id → 카드 {todo_id, title, status, root_id, root_title, tree_key}.
     root_* 는 그 할일 트리의 맨 위 할일, tree_key 는 트리 화면의 트리 id(t12·c3).
     workspace_id(늘 None)·workspace_name(=root_title)은 옛 소비자용 별칭이다(sessions.current_cards).
     연결된 할일이 없거나 대시보드 DB 가 없으면 그 세션은 빠진다"""
