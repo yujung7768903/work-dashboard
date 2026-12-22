@@ -708,6 +708,7 @@
   "progressMap.subagent": "サブエージェント",
   "progressMap.external": "外部ツール",
   "progressMap.unassigned": "未定",
+  "progressMap.separateSession": "別セッション",
   "progressMap.purposePrimary": "実行",
   "progressMap.purposeCrossCheck": "クロスチェック",
   "progressMap.purposeRetry": "再試行",

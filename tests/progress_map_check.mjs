@@ -90,6 +90,7 @@ const payload = {
   assert.equal(executorLabel(card("session", 7, [], { claude_session_id: "abcdef0123456789" })), "세션 abcdef01");
   assert.equal(executorLabel(card("subagent", null, [])), "서브에이전트");
   assert.equal(executorLabel(card(null, null, [])), "미정");
+  assert.equal(executorLabel(card(null, null, [], { worker: "session" })), "별도 세션");
   assert.equal(executorLabel(card("external", null, [], { provider: "codex", model: "gpt-5" })), "codex gpt-5");
   assert.equal(executorLabel(card("external", null, [item(1, 0)])), "외부 도구");
 }
@@ -110,6 +111,16 @@ const payload = {
   ] }));
   assert.deepEqual(cross.runs.map((run) => run.label), ["수행", "교차 검증 · gpt-5"]);
   assert.deepEqual(itemView(item(5, 0, { runs: [{ purpose: "primary", status: "planned" }] })).runs, []);
+}
+
+// 아직 안 뜬 별도 세션 카드 둘은 같은 열이어도 각자 레인 — 제작에서 화살표가 둘로 갈라져 들어감
+{
+  const payload = { stages: [{ id: 1, category: "qa", cards: [
+    card(null, null, [item(10, 1)], { worker: "session" }),
+    card(null, null, [item(11, 1)], { worker: "session" }),
+  ] }], edges: [] };
+  const { cards } = layoutMap(payload);
+  assert.notEqual(cards[0].lane, cards[1].lane);
 }
 
 console.log("progress map ok");

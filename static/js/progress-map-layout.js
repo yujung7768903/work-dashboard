@@ -66,9 +66,10 @@ export function cardHeight(count) {
   return HEAD_H + count * ROW_H + Math.max(0, count - 1) * ROW_GAP + PAD;
 }
 
-// 레인 구분 — 실행 주체. 미정은 미정끼리
+// 레인 구분 — 실행 주체. 아직 안 뜬 별도 세션은 카드마다 자기 레인(세션 하나 = 레인 하나), 미정은 미정끼리
 export function laneKey(card) {
-  return [card.executor, card.session_id, card.agent_ref, card.provider].join("|");
+  const solo = card.worker === "session" ? card.items.map((item) => item.id).join(",") : "";
+  return [card.executor, card.session_id, card.agent_ref, card.provider, solo].join("|");
 }
 
 function laneOrder(cards) {

@@ -174,6 +174,7 @@ export function executorLabel(card) {
   if (card.executor === "external") {
     return [card.provider, card.model].filter(Boolean).join(" ") || t("progressMap.external");
   }
+  if (card.worker === "session") return t("progressMap.separateSession");
   return t("progressMap.unassigned");
 }
 

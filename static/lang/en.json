@@ -708,6 +708,7 @@
   "progressMap.subagent": "Subagent",
   "progressMap.external": "External tool",
   "progressMap.unassigned": "Unassigned",
+  "progressMap.separateSession": "Separate session",
   "progressMap.purposePrimary": "Run",
   "progressMap.purposeCrossCheck": "Cross-check",
   "progressMap.purposeRetry": "Retry",
