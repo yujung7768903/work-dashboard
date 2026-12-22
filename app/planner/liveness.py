@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from app import progress
 from app.constants import STATE_ENDED
 from app.repositories import sessions as session_repo
-from app.services import session_message
+from app.sessions import session_message
 
 # `claude -p` 처럼 목록에 안 나오는 세션을 도는 중에 끝내지 않을 여유
 DEAD_AFTER = timedelta(minutes=10)

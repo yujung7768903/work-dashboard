@@ -7,7 +7,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from app.constants import USAGE_SAMPLE_MIN_GAP_MS, USAGE_TREND_DAYS, WEEK_SECONDS
-from app.services import usage
+from app import usage
 from tests.support import temp_db
 
 MS = 1000

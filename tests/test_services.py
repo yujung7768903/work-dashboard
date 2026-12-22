@@ -10,7 +10,7 @@ from app.constants import (
 from app import progress
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import planning
+from app.ranking import planning
 from tests.support import temp_db
 
 INACTIVE = "inactive"

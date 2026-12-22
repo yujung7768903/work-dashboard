@@ -8,7 +8,7 @@ from app.constants import DB_PATH_ENV, STATE_ENDED, STATE_IDLE, STATE_WORKING
 from app.db import connect
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_link
+from app.linking import session_link
 from tests.support import temp_db_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

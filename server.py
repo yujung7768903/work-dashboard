@@ -33,27 +33,16 @@ from app.repositories import graph as graph_repo
 from app.repositories import labels as label_repo
 from app.repositories import todos as todo_repo
 from app.repositories import settings as settings_repo
-from app.services import (
-    browse,
-    cleanup,
-    decision_answer,
-    manager_panel,
-    retro_panel,
-    permission_answer,
-    planning,
-    manager_task_action,
-    precondition,
-    release,
-    session_link,
-    session_message,
-    session_name,
-    session_results,
-    task_report,
-    todo_start,
-    todo_tree,
-    usage,
-    worktrees,
+from app import browse, usage
+from app.linking import session_link
+from app.manager import (
+    cleanup, decision_answer, manager_panel, manager_task_action, permission_answer, retro_panel, task_report,
 )
+from app.ranking import planning
+from app.sessions import session_message, session_name, session_results
+from app.tasks import precondition, todo_start
+from app.tree import todo_tree
+from app.worktree import release, worktrees
 
 STATIC_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 INDEX_FILE = "index.html"

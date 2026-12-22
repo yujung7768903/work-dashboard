@@ -81,7 +81,7 @@ class AfterCutoverTest(unittest.TestCase):
 
 
     def test_detail_shows_external_conditions(self):
-        from app.services import session_link
+        from app.linking import session_link
 
         todo = session_link.todo_detail(self.con, self.ids["배포 공지"])["todo"]
         self.assertEqual(todo["external_conditions"], ["배포"])

@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from app.errors import Validation
-from app.services import decision_answer
+from app.manager import decision_answer
 
 CONFIRM_STATUS = "pending_confirm"
 DECISION_STATUS = "pending_decision"
@@ -59,7 +59,7 @@ def ordered(rows):
 def show(task_id, home=None, con=None):
     """한 건 + 뒤에서 도는 응답 보내기(job). 매니저 탭 팝업이 열 때, 화면이 보낸 뒤 폴링할 때 읽는다.
     con(대시보드 DB)을 주면 봉투는 할일 경로 제목"""
-    from app.services import ask_titles
+    from app.manager import ask_titles
 
     return ask_titles.with_task(con, view(decision_answer._task(task_id, home)))
 
@@ -79,7 +79,7 @@ def start(task_id, done=False, feedback=None, home=None, popen=subprocess.Popen,
         raise Validation(f"확인을 기다리는 할일이 아닙니다: #{task_id}")
     if done:
         # 완료·확인은 DB 만 변경 → 매니저 안 깨움, 함께 쓴 글은 완료 근거로만 남김
-        from app.services import manager_task_action
+        from app.manager import manager_task_action
 
         manager_task_action.close_done(task_id, feedback, home=home, run=run)
         return view(decision_answer._task(task_id, home))

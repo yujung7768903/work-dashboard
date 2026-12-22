@@ -21,7 +21,7 @@ import time
 from app.constants import MERGE_TEST_TIMEOUT_SEC
 from app.errors import DomainError
 from app.repositories import sessions as session_repo
-from app.services import release, worktrees
+from app.worktree import release, worktrees
 
 # 저장소마다 테스트 명령을 알 수 없다. 이 파일이 있으면 파이썬 unittest 관행으로 본다
 DEFAULT_TEST_ENTRY = os.path.join("tests", "__main__.py")

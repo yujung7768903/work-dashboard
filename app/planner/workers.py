@@ -23,7 +23,9 @@ planner 세션: {planner}
 
 def dispatch(con, item_id, launcher=None, cwd=None):
     """세부 할일을 별도 작업자 세션으로 띄움 → {session_id, run_id, name}. 선행이 안 끝났거나 이미 수행 중이면 Validation"""
-    from app.services import claude_jobs, lineage, todo_start
+    from app.sessions import claude_jobs
+    from app.tasks import todo_start
+    from app.tree import lineage
 
     row = startable(con, item_id)
     todo_id = row["todo_id"]

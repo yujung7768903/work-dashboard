@@ -196,16 +196,16 @@ MANAGER_HOME_ENV = "WORK_DASHBOARD_MANAGER_HOME"
 MANAGER_HOME_DEFAULT = os.path.expanduser("~/work/manager")
 # manager.py 권한대기 는 claude agents --json 을 부른다(수 초). 그보다 넉넉히
 MANAGER_JSON_TIMEOUT_SEC = 45
-# 결정에 화면에서 답하기(app/services/decision_answer.py). task list·show 는 DB 만 읽어 1초 안에 끝난다
+# 결정에 화면에서 답하기(app/manager/decision_answer.py). task list·show 는 DB 만 읽어 1초 안에 끝난다
 MANAGER_TASK_TIMEOUT_SEC = 15
 # answer-ui 는 죽은 원 세션을 되살려 도착을 기다리느라 최대 90초 걸린다(매니저 answer-ui --help). 그보다 넉넉히
 MANAGER_ANSWER_TIMEOUT_SEC = 180
-# 권한 요청에 화면에서 답하기(app/services/permission_answer.py). 매니저 permission_gate 가 결정 파일을 기다리는
+# 권한 요청에 화면에서 답하기(app/manager/permission_answer.py). 매니저 permission_gate 가 결정 파일을 기다리는
 # 시간(MANAGER_GATE_TIMEOUT 기본 540초)과, 그 훅을 Claude Code 가 끊는 시간(settings.json 훅 timeout 600초).
 # 요청 파일이 끊는 시간보다 오래 남아 있으면 기다리던 훅은 이미 없다 — 답해도 받을 쪽이 없다
 MANAGER_GATE_WAIT_SEC = 540
 MANAGER_GATE_HOOK_TIMEOUT_SEC = 600
-# 매니저 탭 '청소'(app/services/cleanup.py) — 취합 결과·답 기록은 대시보드 DB 옆 폴더
+# 매니저 탭 '청소'(app/manager/cleanup.py) — 취합 결과·답 기록은 대시보드 DB 옆 폴더
 CLEANUP_DIR_ENV = "WORK_DASHBOARD_CLEANUP_DIR"
 CLEANUP_GLOBAL_RULES_ENV = "WORK_DASHBOARD_GLOBAL_RULES"
 CLEANUP_GLOBAL_RULES_DEFAULT = os.path.expanduser("~/.claude/AGENTS.md")

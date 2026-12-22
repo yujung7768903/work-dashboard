@@ -19,7 +19,7 @@ from app.constants import CLAUDE_JOBS_ROOT, STATUS_DONE
 from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import claude_jobs, session_message
+from app.sessions import claude_jobs, session_message
 
 RECENT_DONE_SEC = 900  # track 주기 5분의 세 배 — 한두 번 건너뛰어도 놓치지 않게
 

@@ -11,7 +11,8 @@ from app.constants import RESULT_HOOK_MAX_BYTES, STATE_ENDED, STATE_IDLE, STATE_
 from app.db import connect  # noqa: E402
 from app.repositories import sessions as session_repo  # noqa: E402
 from app import planner, progress  # noqa: E402
-from app.services import session_link, session_results  # noqa: E402
+from app.linking import session_link  # noqa: E402
+from app.sessions import session_results  # noqa: E402
 
 EXIT_OK = 0
 GIT_BRANCH_TIMEOUT_SEC = 1

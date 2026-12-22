@@ -1,6 +1,6 @@
 """세션 결과물 수집. 세션 transcript 의 쓰기 호출과 완료 보고(--open)에서 그 세션이 만들거나 고친 것을 뽑아
 세션 → 문서 결과 관계로 잇는다(app/repositories/graph.py add_result). 트리는 그 세션이 맡던 할일 밑에
-결과물 카드로 그린다(app/services/todo_tree.py).
+결과물 카드로 그린다(app/tree/todo_tree.py).
 
 뽑는 것 — 읽기만 한 문서는 결과가 아니다
 - Confluence  MCP 페이지 생성·수정
@@ -42,7 +42,7 @@ from app.constants import (
 )
 from app.db import now, transaction
 from app.repositories import graph as graph_repo
-from app.services import browse
+from app import browse
 
 CREATE, EDIT, COMMENT, PUBLISH, REPORT = "생성", "수정", "댓글", "발행", "보고"
 JIRA_KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d+$")

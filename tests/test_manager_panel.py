@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import server
 from app.errors import Validation
-from app.services import cron, manager_panel
+from app.manager import cron, manager_panel
 from tests.support import temp_db
 
 KST = timezone(timedelta(hours=9))
@@ -508,7 +508,7 @@ class DecisionsTest(unittest.TestCase):
         path = os.path.join(root, "proj", "sess-1.jsonl")
         with open(path, "w") as handle:
             handle.write("\n".join(json.dumps(line, ensure_ascii=False) for line in lines) + "\n")
-        from app.services import transcript
+        from app.sessions import transcript
         old_find = transcript.find_path
         transcript.find_path = lambda sid, root_=None: old_find(sid, root)
         self.addCleanup(setattr, transcript, "find_path", old_find)
@@ -532,7 +532,7 @@ class DecisionsTest(unittest.TestCase):
         ]
         with open(os.path.join(root, "proj", "sess-1.jsonl"), "w") as handle:
             handle.write("\n".join(json.dumps(line, ensure_ascii=False) for line in lines) + "\n")
-        from app.services import transcript
+        from app.sessions import transcript
         old_find = transcript.find_path
         transcript.find_path = lambda sid, root_=None: old_find(sid, root)
         self.addCleanup(setattr, transcript, "find_path", old_find)
@@ -543,7 +543,7 @@ class DecisionsTest(unittest.TestCase):
         self.assertEqual(item["popup"]["reply_from"], "transcript")
 
     def test_popup_falls_back_to_dashboard_reply_head(self):
-        from app.services import transcript
+        from app.sessions import transcript
         old_find = transcript.find_path
         transcript.find_path = lambda sid, root_=None: None
         self.addCleanup(setattr, transcript, "find_path", old_find)

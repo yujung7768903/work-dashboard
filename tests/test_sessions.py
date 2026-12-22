@@ -17,7 +17,7 @@ from app.errors import NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app import planner
-from app.services import session_link
+from app.linking import session_link
 from tests.support import temp_db
 
 SID = "sess-1"

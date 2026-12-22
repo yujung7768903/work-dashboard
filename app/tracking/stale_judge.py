@@ -45,7 +45,8 @@ from app.repositories import sessions as session_repo
 from app.repositories import stale_judgments as judgment_repo
 from app.repositories import todos as todo_repo
 from app.repositories import worktrees as worktree_repo
-from app.services import lineage, transcript
+from app.sessions import transcript
+from app.tree import lineage
 
 JSON_OBJECT = re.compile(r"\{[^{}]*\}", re.S)
 STATUS_BY_VERDICT = {

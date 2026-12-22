@@ -4,7 +4,7 @@ import os
 
 import server
 from app.errors import Validation
-from app.services import manager_panel, manager_task_action
+from app.manager import manager_panel, manager_task_action
 from tests.test_decision_answer import Fixture, task
 
 FAKE_MANAGER = r'''

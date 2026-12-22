@@ -6,7 +6,7 @@
 글은 --text=<글> 한 덩어리 리스트 인자로만 넘긴다 — 셸·argparse 가 글을 명령·옵션으로 읽지 않게.
 """
 from app.errors import Validation
-from app.services import decision_answer
+from app.manager import decision_answer
 
 TEXT_MAX = 4000
 # 대기 목록에 남기는 상태 — 반영됨(done)·안 함(skip)은 끝난 것이라 날짜별 회고 상세에서만 본다(사용자 지시 11-19).

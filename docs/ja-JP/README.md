@@ -383,7 +383,15 @@ work-dashboard/
 │   ├── constants.py      # マジックナンバーはすべてここへ
 │   ├── db.py             # 接続・スキーマ・トランザクション
 │   ├── repositories/     # エンティティ別の保存・取得と整合性ルール
-│   └── services/         # 複数エンティティにまたがるロジック
+│   ├── sessions/         # Claude セッションの起動・メッセージ・名前・会話・成果物
+│   ├── linking/          # 依頼とセッションを ToDo に結び付ける
+│   ├── tree/             # ToDo の系譜とツリーの組み立て
+│   ├── worktree/         # ワークツリー・サーバー・マージ・解放
+│   ├── manager/          # マネージャータブと画面からの回答
+│   ├── tasks/            # task コマンド・開始・着手条件
+│   ├── ranking/          # 待ち行列・候補・次の ToDo
+│   ├── tracking/         # 完了した ToDo を閉じ、放置分を整理
+│   └── planner/          # ToDo 一つを統括するセッション
 ├── hooks/                # Claude Code フック
 ├── static/               # ES モジュールのフロントエンド(バンドラーなし)
 │   ├── index.html        # 単一ページ。文言は持たず data-i18n キーだけを持つ

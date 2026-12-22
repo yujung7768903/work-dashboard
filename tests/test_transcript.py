@@ -8,7 +8,8 @@ from app.constants import TRANSCRIPT_MAX_CHARS, TRANSCRIPT_MAX_MESSAGES
 from app.errors import NotFound
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_link, transcript
+from app.linking import session_link
+from app.sessions import transcript
 from tests.support import temp_db
 
 SID = "sess-transcript"

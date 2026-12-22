@@ -41,7 +41,7 @@ from app.errors import Validation
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import todo_tree
+from app.tree import todo_tree
 from tests.support import temp_db, temp_db_path
 
 

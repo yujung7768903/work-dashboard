@@ -50,20 +50,13 @@ from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
 from app.repositories import settings as settings_repo
-from app.services import (
-    cleanup,
-    history,
-    lineage,
-    link_judge,
-    linker,
-    merge,
-    release,
-    session_link,
-    session_name,
-    session_results,
-    stale_judge,
-    usage,
-)
+from app import usage
+from app.linking import link_judge, linker, session_link
+from app.manager import cleanup
+from app.sessions import history, session_name, session_results
+from app.tracking import stale_judge
+from app.tree import lineage
+from app.worktree import merge, release
 
 NONE_LITERAL = "none"
 UNTITLED_TREE = "맥락"  # 맨 위가 할일이 아닌 트리(맥락 노드 아래)

@@ -18,7 +18,7 @@ import subprocess
 from app.constants import CLAUDE_BIN
 from app.errors import Validation
 from app.repositories import sessions as session_repo
-from app.services import claude_jobs, transcript
+from app.sessions import claude_jobs, transcript
 
 SOCKET_DIR = "cc-socks"
 SENDER = "work-dashboard"

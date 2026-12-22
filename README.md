@@ -577,7 +577,15 @@ work-dashboard/
 │   ├── db.py             # connection, schema, transactions
 │   ├── progress/         # progress map: plan and run writes, asks, derived values
 │   ├── repositories/     # per-entity storage and consistency rules
-│   └── services/         # logic spanning several entities
+│   ├── sessions/         # Claude sessions: launch, message, name, transcripts, results
+│   ├── linking/          # attach requests and sessions to todos
+│   ├── tree/             # todo lineage and tree assembly
+│   ├── worktree/         # worktrees, their servers, merge and release
+│   ├── manager/          # manager tab and answering its questions
+│   ├── tasks/            # task command, start, preconditions
+│   ├── ranking/          # queue, candidates, next todo
+│   ├── tracking/         # close finished todos, settle stale ones
+│   └── planner/          # the session that oversees one todo
 ├── hooks/                # Claude Code hooks
 ├── static/               # ES modules, no bundler
 │   ├── index.html        # single page; carries data-i18n keys, never text

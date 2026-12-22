@@ -11,7 +11,8 @@ from app.constants import (
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import manager_links, spawn_link
+from app.linking import spawn_link
+from app.manager import manager_links
 from tests.support import temp_db
 
 

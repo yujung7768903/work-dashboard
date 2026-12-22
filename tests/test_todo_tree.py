@@ -22,7 +22,9 @@ from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
-from app.services import planning, session_message, todo_tree
+from app.ranking import planning
+from app.sessions import session_message
+from app.tree import todo_tree
 from tests.support import temp_db, temp_db_path
 
 
@@ -276,11 +278,12 @@ class ForestTest(TreeFixture):
 
 
 class LineageTest(TreeFixture):
-    """워크스페이스가 주던 것(작업 위치·맨 위)을 상위 연결로 찾는다 (app/services/lineage.py)"""
+    """워크스페이스가 주던 것(작업 위치·맨 위)을 상위 연결로 찾는다 (app/tree/lineage.py)"""
 
     def test_cwd_comes_from_the_nearest_ancestor(self):
         import tempfile
-        from app.services import lineage, todo_start
+        from app.tasks import todo_start
+        from app.tree import lineage
 
         top_dir, mid_dir = tempfile.mkdtemp(), tempfile.mkdtemp()
         todo_repo.update(self.con, self.space["id"], cwd=top_dir)
@@ -297,7 +300,7 @@ class LineageTest(TreeFixture):
         self.assertEqual(lineage.nearest_cwd(self.con, self._reload(leaf)), top_dir)
 
     def test_root_todo_and_tree_members(self):
-        from app.services import lineage
+        from app.tree import lineage
 
         middle = self._todo("중간")
         leaf = self._todo("잎", parent=middle)

@@ -13,7 +13,7 @@ from app.constants import STATUS_DOING, STATUS_DONE
 from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import release, worktrees
+from app.worktree import release, worktrees
 from tests.support import free_test_port, serve, temp_db
 
 PORCELAIN = """worktree /repo

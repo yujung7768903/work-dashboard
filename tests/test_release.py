@@ -10,7 +10,8 @@ import unittest.mock
 from app.constants import STATUS_TODO
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import release, session_link
+from app.linking import session_link
+from app.worktree import release
 from tests.support import free_test_port, serve, temp_db, temp_db_path
 
 SID = "sess-release"

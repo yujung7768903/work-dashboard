@@ -9,7 +9,8 @@ from unittest import mock
 
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import manager_links, manager_panel, transcript
+from app.manager import manager_links, manager_panel
+from app.sessions import transcript
 from tests.support import temp_db
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)

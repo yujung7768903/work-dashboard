@@ -18,7 +18,7 @@ from app.repositories import labels as label_repo
 from app.repositories import workspaces as workspace_repo
 
 TABLE = "todos"
-# cwd = 할일의 작업 위치. 비어 있으면 가장 가까운 상위 할일의 cwd 를 쓴다(app/services/lineage.nearest_cwd)
+# cwd = 할일의 작업 위치. 비어 있으면 가장 가까운 상위 할일의 cwd 를 쓴다(app/tree/lineage.nearest_cwd)
 EDITABLE_FIELDS = (
     "title", "note", "precondition", "status", "workspace_id", "cwd", "priority",
     "parent_id",

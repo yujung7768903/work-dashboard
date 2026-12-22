@@ -14,7 +14,7 @@ from app import progress
 from app.constants import STATUS_DONE, TEST_SERVER_PORTS
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import transcript
+from app.sessions import transcript
 
 # 종료 대상은 워크트리 안에서만 찾는다. 메인 체크아웃까지 뒤지면
 # 사용자가 보고 있는 대시보드 서버를 죽인다

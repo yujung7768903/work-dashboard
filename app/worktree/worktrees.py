@@ -5,7 +5,7 @@
 
 상태를 바꾸는 것은 케밥 메뉴에서 부르는 셋뿐이다 — apply() 는 병합·서버 종료·워크트리
 및 브랜치 제거·할일 done 을 순서대로, discard() 는 병합 없이 버리기, control() 은
-서버만 실행·재실행·중지(app/services/serve.py).
+서버만 실행·재실행·중지(app/worktree/serve.py).
 """
 import os
 import re
@@ -18,7 +18,8 @@ from app.db import now
 from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import worktrees as worktree_repo
-from app.services import lineage, release, serve
+from app.tree import lineage
+from app.worktree import release, serve
 
 GIT_TIMEOUT_SEC = 5
 # merge·worktree remove·branch delete 는 조회용 git 호출보다 오래 걸릴 수 있다
