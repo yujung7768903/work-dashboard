@@ -682,6 +682,7 @@
   "cleanup.failedMany": "{count} 项失败: {error}",
   "cleanup.confirmDeleteMany": "将删除所选 {count} 项。记忆项会连同文件一起删除。是否继续?",
   "progressMap.title": "进度图",
+  "progressMap.empty": "未制定",
   "progressMap.progress": "{done}/{total} 已结束 · {percent}%",
   "progressMap.needsClose": "需要标记完成",
   "progressMap.missedParallel": "本可并行",

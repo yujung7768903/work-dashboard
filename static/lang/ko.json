@@ -682,6 +682,7 @@
   "cleanup.failedMany": "{count}건 실패: {error}",
   "cleanup.confirmDeleteMany": "고른 {count}개 항목을 지웁니다. 메모리는 파일째 지워집니다. 계속할까요?",
   "progressMap.title": "진행 지도",
+  "progressMap.empty": "미수립",
   "progressMap.progress": "{done}/{total} 끝남 · {percent}%",
   "progressMap.needsClose": "완료 처리 필요",
   "progressMap.missedParallel": "병렬 가능했음",

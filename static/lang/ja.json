@@ -682,6 +682,7 @@
   "cleanup.failedMany": "{count}件失敗: {error}",
   "cleanup.confirmDeleteMany": "選択した{count}件を削除します。メモリはファイルごと削除されます。続けますか?",
   "progressMap.title": "進行マップ",
+  "progressMap.empty": "未策定",
   "progressMap.progress": "{done}/{total} 完了 · {percent}%",
   "progressMap.needsClose": "完了処理が必要",
   "progressMap.missedParallel": "並列で実行できた",
