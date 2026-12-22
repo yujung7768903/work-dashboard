@@ -1,5 +1,5 @@
 // 트리 메뉴의 할일별 보기 — 무엇을 어떤 순서로 세우고, 줄마다 어느 트리를 붙이고, 패널에 무엇을 그리는지.
-// 진행 중 = 할일 상태 doing (보드 상태별 뷰의 '진행중' 칸과 같은 기준). 순서는 가장 최근에 작업하거나 고친 것이
+// 줄 = 맥락을 뺀 모든 할일(상태 무관). 완료 숨기기가 켜져 있으면 done 만 뺀다(트리별 목록의 isVisible 과 같은 기준). 순서는 가장 최근에 작업하거나 고친 것이
 // 위로 — 연결 세션이 마지막으로 살아 있던 시각(last_session_at)과 할일 자체의 수정 시각(updated_at) 중 더 최근
 // 값(activeAt). 둘 다 없는 것은 아래. 트리별 목록의 형제 순서(latestFirst)도 같은 값을 쓴다.
 // 줄 왼쪽 막대는 지금 떠 있는 보조 세션이 잡은 할일(holdersByTodo) — 매니저 탭 보조 세션 목록과 같은 판정이다.
@@ -10,6 +10,7 @@
 // DOM 을 모르는 순수 함수라 node 로 바로 검사한다 (tests/tree_todos_check.mjs)
 
 const DOING = "doing";
+const DONE = "done";
 const TODO = "todo";
 const PROPOSED = "proposed";
 // 매니저 spawn 이 붙이는 세션 이름 머리 '보조N | 제목' (매니저 spawn.helper_name)
@@ -34,12 +35,12 @@ export function locateTodo(trees, todoId) {
 }
 
 /**
- * 진행 중 할일 줄. [{ node, home, trees }] — home 은 카드가 있는 트리 id,
+ * 할일별 보기 줄. hideDone 이면 done 을 뺀다. [{ node, home, trees }] — home 은 카드가 있는 트리 id,
  * trees 는 [{ id, name, home, proposed, via }] 로 자기 트리가 맨 앞, 나머지는 트리 순서.
  * name 은 맨 위 할일 제목. proposed 는 그 트리와의 연결이 전부 아직 제안일 때.
  * via 는 그 트리 안에서 이 할일을 하위로 둔 상위들 [{ key, id, title }] (자기 트리면 빈 배열)
  */
-export function doingTodos(trees) {
+export function todoRows(trees, { hideDone = true } = {}) {
   const where = new Map();
   const order = [];
   trees.forEach((tree) =>
@@ -50,7 +51,7 @@ export function doingTodos(trees) {
   );
   const treeRank = new Map(trees.map((tree, index) => [treeIdOf(tree), index]));
   return order
-    .filter((node) => (node.kind ?? TODO) === TODO && node.status === DOING)
+    .filter((node) => (node.kind ?? TODO) === TODO && !(hideDone && node.status === DONE))
     .map((node) => ({ node, home: treeIdOf(where.get(node.key)), trees: memberTrees(node, where, treeRank) }))
     .sort(byRecency);
 }

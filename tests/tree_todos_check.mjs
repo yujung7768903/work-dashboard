@@ -1,11 +1,10 @@
-// 트리 메뉴 할일별 보기 검사 — 진행 중 할일만, 최근 손댄 순으로, 줄마다 자기 트리가 맨 앞이고
+// 트리 메뉴 할일별 보기 검사 — 모든 상태(완료 숨기기면 done 제외), 최근 손댄 순으로, 줄마다 자기 트리가 맨 앞이고
 // 다른 상위가 있는 트리가 뒤에 붙는지. 다른 트리를 고르면 그 트리 + 카드까지의 가지를 그리는지.
 // 실행: node tests/tree_todos_check.mjs (tests/test_tree_todos.py 가 부른다)
 import assert from "node:assert/strict";
 import {
   activeAt,
   branchTo,
-  doingTodos,
   holdersByTodo,
   latestFirst,
   locateTodo,
@@ -13,6 +12,7 @@ import {
   priorityMax,
   priorityOf,
   treeIdOf,
+  todoRows,
   treeOfTodo,
 } from "../static/js/tree-todos.js";
 import { layoutForest } from "../static/js/tree-layout.js";
@@ -70,9 +70,11 @@ const HOME = tree(
 const TREES = [SECURITY, AGENT, HOME];
 
 {
-  const rows = doingTodos(TREES);
-  // 진행 중만 — 할일(3·20)·확인 대기(31)·완료(12)·맥락(c5)은 빠진다. 맨 위 할일(10)도 진행 중이면 든다
-  // 순서는 세션이 손댄 시각이 최근인 것부터, 한 번도 안 잡힌 32 는 맨 아래
+  const rows = todoRows(TREES).filter((row) => row.node.status === "doing");
+  // 모든 상태가 들고, 완료 숨기기(기본 켜짐)면 완료(12)만 빠진다. 맥락(c5)은 할일이 아니라 늘 빠진다
+  // 순서는 세션이 손댄 시각이 최근인 것부터, 시각이 없는 것은 트리 순서대로 맨 아래
+  assert.deepEqual(todoRows(TREES).map((row) => row.node.id), [31, 30, 11, 10, 20, 3, 32]);
+  assert.deepEqual(todoRows(TREES, { hideDone: false }).map((row) => row.node.id), [31, 30, 11, 10, 12, 20, 3, 32]);
   assert.deepEqual(rows.map((row) => row.node.id), [30, 11, 10, 32]);
 
   const linked = rows[0];
@@ -96,7 +98,7 @@ const TREES = [SECURITY, AGENT, HOME];
 {
   // 같은 트리에 상위가 둘이면 트리는 한 번, 상위는 둘 다. 하나라도 확정이면 제안 표시가 아니다
   const both = tree(node(4, "todo", { children: [node(40, "doing", { parents: [primary("t4"), parent("t10", "proposed"), parent("t11")] })] }));
-  const [row] = doingTodos([SECURITY, both]).filter((item) => item.node.id === 40);
+  const [row] = todoRows([SECURITY, both]).filter((item) => item.node.id === 40);
   assert.deepEqual(row.trees.map((item) => item.id), ["t4", "t10"]);
   assert.deepEqual(row.trees[1].via.map((item) => item.key), ["t10", "t11"]);
   assert.equal(row.trees[1].proposed, false);
@@ -105,7 +107,7 @@ const TREES = [SECURITY, AGENT, HOME];
 {
   // 맥락 상위는 할일 id 가 없다
   const ctx = tree(node(6, "todo", { children: [node(41, "doing", { parents: [primary("t6"), parent("c5")] })] }));
-  const [row] = doingTodos([AGENT, ctx]).filter((item) => item.node.id === 41);
+  const [row] = todoRows([AGENT, ctx]).filter((item) => item.node.id === 41);
   assert.deepEqual(row.trees[1].via, [{ key: "c5", id: null, title: "상위c5" }]);
 }
 
@@ -178,7 +180,7 @@ const TREES = [SECURITY, AGENT, HOME];
     node(63, "doing"),
   ];
   const mixed = tree(node(7, "todo", { children: kids }));
-  assert.deepEqual(doingTodos([mixed]).map((row) => row.node.id), [60, 62, 61, 63]);
+  assert.deepEqual(todoRows([mixed]).map((row) => row.node.id), [60, 62, 61, 7, 63]);
   assert.equal(activeAt(kids[0]), "2026-11-17T13:00:00+00:00", "수정이 더 최근이면 수정 시각");
   assert.equal(activeAt(kids[1]), "2026-11-17T12:00:00+00:00", "세션이 더 최근이면 세션 시각");
   assert.equal(activeAt(kids[3]), null);

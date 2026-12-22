@@ -138,6 +138,10 @@
 .tree-todo-head { display: flex; align-items: center; gap: var(--sp-8); min-width: 0; }
 /* #번호는 매니저 탭 '#8 2/3 제목' 줄처럼 굵게, 바로 오른쪽 우선순위는 보드 배지(.todo-priority) 그대로 */
 .tree-todo-head .tree-kid-id { color: var(--fg); font-size: inherit; font-weight: 600; }
+/* 할일별 줄은 상태가 섞인다 — 번호·상태 칩 폭을 맞춰 제목 시작점이 줄마다 같게 */
+.tree-todo-head .tree-kid-id { min-width: 5ch; }
+.tree-todo-head .tree-kid-status { flex: none; min-width: 72px; text-align: center; }
+.tree-todo[data-status="done"] .tree-kid-status { color: var(--muted); background: color-mix(in srgb, var(--fg) 5%, var(--surface)); }
 .tree-todo-title {
   flex: 1; min-width: 0; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

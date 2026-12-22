@@ -24,7 +24,7 @@ import { isVisible } from "./tree-layout.js";
 import { helperStatusText } from "./manager.js";
 import { priorityBadge } from "./priority.js";
 import {
-  doingTodos,
+  todoRows,
   holdersByTodo,
   latestFirst,
   panelTrees,
@@ -36,6 +36,8 @@ import { todoKebab } from "./task-menu.js";
 
 const VIEW_KEY = "tree-view";
 const HIDE_KEY = "tree-hide-done";
+// 할일별 보기는 완료 숨기기를 따로 기억한다 — 트리별에서 끈 값이 넘어오지 않게, 처음엔 켜짐
+const HIDE_TODOS_KEY = "tree-todos-hide-done";
 const PANEL_KEY = "tree-panel-width";
 const VIEW_LIST = "list";
 const VIEW_TODOS = "todos";
@@ -62,6 +64,7 @@ const STACKED = "(max-width: 900px)";
 // 기기마다 다른 취향이라 서버가 아니라 브라우저에 남긴다 (보드의 todo-view 와 같은 방식)
 let view = VIEWS.includes(readStore(VIEW_KEY)) ? readStore(VIEW_KEY) : VIEW_LIST;
 let hideDone = readStore(HIDE_KEY) !== "false";
+let hideDoneTodos = readStore(HIDE_TODOS_KEY) !== "false";
 let trees = [];
 let listTop = null; // 트리별 줄 우선순위 배지의 분모
 let links = [];
@@ -176,8 +179,13 @@ function bindControls() {
     if (view === VIEW_TODOS) loadHolders();
   });
   byId("tree-hide-done").addEventListener("click", () => {
-    hideDone = !hideDone;
-    writeStore(HIDE_KEY, String(hideDone));
+    if (view === VIEW_TODOS) {
+      hideDoneTodos = !hideDoneTodos;
+      writeStore(HIDE_TODOS_KEY, String(hideDoneTodos));
+    } else {
+      hideDone = !hideDone;
+      writeStore(HIDE_KEY, String(hideDone));
+    }
     draw();
   });
   byId("tree-refresh").addEventListener("click", () => reload());
@@ -217,12 +225,10 @@ function syncControls() {
   byId("tree-view")
     .querySelectorAll("button")
     .forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-  // 할일별 보기도 오른쪽 패널에 고른 할일의 트리 전체를 그린다 — 거기 끝난 가지에 먹으므로 두 보기 모두 켠다
   const hide = byId("tree-hide-done");
-  hide.setAttribute("aria-pressed", String(hideDone));
-  const label = t("tree.hideDone");
-  hide.title = label;
-  hide.setAttribute("aria-label", label);
+  hide.setAttribute("aria-pressed", String(view === VIEW_TODOS ? hideDoneTodos : hideDone));
+  hide.title = t("tree.hideDone");
+  hide.setAttribute("aria-label", t("tree.hideDone"));
   const toggle = byId("tree-proposals-toggle");
   toggle.textContent = t("tree.proposals", { count: proposalCount });
   toggle.setAttribute("aria-pressed", String(showProposals));
@@ -234,8 +240,9 @@ function drawSummary() {
   const legend = byId("tree-legend");
   legend.hidden = true;
   if (view === VIEW_TODOS) {
-    const rows = doingTodos(trees);
-    const waiting = rows.filter((row) => row.node.waiting).length;
+    const rows = todoRows(trees, { hideDone: hideDoneTodos });
+    // 트리별 요약(todo_tree.py 트리 waiting)과 같은 기준 — 사람 대기 또는 열린 질문
+    const waiting = rows.filter((row) => row.node.waiting || row.node.ask_waiting).length;
     byId("tree-summary").textContent = t("tree.todoSummary", { count: rows.length, waiting });
     // 막대의 뜻 — 막대가 하나라도 있을 때만
     const held = rows.filter((row) => holders.has(row.node.id)).length;
@@ -451,12 +458,12 @@ function decideButton(edgeId, state, label, className) {
 }
 
 // ── 할일별 ───────────────────────────────────────────────────────────────
-// 줄 = #번호 · 제목 · 사람 대기 · 하위 진행률, 그 아래 작게 걸린 트리. 상태는 전부 진행중이라 칩을 뺀다.
+// 줄 = #번호 · 우선순위 · 상태 · 제목 · 사람 대기 · 하위 진행률, 그 아래 작게 걸린 트리. 상태 칩은 트리별 줄과 같은 모양
 // 지금 떠 있는 보조 세션이 잡은 할일은 왼쪽 막대(트리별 행의 카테고리 막대와 같은 모양) + 툴팁에 세션
 
 function drawTodoList() {
   const list = byId("tree-list");
-  const rows = doingTodos(trees);
+  const rows = todoRows(trees, { hideDone: hideDoneTodos });
   if (!rows.length) {
     list.replaceChildren(element("p", "tree-empty", t("tree.todoEmpty")));
     return;
@@ -469,6 +476,7 @@ function drawTodoList() {
 
 function todoRow({ node, home, trees: member }, top) {
   const item = element("li", "tree-todo");
+  item.dataset.status = node.status;
   // 지금 패널이 이 할일을 어느 트리에서 보여 주는지 — 줄과 그 트리 이름을 같이 칠한다
   const shownIn = panel?.focusKey === node.key ? panel.treeId : null;
   if (shownIn != null) item.classList.add("active");
@@ -483,6 +491,7 @@ function todoRow({ node, home, trees: member }, top) {
   const head = element("div", "tree-todo-head");
   head.appendChild(element("span", "tree-kid-id", `#${node.id}`));
   head.appendChild(rankBadge(node, top));
+  head.appendChild(element("span", "tree-kid-status", STATUS_LABEL[node.status] ?? node.status));
   head.appendChild(element("span", "tree-todo-title", node.title));
   if (node.waiting) head.appendChild(element("span", "tm-waiting", waitingText(node.waiting)));
   if (node.progress.total) {
@@ -654,7 +663,8 @@ function drawPanel() {
     center: panel.center ? "card" : null,
     keepIds,
   });
-  panelMap.render(shown, { hideDone, links });
+  // 패널도 지금 보기의 완료 숨기기를 따름 — 할일별에서 눌렀는데 패널만 안 바뀌지 않게
+  panelMap.render(shown, { hideDone: view === VIEW_TODOS ? hideDoneTodos : hideDone, links });
 }
 
 // 목록과 패널 사이 경계를 끌어 패널 폭을 정한다. 키보드 ←→ 로도 움직인다
