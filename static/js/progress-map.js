@@ -33,15 +33,13 @@ const PURPOSES = {
   retry: t("progressMap.purposeRetry"),
 };
 
-// 받은 뒤 지도가 있으면 place(칸)로 넘김. 계획이 없거나 못 받으면 아무것도 안 함
+// 받은 뒤 지도를 place(칸)로 넘김. 못 받으면 아무것도 안 함
 export function loadProgressMap(todoId, place) {
   api
     .getProgressMap(todoId)
     .then((payload) => {
-      const map = renderProgressMap(payload, todoId);
-      if (!map) return;
       const section = element("div", "pm-section");
-      section.append(...map);
+      section.append(...renderProgressMap(payload, todoId));
       place(section);
     })
     .catch((error) => {
@@ -49,9 +47,9 @@ export function loadProgressMap(todoId, place) {
     });
 }
 
-// 머리(진행률·전환 버튼) + 지도. 단계가 없으면 null
+// 머리(진행률·전환 버튼) + 지도. 단계가 없으면 제목과 미수립 표시만
 export function renderProgressMap(payload, todoId) {
-  if (!payload?.stages?.length) return null;
+  if (!payload?.stages?.length) return [emptyHead()];
   const layout = layoutMap(payload);
   const missed = new Set((payload.missed_parallel ?? []).flat());
   const canvas = element("div", "pm-canvas");
@@ -69,16 +67,25 @@ export function renderProgressMap(payload, todoId) {
   return [head(payload, svg), scroller];
 }
 
+function emptyHead() {
+  const row = element("div", "pm-head");
+  row.append(titleLabel(), element("span", "pm-progress", t("progressMap.empty")));
+  return row;
+}
+
+function titleLabel() {
+  return element("p", "label", t("progressMap.title"));
+}
+
 function head(payload, svg) {
   const { done, total, percent } = payload.progress;
   const row = element("div", "pm-head");
-  const label = element("p", "label", t("progressMap.title"));
   const count = element("span", "pm-progress", t("progressMap.progress", { done, total, percent: percent ?? 0 }));
   const bar = element("span", "pm-bar");
   const fill = element("span", "pm-bar-fill");
   fill.style.width = `${percent ?? 0}%`;
   bar.append(fill);
-  row.append(label, count, bar);
+  row.append(titleLabel(), count, bar);
   if (payload.needs_close) row.append(element("span", "pm-chip warn", t("progressMap.needsClose")));
   const toggle = element("button", "pm-toggle", t("progressMap.itemLinks"));
   toggle.type = "button";

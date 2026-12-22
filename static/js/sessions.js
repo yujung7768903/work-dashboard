@@ -246,7 +246,6 @@ function todoBlock(todo) {
   block.permissionSlot = element("div", "dlg-permissions");
   block.permissionSlot.hidden = true;
   fillTodoBlock(block, todo);
-  // 진행 지도는 계획이 있을 때만 맨 위에 끼운다
   loadProgressMap(todo.id, (section) => {
     block.mapSlot = section;
     block.prepend(section);
