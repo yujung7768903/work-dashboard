@@ -385,6 +385,10 @@ class GatedCursor(sqlite3.Cursor):
 class GatedConnection(sqlite3.Connection):
     """cursor()·execute() 모두 GatedCursor — C 구현 execute 는 오버라이드한 cursor() 를 안 거침"""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.done_changed = set()  # 이 연결에서 done 이 되거나 done 에서 풀린 할일 id (session_name.sync_changed 가 비움)
+
     def cursor(self, factory=GatedCursor):
         return super().cursor(factory)
 

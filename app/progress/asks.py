@@ -190,6 +190,7 @@ def _change(con, todo_id, status, ask_sql=None, params=()):
             raise StaleError(f"이미 닫혔거나 바뀐 질문 (할일 {todo_id})")
         ask_id = cursor.lastrowid
     status = _pending(con, todo_id) or status
+    _note_done_change(con, todo_id, status)
     stamp = now()
     con.execute(
         "UPDATE todos SET status=?, updated_at=?,"
@@ -197,6 +198,14 @@ def _change(con, todo_id, status, ask_sql=None, params=()):
         (status, stamp, status in CLOSED, stamp, todo_id),
     )
     return ask_id
+
+
+def _note_done_change(con, todo_id, status):
+    """done 여부가 바뀌면 연결에 기록 — 세션 이름은 커밋 뒤 CLI·서버가 맞춤. 기록 칸 없는 연결은 건너뜀"""
+    changed = getattr(con, "done_changed", None)
+    row = con.execute("SELECT status FROM todos WHERE id=?", (todo_id,)).fetchone()
+    if changed is not None and row and (row["status"] == "done") != (status == "done"):
+        changed.add(todo_id)
 
 
 def _pending(con, todo_id):

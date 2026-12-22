@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-from app.constants import CLAUDE_BIN, CLAUDE_JOBS_ROOT, CLAUDE_LAUNCH_TIMEOUT_SEC, START_MODEL
+from app.constants import CLAUDE_BIN, CLAUDE_JOBS_ROOT, CLAUDE_LAUNCH_TIMEOUT_SEC, START_MODEL, STATUS_DONE
 
 # --bg 출력 "backgrounded … <8자리>" 의 8자리 = 잡 id
 JOB_ID_PATTERN = re.compile(r"backgrounded[^\n]*?([0-9a-f]{8})")
@@ -14,6 +14,7 @@ SESSION_POLL_SEC = 1
 NAME_RETRY = 5
 JOB_ID_LENGTH = 8  # 잡 디렉터리 이름 = 세션 id 앞 8자
 NAME_RETRY_SLEEP_SEC = 2
+DONE_MARK = "(완료)"
 
 
 def launch(prompt, cwd, name="", claude_bin=CLAUDE_BIN, jobs_root=CLAUDE_JOBS_ROOT):
@@ -51,8 +52,9 @@ def _wait_for_session(jobs_root, job_id):
 
 
 def job_name(todo):
-    """세션·잡 이름 — 할일 id 를 앞에 둬 `claude agents` 목록과 보드 대조"""
-    return f"#{todo['id']} | {todo['title']}"
+    """세션·잡 이름 — 할일 id 를 앞에 둬 `claude agents` 목록과 보드 대조, 끝난 할일은 `#id(완료) | 제목`"""
+    mark = DONE_MARK if todo["status"] == STATUS_DONE else ""
+    return f"#{todo['id']}{mark} | {todo['title']}"
 
 
 def rename_job(session_id, name, jobs_root=CLAUDE_JOBS_ROOT):
@@ -63,6 +65,8 @@ def rename_job(session_id, name, jobs_root=CLAUDE_JOBS_ROOT):
     state = _read_json(os.path.join(jobs_root, job_id, "state.json"))
     if not state or state.get("sessionId") != session_id:
         return False
+    if state.get("name") == name:
+        return True
     return _name_job(jobs_root, job_id, name)
 
 

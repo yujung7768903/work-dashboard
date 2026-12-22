@@ -92,6 +92,7 @@ def main(argv=None):
         if getattr(args, "session", None) is SELF_SESSION:
             args.session = _self_session()
         code = args.handler(con, args)
+        session_name.sync_changed(con)
     except DomainError as error:
         print(str(error), file=sys.stderr)
         return EXIT_ERROR
@@ -604,6 +605,7 @@ def _cmd_track(con, args):
         noted = planner_notes.watch(con)
         pushed = planner.push_notes(con)
         woken = planner.wake_dead_planners(con)
+        session_name.sync_recent_done(con)
     stale = ranking.stale_ids(con)
     if stale:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "rank", "--stale"],
