@@ -74,6 +74,8 @@ let patched = false;
 globalThis.fetch = (url, options) => {
   asked.push({ url, method: options?.method, body: options?.body });
   if (url === "/api/todos/42" && options?.method === "PATCH") patched = true;
+  // 지도는 이 검사 대상이 아님 — 끼워지면 제목이 첫 줄에서 밀림
+  if (url.endsWith("/progress-map")) return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
   const detail = { todo: patched ? AFTER : BEFORE, sessions: [], worktrees: [] };
   const payload =
     url === "/api/todos/42" && options?.method === "GET"

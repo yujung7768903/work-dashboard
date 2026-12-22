@@ -681,6 +681,7 @@
   "cleanup.failedMany": "{count} failed: {error}",
   "cleanup.confirmDeleteMany": "Delete the {count} selected items? Memory items are deleted with their files.",
   "progressMap.title": "Progress map",
+  "progressMap.empty": "Not planned yet",
   "progressMap.progress": "{done}/{total} finished · {percent}%",
   "progressMap.needsClose": "Needs closing",
   "progressMap.missedParallel": "Could have run in parallel",

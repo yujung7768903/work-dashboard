@@ -5,7 +5,7 @@ import { bootKorean } from "./i18n_boot.mjs";
 
 await bootKorean();
 const { layoutMap, cardHeight, CARD_W, COL_GAP, MARGIN } = await import("../static/js/progress-map-layout.js");
-const { executorLabel, itemView } = await import("../static/js/progress-map.js");
+const { executorLabel, itemView, renderProgressMap } = await import("../static/js/progress-map.js");
 
 const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "todo", col, runs: [], asks: [], ...extra });
 const card = (executor, session_id, items, extra = {}) => ({ executor, session_id, agent_ref: null, items, ...extra });
@@ -24,6 +24,15 @@ const payload = {
   missed_parallel: [[1, 2]],
   needs_close: false,
 };
+
+{
+  // 계획이 없어도 제목은 남고 미수립으로 보임
+  const node = (tag) => ({ tag, children: [], append(...kids) { this.children.push(...kids); } });
+  globalThis.document = { ...globalThis.document, createElement: node };
+  const nodes = renderProgressMap({ stages: [], edges: [], progress: { done: 0, total: 0, percent: null } }, 1);
+  assert.equal(nodes.length, 1);
+  assert.deepEqual(nodes[0].children.map((child) => child.textContent), ["진행 지도", "미수립"]);
+}
 
 {
   const layout = layoutMap(payload);
