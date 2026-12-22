@@ -16,7 +16,7 @@ from app import planner, progress
 from app.constants import CLOSED_STATUSES, LINK_JUDGE_MIN_CONFIDENCE
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import link_judge
+from app.linking import link_judge
 
 SAME, STEP = "same", "step"
 

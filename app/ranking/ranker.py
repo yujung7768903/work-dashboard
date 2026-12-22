@@ -9,7 +9,7 @@ import re
 from app.db import now, transaction
 from app.errors import Validation
 from app.ranking import contexts, queue
-from app.services import linker
+from app.linking import linker
 
 LEVELS = (1, 2, 3, 4)
 QUEUE_LIMIT = 60  # 프롬프트에 넣는 열린 할일 줄 수

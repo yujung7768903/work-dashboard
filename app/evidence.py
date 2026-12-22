@@ -10,7 +10,7 @@ Jira 키는 모양만으로는 'UTF-8'·'SHA-256' 같은 오탐이 많아 회사
 브라우즈 URL 로 적힌 것은 접두사와 관계없이 받는다. 'HK #35' 처럼 레포를 줄여 적은 PR 은 어느 레포인지
 코드가 확정할 수 없어 잇지 않는다
 
-세션 결과물(app/services/session_results.py)은 같은 문서 노드를 쓰고 종류 셋을 더 둔다. 이 셋은 글에서
+세션 결과물(app/sessions/session_results.py)은 같은 문서 노드를 쓰고 종류 셋을 더 둔다. 이 셋은 글에서
 뽑지 않는다(extract 는 그대로) — 쓰기 호출·완료 보고가 직접 키를 만든다(target_ref)
 - 아티팩트:   artifact:DRkobpKn43HNpdMgoGdaae  (claude.ai/artifact/ 또는 claude.ai/code/artifact/ 뒤)
 - 사이트:     site:https://hkilbo.github.io/hk-techblog-client/blog/

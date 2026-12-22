@@ -13,7 +13,10 @@ from app.repositories import labels as label_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app import planner
-from app.services import lineage, precondition, transcript, worktrees
+from app.sessions import transcript
+from app.tasks import precondition
+from app.tree import lineage
+from app.worktree import worktrees
 
 BLOCK_OPEN = '<work-dashboard session="{session}" state="{state}">'
 BLOCK_CLOSE = "</work-dashboard>"

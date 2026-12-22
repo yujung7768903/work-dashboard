@@ -9,7 +9,8 @@ from app import db
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.db import transaction
-from app.services import release, todo_merge
+from app.tree import todo_merge
+from app.worktree import release
 from tests.support import temp_db, temp_db_path
 
 T1 = "2026-11-01T00:00:00+00:00"

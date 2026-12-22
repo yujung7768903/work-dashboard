@@ -18,7 +18,7 @@ import sqlite3
 
 from app.db import UNIFIED_FLAG, meta_get, read_only
 from app.repositories import sessions as session_repo
-from app.services import transcript
+from app.sessions import transcript
 
 # manager spawn.py 가 지시 끝에 붙이는 문단 상수 (spawn.with_self_stop). 문구를 여기 베끼지 않고
 # 매니저 코드에서 읽는다 — 매니저가 문구를 고쳐도 따라간다
@@ -108,7 +108,7 @@ def permission_sessions(manager_home=None, con=None):
             return frozenset()
         return frozenset(row[0] for row in rows)
     if manager_home is None:
-        from app.services import manager_panel
+        from app.manager import manager_panel
 
         manager_home = manager_panel.manager_home()
     path = os.path.join(manager_home, "state", "manager.db")
@@ -198,7 +198,7 @@ def strip_spawn_suffix(text, heads):
 def spawn_heads(manager_home=None):
     """spawn 안내 문단 머리 글자들. 매니저 레포가 없으면 빈 튜플 — 그때는 걷어내지 않는다"""
     if not manager_home:
-        from app.services import manager_panel
+        from app.manager import manager_panel
 
         manager_home = manager_panel.manager_home()
     path = next((p for p in (os.path.join(manager_home, f) for f in SPAWN_FILES) if os.path.exists(p)),

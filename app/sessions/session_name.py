@@ -15,7 +15,7 @@ import threading
 from app.constants import CLAUDE_JOBS_ROOT
 from app.errors import Validation
 from app.repositories import sessions as session_repo
-from app.services import claude_jobs, session_message
+from app.sessions import claude_jobs, session_message
 
 
 def sync_todo(con, todo, *, agents=None, deliver=None, jobs_root=CLAUDE_JOBS_ROOT):

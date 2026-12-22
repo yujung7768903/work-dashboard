@@ -46,7 +46,7 @@ class ManagerMissing(NotFound):
 
 
 def manager_home():
-    from app.services import manager_panel
+    from app.manager import manager_panel
 
     return manager_panel.manager_home()
 
@@ -57,7 +57,7 @@ def for_todo(con, todo_id, home=None):
     열린 결정(답 대기)이 먼저, 이미 답한 결정(다시 답할 수 있다)은 최근 답 순으로 뒤에.
     같은 규칙으로 고른 직접 할 일·확인 대기(task_report)도 reports 로 함께 준다 — 매니저 목록을 한 번만 읽는다.
     → {"available": 매니저가 있나, "items": [...], "reports": [...]}"""
-    from app.services import ask_titles, task_report
+    from app.manager import ask_titles, task_report
 
     try:
         rows = _call(["task", "list", "--json", "--all"], home)
@@ -91,7 +91,7 @@ def for_todo(con, todo_id, home=None):
 def show(task_id, home=None, con=None):
     """결정 한 건 + 뒤에서 도는 답 보내기(job). 화면이 답을 보낸 뒤 이걸 폴링한다.
     con(대시보드 DB)을 주면 봉투의 결정은 할일 경로 제목 — 다시 그려도 같은 모양이게"""
-    from app.services import ask_titles
+    from app.manager import ask_titles
 
     return ask_titles.with_task(con, _view(_task(task_id, home)))
 
@@ -181,7 +181,7 @@ def _last_json(text):
 def _answerable(row):
     """결정 중 화면에 올릴 것 — 답을 기다리는 것과 이미 답한 것. 답 없이 닫힌 것은 답할 수 없다.
     확인 대기로 갔다가 화면에서 확인·고칠 것을 받은 결정(answer_via 가 task-ui 종류)은 답이 아니라 task_report 몫이다"""
-    from app.services import task_report
+    from app.manager import task_report
 
     if row.get("ask_kind") != DECISION_KIND:
         return False

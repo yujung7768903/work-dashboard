@@ -11,7 +11,8 @@ from app.constants import STATE_ENDED, STATUS_DOING
 from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_name, todo_start
+from app.sessions import session_name
+from app.tasks import todo_start
 from tests.support import temp_db
 
 SID = "sess-start"

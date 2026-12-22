@@ -26,7 +26,8 @@ from app.errors import NotFound, Validation
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_results, todo_tree
+from app.sessions import session_results
+from app.tree import todo_tree
 from tests.support import temp_db, temp_db_path
 
 SID = "11111111-2222-3333-4444-555555555555"

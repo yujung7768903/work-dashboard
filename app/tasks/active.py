@@ -5,7 +5,7 @@
 """
 from app import progress
 from app.constants import CLOSED_STATUSES, STATUS_DOING, STATUS_TODO
-from app.services import session_message
+from app.sessions import session_message
 
 
 def active_tasks(con, agents_fn=None):

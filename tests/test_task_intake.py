@@ -263,8 +263,8 @@ class Cli(IntakeCase):
         path = temp_db_path()
         env = {"WORK_DASHBOARD_DB": path, SESSION_ID_ENV: NEW}
         with mock.patch.dict(os.environ, env), \
-                mock.patch("app.services.session_message.agent_rows", agents(OLD, NEW, kind="background")), \
-                mock.patch("app.services.session_message.deliver", lambda *_: None):
+                mock.patch("app.sessions.session_message.agent_rows", agents(OLD, NEW, kind="background")), \
+                mock.patch("app.sessions.session_message.deliver", lambda *_: None):
             con = connect()
             todo_repo.create(con, "할일")
             for sid in (OLD, NEW):
@@ -273,11 +273,11 @@ class Cli(IntakeCase):
             code, text = self.run_cli("task", "link", "1")
             self.assertNotEqual(code, 0)
             self.assertIn("claude attach old", text)
-            with mock.patch("app.services.linker.ask", verdict("same", 1)):
+            with mock.patch("app.linking.linker.ask", verdict("same", 1)):
                 code, text = self.run_cli("task", "add", "--title", "이거 계속 진행해")
             self.assertEqual(code, 5)
             self.assertIn("claude attach old", text)
-            with mock.patch("app.services.linker.ask", verdict("step", 1)):
+            with mock.patch("app.linking.linker.ask", verdict("step", 1)):
                 code, text = self.run_cli("task", "add", "--title", "컬럼 추가")
             self.assertEqual(code, 6)
             self.assertIn("planner wait 1", text)

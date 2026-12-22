@@ -54,14 +54,14 @@ BROWSER_FACING = (
     "app/repositories/settings.py",
     "app/repositories/todos.py",
     "app/repositories/workspaces.py",
-    "app/services/cleanup.py",
-    "app/services/decision_answer.py",
-    "app/services/retro_panel.py",
-    "app/services/task_report.py",
-    "app/services/permission_answer.py",
-    "app/services/serve.py",
-    "app/services/session_message.py",
-    "app/services/worktrees.py",
+    "app/manager/cleanup.py",
+    "app/manager/decision_answer.py",
+    "app/manager/retro_panel.py",
+    "app/manager/task_report.py",
+    "app/manager/permission_answer.py",
+    "app/worktree/serve.py",
+    "app/sessions/session_message.py",
+    "app/worktree/worktrees.py",
 )
 RAISED = tuple(
     name

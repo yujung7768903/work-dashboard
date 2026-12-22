@@ -7,7 +7,9 @@ from app.constants import DASH_CLI, PRECONDITION_HINT, SESSION_ID_ENV, STATUS_DO
 from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import history, lineage, link_judge, session_name
+from app.linking import link_judge
+from app.sessions import history, session_name
+from app.tree import lineage
 from app.tasks import intake
 from app.tasks.intake import Outcome
 

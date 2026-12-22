@@ -62,7 +62,7 @@ const PAYLOAD = {
     ],
   },
   active: { error: "RuntimeError: claude agents 응답 없음", items: [] },
-  // 후보 할일 — 서버(app/services/candidates.py)가 대기를 빼고 대기열 순으로 준다. level 로 묶는다. 머리는 대기 건수
+  // 후보 할일 — 서버(app/ranking/candidates.py)가 대기를 빼고 대기열 순으로 준다. level 로 묶는다. 머리는 대기 건수
   candidates: {
     error: null, waiting: 2,
     items: [
@@ -170,7 +170,7 @@ const DECISION_ONE = {
   ], recommend: "A", answer_state: "unanswered", answer: null, answer_choice: null, job: null,
 };
 const decisionFetched = [];
-// 확인 대기 팝업의 '확인하기' 칸이 열 때 받는 한 건(app/services/task_report.py)
+// 확인 대기 팝업의 '확인하기' 칸이 열 때 받는 한 건(app/manager/task_report.py)
 const reportFetched = [];
 const todoFetched = [];
 // 매니저 할일 = 할일 행 → 할일 상세가 같은 id 로 받는 제목

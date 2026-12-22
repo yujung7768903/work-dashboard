@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from app.services import manager_panel, manager_tools
+from app.manager import manager_panel, manager_tools
 
 # claude mcp list 출력 모양. 주소·명령줄에 토큰이 섞여도 이름과 상태만 남아야 한다
 MCP_LIST = """Checking MCP server health…

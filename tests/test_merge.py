@@ -8,7 +8,7 @@ from unittest import mock
 from app.constants import STATUS_DONE
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import merge
+from app.worktree import merge
 from tests.support import temp_db
 
 SID = "sess-merge"

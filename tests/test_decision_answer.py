@@ -17,7 +17,7 @@ from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
-from app.services import decision_answer
+from app.manager import decision_answer
 from tests.support import temp_db
 
 FAKE_MANAGER = r'''

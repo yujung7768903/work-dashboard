@@ -12,7 +12,7 @@ from datetime import datetime
 
 import server
 from app.errors import Validation
-from app.services import manager_panel, retro_panel
+from app.manager import manager_panel, retro_panel
 from tests.support import temp_db
 
 FAKE_MANAGER = r'''

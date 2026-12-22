@@ -14,7 +14,7 @@ from app.constants import (
 )
 from app.errors import NotFound
 from app.repositories import sessions as session_repo
-from app.services.transcript import NOISE_PREFIXES, USER_ROLE, head, parse_line
+from app.sessions.transcript import NOISE_PREFIXES, USER_ROLE, head, parse_line
 
 DAY_SECONDS = 86400
 SESSION_REF_CHARS = 8  # 세션 id 앞머리. 45줄에 uuid 전체를 싣지 않으려고 자른다

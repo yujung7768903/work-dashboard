@@ -3,7 +3,7 @@
 할일로 바꿔 두었고 배경·목표는 그 할일의 note 에 있다. 카테고리는 트리 맨 위 노드의 표시(색·이름)일 뿐이다.
 
 상위는 여러 개일 수 있다. 화면은 카드를 한 번만 그리므로 할일마다 '주 상위' 하나를 골라 그 밑에 둔다:
-확정 > 제안, 먼저 이은 것 순(app/services/lineage.py 와 같은 규칙). 나머지 상위·선행·관련은 links 로 따로
+확정 > 제안, 먼저 이은 것 순(app/tree/lineage.py 와 같은 규칙). 나머지 상위·선행·관련은 links 로 따로
 내려 화면이 선을 더 긋는다(목록은 각 상위 밑에도 보인다).
 
 할일은 role 이 NULL 인 행뿐이다. 그 밖의 role(매니저 결정·확인 봉투 'ask', 보조 피드백 기록 'feedback')은
@@ -36,8 +36,8 @@ from app.constants import (
 )
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
-from app.services import lineage
-from app.services import manager_links
+from app.tree import lineage
+from app.manager import manager_links
 
 # updated_at — 트리 목록이 '최근 작업·수정 순' 으로 세울 때 last_session_at 과 함께 본다(static/js/tree-todos.js)
 WAIT_EXTERNAL = "external"  # 외부 조건 대기(mgr_blocked)

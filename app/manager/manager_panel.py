@@ -28,7 +28,8 @@ from app.constants import (
 from app.db import read_only
 from app import tasks
 from app.repositories import sessions as session_repo
-from app.services import ask_titles, candidates, cron, manager_links, manager_tools, permission_answer
+from app.manager import ask_titles, cron, manager_links, manager_tools, permission_answer
+from app.ranking import candidates
 
 PARTS = ("automations", "active", "dones", "candidates", "tools", "decisions", "permissions", "confirms")
 STATUS_FAIL = "fail"
@@ -76,7 +77,7 @@ def snapshot(part=None, now=None, con=None, **sources):
         "automations": lambda: automations(now, **_pick(sources, "crontab_text", "manager_home")),
         "active": lambda: tasks.active_tasks(con, **_pick(sources, "agents_fn")),
         "dones": lambda: dones(con=con, **_pick(sources, "manager_home")),
-        # 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). 대기 건수(waiting)를 칸에 함께 싣는다
+        # 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/ranking/candidates.py). 대기 건수(waiting)를 칸에 함께 싣는다
         "candidates": lambda: candidates.snapshot(con),
         "tools": lambda: manager_tools.tools(
             sources.get("manager_home") or manager_home(), external_fn=sources.get("tools_external_fn")
@@ -1027,7 +1028,7 @@ def _session_name(session_id):
     이름 줄은 transcript 어디에나 끼므로 전체를 훑되, 파일이 그대로면 다시 읽지 않는다"""
     if not session_id:
         return None
-    from app.services import transcript
+    from app.sessions import transcript
 
     path = transcript.find_path(session_id)
     if not path:
@@ -1079,7 +1080,7 @@ _reply_cache = {}
 
 
 def _transcript_last_reply(session_id):
-    from app.services import transcript
+    from app.sessions import transcript
 
     path = transcript.find_path(session_id)
     if not path:

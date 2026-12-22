@@ -14,7 +14,7 @@ import unittest
 
 import server
 from app.constants import MANAGER_HOME_DEFAULT
-from app.services import cleanup
+from app.manager import cleanup
 
 HOME = os.environ.get("WORK_DASHBOARD_MANAGER_HOME") or MANAGER_HOME_DEFAULT
 RULES_TEXT = """# 매니저 규칙

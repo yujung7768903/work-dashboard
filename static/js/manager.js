@@ -1,7 +1,7 @@
 // 매니저 탭 — 휴대폰 '예약 작업' 목록처럼 한 줄에 하나씩, 보기 전용.
 // 하위 탭 둘: '작업'(진행 중인 할일·최근 완료·완료 확인 대기·결정 대기)과 '설정'(자동화·도구 목록).
 // 칸은 서버에서 따로 받는다. 진행 중인 할일은 claude agents 를 부르느라 1~2초 걸려, 한 번에 받으면
-// 나머지 칸까지 그만큼 늦게 뜬다 (app/services/manager_panel.py). 보이는 하위 탭의 칸만 받고 폴링한다
+// 나머지 칸까지 그만큼 늦게 뜬다 (app/manager/manager_panel.py). 보이는 하위 탭의 칸만 받고 폴링한다
 import * as api from "./api.js";
 import { fromKorean, language, t } from "./i18n.js";
 import { formatAge, formatClock, notePart, openDetail } from "./sessions.js";
@@ -367,7 +367,7 @@ function hinted(node, text = node.textContent) {
   return node;
 }
 
-// ── 최근 완료 — 보조 세션 완료 보고(app/services/manager_panel.py dones) ──────────────────────
+// ── 최근 완료 — 보조 세션 완료 보고(app/manager/manager_panel.py dones) ──────────────────────
 // 왼쪽: 제목(붙은 카드면 카드 기준, 아니면 '보조N | ' 뗀 세션 이름)·결과 한 줄. 오른쪽: 끝난 시각·산출물 링크.
 // 링크는 줄 클릭(완료 보고 전문 팝업)과 따로 누른다
 function doneRow(item) {
@@ -476,7 +476,7 @@ function levelPager(level, page, total) {
   return line;
 }
 
-// 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). '#id 우선순위 제목'.
+// 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/ranking/candidates.py). '#id 우선순위 제목'.
 // 누르면 할일 상세
 function candidateRow(item) {
   const title = el("span", "mgr-title");
@@ -516,7 +516,7 @@ function clickable(line, open) {
   return line;
 }
 
-// 매니저 할일 줄 상태(app/services/manager_panel.py STATE_*) → (칩 색, 문구, 트리 카드 상태).
+// 매니저 할일 줄 상태(app/manager/manager_panel.py STATE_*) → (칩 색, 문구, 트리 카드 상태).
 const TASK_STATES = {
   decision: ["waiting", () => t("manager.stateDecision"), "pending_decision"],
   // 권한 대기 — 사용자가 허용·로그인을 해 줘야 보조 세션이 움직인다. 고를 것이 있는 결정과 다른 색
@@ -561,7 +561,7 @@ function decisionRow(item) {
 }
 
 // ── 줄 케밥 — 목록(상태)마다 맞는 항목 + 우선순위 ─────────────────────────────
-// 완료·삭제·우선순위는 매니저 안 깨우고 DB 만 변경(app/services/manager_task_action.py)
+// 완료·삭제·우선순위는 매니저 안 깨우고 DB 만 변경(app/manager/manager_task_action.py)
 // 피드백은 원 세션에 닿아야 함 → 상세 팝업을 열어 입력칸에서 보냄
 // 상태 → 항목. 확인 대기는 사용자 지시대로 완료·피드백만, 결정·직접 할 일은 삭제까지,
 // 권한 대기는 쓸 글이 없어(권한 허용이 답) 완료·삭제만
@@ -612,7 +612,7 @@ function candidateMenu(item) {
   });
 }
 
-// ── 권한 대기 — 매니저 권한대기 목록(app/services/manager_panel.py permissions) ──────────────
+// ── 권한 대기 — 매니저 권한대기 목록(app/manager/manager_panel.py permissions) ──────────────
 // 걸린 권한 요청(source=request)은 세션 이름·명령 한 줄·허용/거부 버튼, 권한 막힘 할일(source=task)은 할일 줄.
 // 허용·거부는 할일 상세 권한 카드와 같은 길(POST /permission-answer → perm-answer)이고 같은 규칙을 따른다 —
 // 세션 기록에서 전문을 찾지 못한 요청은 허용 버튼이 없고, 허용은 명령 전문을 보여 주고 한 번 더 묻는다
@@ -695,7 +695,7 @@ function openPermission(item) {
 // ── 도구 목록 — 휴대폰 '앱 및 서비스 연결하기' 화면처럼 ─────────────────────────
 // 위에 용도 칩·검색, '연결됨' 줄에 연결된 외부 도구 개수, 아래 줄마다 이름·설명(같은 줄, 좁으면 말줄임)·
 // 제작 주체 배지·오른쪽 상태. 보기 전용 — 연결 버튼은 없다. 목록·용도·제작 주체·상태는 서버가 정한다
-// (app/services/manager_tools.py). 칩·검색은 받은 목록을 화면에서 거르기만 한다
+// (app/manager/manager_tools.py). 칩·검색은 받은 목록을 화면에서 거르기만 한다
 
 // 용도 칩 순서. 받은 목록에 있는 용도만 칩으로 낸다
 const TOOL_CATEGORIES = {
@@ -850,7 +850,7 @@ function replyPart(popup) {
 }
 
 // 열린 결정은 '결정할 것' 바로 아래에서 답한다 — 선택지·답 상태는 줄에 없어 팝업을 열 때 한 건을 받는다
-// (app/services/decision_answer.py). 할일에 붙은 결정도 여기서 답할 수 있다 — 같은 상자가 할일 상세에도 있다.
+// (app/manager/decision_answer.py). 할일에 붙은 결정도 여기서 답할 수 있다 — 같은 상자가 할일 상세에도 있다.
 // 확인 대기는 팝업 하단 고정 바에서 완료·피드백(task-report.js reportBar) — 본문을 어디까지 읽든 바로 누르게
 const ANSWER_AT = 2;
 
