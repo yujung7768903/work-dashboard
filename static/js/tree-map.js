@@ -99,6 +99,8 @@ export function createTreeMap(host, options = {}) {
   function render(trees, { hideDone: hide = hideDone, links = lastLinks } = {}) {
     lastTrees = trees;
     lastLinks = links;
+    // 완료 숨기기를 바꾸면 배치가 통째로 바뀌어 예전 시점은 빈 곳을 가리킴 → 시점을 다시 잡음
+    if (hide !== hideDone) view = null;
     hideDone = hide;
     layout = layoutForest(trees, { hideDone, keep, openResults });
     world.style.width = `${layout.width}px`;
