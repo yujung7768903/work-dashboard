@@ -22,7 +22,7 @@ import time
 
 from app.constants import DEFAULT_HOST, DEFAULT_PORT
 from app.errors import Conflict, Validation
-from app.services import release
+from app.worktree import release
 
 # 두 이름을 다 본다 — 이 저장소는 start.sh 로 바꿨지만, 바꾸기 전 브랜치로 만든
 # 워크트리에는 아직 run.sh 가 있다. 앞의 것부터 찾는다 (없는 이름을 지어내지는 않는다)

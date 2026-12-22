@@ -7,7 +7,7 @@ import unittest
 from app.db import connect, now
 from app.repositories import sessions as session_repo
 from app.repositories import worktrees as worktree_repo
-from app.services import worktrees
+from app.worktree import worktrees
 from tests.support import temp_db
 
 CHECK = os.path.join(os.path.dirname(__file__), "todo_worktree_tab_check.mjs")

@@ -1,7 +1,7 @@
 """할일 자리 판정 재현 — 정답셋(tests/fixtures/linker_gold.json)의 할일마다 그 할일이 생긴 순간의 정보로
 linker 를 다시 돌려 맞혔는지 센다. DB 는 읽기만 한다.
 
-    python3 -m app.services.linker_eval [--db PATH] [--only ID,ID] [--jobs 4] [--out result.json]
+    python3 -m app.linking.linker_eval [--db PATH] [--only ID,ID] [--jobs 4] [--out result.json]
 
 현재 구조(spawn·매니저가 실제로 붙인 자리)도 같은 기준으로 채점해 기준선으로 같이 낸다 —
 생긴 뒤 LIVE_WINDOW_MIN 분 안에 생긴 상위 연결만 '그때 붙은 자리' 로 본다(나중에 사람이 묶은 것은 빼고)
@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from app.constants import DEFAULT_DB_PATH
-from app.services import linker
+from app.linking import linker
 
 GOLD = os.path.join(os.path.dirname(__file__), "..", "..", "tests", "fixtures", "linker_gold.json")
 LIVE_WINDOW_MIN = 10

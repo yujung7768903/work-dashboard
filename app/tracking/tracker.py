@@ -21,7 +21,7 @@ from app.db import meta_get, meta_set, now
 from app.planner import requests
 from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 from app.ranking import contexts
-from app.services import linker
+from app.linking import linker
 from app.tracking import github
 
 log = logging.getLogger(__name__)

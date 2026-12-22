@@ -17,7 +17,7 @@ from app.constants import (
 from app.db import now, transaction
 from app.errors import NotFound, Validation
 from app.repositories import graph as graph_repo
-from app.services import lineage
+from app.tree import lineage
 
 TABLE = "sessions"
 RUN_CANCELLED = "cancelled"  # 수행을 끝내지 않고 닫힌 세션

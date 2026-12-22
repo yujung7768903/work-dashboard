@@ -8,7 +8,7 @@ from app.constants import HISTORY_FIRST_PROMPT_CHARS, HISTORY_HEAD_BYTES
 from app.errors import NotFound
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import history, transcript
+from app.sessions import history, transcript
 from tests.support import temp_db
 
 DAY = 86400

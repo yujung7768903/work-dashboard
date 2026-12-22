@@ -7,7 +7,7 @@ from app.constants import (
     WORKABLE_STATUSES,
 )
 from app.repositories import todos as todo_repo
-from app.services import lineage
+from app.tree import lineage
 
 DOING_RANK = 0
 DEFAULT_RANK = 1

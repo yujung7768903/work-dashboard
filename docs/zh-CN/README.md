@@ -348,7 +348,15 @@ work-dashboard/
 │   ├── constants.py      # 所有魔法数字都集中在这里
 │   ├── db.py             # 连接、表结构、事务
 │   ├── repositories/     # 按实体划分的存取与一致性规则
-│   └── services/         # 跨多个实体的逻辑
+│   ├── sessions/         # Claude 会话的启动、消息、名称、对话与产出
+│   ├── linking/          # 把请求和会话关联到待办
+│   ├── tree/             # 待办谱系与树的组装
+│   ├── worktree/         # 工作树、服务器、合并与释放
+│   ├── manager/          # 管理器标签页及在页面上答复
+│   ├── tasks/            # task 命令、开始、前置条件
+│   ├── ranking/          # 队列、候选与下一个待办
+│   ├── tracking/         # 关闭已完成的待办，整理搁置的待办
+│   └── planner/          # 统筹单个待办的会话
 ├── hooks/                # Claude Code 钩子
 ├── static/               # ES 模块前端(无打包器)
 │   ├── index.html        # 单页。不含文案，只带 data-i18n 键

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import unittest
 
-from app.services import cron
+from app.manager import cron
 
 HERE = os.path.dirname(__file__)
 CHECK = os.path.join(HERE, "manager_tab_check.mjs")

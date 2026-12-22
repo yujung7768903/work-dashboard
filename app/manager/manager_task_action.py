@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 from app.errors import Validation
-from app.services import decision_answer, manager_panel
+from app.manager import decision_answer, manager_panel
 
 CONFIRM_STATUS = "pending_confirm"
 CLOSED = ("done", "invalid")

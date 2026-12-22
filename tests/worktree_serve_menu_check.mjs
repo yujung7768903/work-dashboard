@@ -41,7 +41,7 @@ globalThis.fetch = async (url, options) => {
   const path = url.split("?")[0];
   asked.push({ method, url, body: options?.body });
   order.push(`${method} ${path}`);
-  // 서버는 조작 결과에 사람이 읽을 문장을 실어 준다 (app/services/serve.py)
+  // 서버는 조작 결과에 사람이 읽을 문장을 실어 준다 (app/worktree/serve.py)
   const body =
     method === "POST" ? { message: DONE_MESSAGE } : { "/api/worktrees": { groups: GROUPS } }[path];
   return { ok: true, status: 200, json: async () => body ?? {} };

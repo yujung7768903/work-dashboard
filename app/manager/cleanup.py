@@ -129,7 +129,7 @@ def memory_db_path():
 
 
 def manager_home():
-    from app.services import manager_panel
+    from app.manager import manager_panel
 
     return manager_panel.manager_home()
 

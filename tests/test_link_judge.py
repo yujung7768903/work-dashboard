@@ -4,7 +4,7 @@ import unittest
 from app.constants import EDGE_CONFIRMED, EDGE_PROPOSED, NODE_TODO, REL_DUPLICATE, REL_PARENT, REL_RELATED
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
-from app.services import link_judge
+from app.linking import link_judge
 from tests.support import temp_db
 
 

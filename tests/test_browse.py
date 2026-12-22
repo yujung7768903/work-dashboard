@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from app.errors import Validation
-from app.services import browse
+from app import browse
 
 
 class ListDirTest(unittest.TestCase):

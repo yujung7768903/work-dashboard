@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from app.constants import MANAGER_GATE_HOOK_TIMEOUT_SEC, MANAGER_GATE_WAIT_SEC, MANAGER_TASK_TIMEOUT_SEC
 from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
-from app.services import session_message, transcript
+from app.sessions import session_message, transcript
 
 MODE_GATE = "gate"  # 매니저 훅이 결정 파일을 기다린다 — 화면에서 답한다
 MODE_TERMINAL = "terminal"  # 훅이 세션 터미널 프롬프트로 넘겼다 — 그 세션에 붙어서만 답한다
@@ -46,7 +46,7 @@ STALE_MESSAGE = "이 권한 요청은 이미 끝났거나 바뀌었습니다 —
 
 
 def manager_home():
-    from app.services import manager_panel
+    from app.manager import manager_panel
 
     return manager_panel.manager_home()
 

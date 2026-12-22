@@ -8,7 +8,7 @@ import unittest
 from app.constants import NODE_DOC, NODE_TODO, PARENT_BASES, REL_EVIDENCE
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
-from app.services import linker, linker_eval
+from app.linking import linker, linker_eval
 from tests.support import temp_db
 
 

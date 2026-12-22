@@ -11,7 +11,7 @@ from app.constants import DB_PATH_ENV, SESSION_ID_ENV
 from app.db import connect
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import session_message
+from app.sessions import session_message
 from tests.support import temp_db_path
 
 
@@ -167,7 +167,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("연결", out)
 
     def test_link_judge_check_prints_verdict_and_exit_code(self):
-        from app.services import linker
+        from app.linking import linker
 
         cases = (('{"action": "task", "confidence": 0.9}', 0), ('{"action": "chat", "confidence": 0.9}', 3),
                  ('{"action": "chat", "confidence": 0.4}', 4))
@@ -179,7 +179,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(connect().execute("SELECT COUNT(*) FROM todos").fetchone()[0], 0)
 
     def test_link_judge_applies_given_verdict_without_model(self):
-        from app.services import linker
+        from app.linking import linker
 
         goal, new = self.add_todo("토스 지원"), self.add_todo("이력서")
         verdict = json.dumps({"action": "task", "target": goal, "kind": "part", "confidence": 0.9})

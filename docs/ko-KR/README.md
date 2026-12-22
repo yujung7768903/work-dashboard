@@ -442,7 +442,15 @@ work-dashboard/
 │   ├── constants.py      # 매직넘버는 전부 여기로
 │   ├── db.py             # 연결·스키마·트랜잭션
 │   ├── repositories/     # 엔티티별 저장·조회와 정합성 규칙
-│   └── services/         # 여러 엔티티에 걸치는 로직
+│   ├── sessions/         # Claude 세션 띄우기·메시지·이름·대화·결과물
+│   ├── linking/          # 요청·세션을 할일에 잇기
+│   ├── tree/             # 할일 계보와 트리 조립
+│   ├── worktree/         # 워크트리·서버·병합·해제
+│   ├── manager/          # 매니저 탭과 화면에서 답하기
+│   ├── tasks/            # task 명령·시작·착수 조건
+│   ├── ranking/          # 대기열·후보·다음 할 일
+│   ├── tracking/         # 끝난 할일 닫기, 방치된 할일 정리
+│   └── planner/          # 할일 하나를 총괄하는 세션
 ├── hooks/                # Claude Code 훅
 ├── static/               # ES 모듈 프론트엔드 (번들러 없음)
 │   ├── index.html        # 단일 페이지. 문구 대신 data-i18n 키만 갖는다

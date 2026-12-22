@@ -15,7 +15,7 @@ import unittest
 import server
 from app.constants import DEFAULT_PORT
 from app.errors import Validation
-from app.services import release, serve, worktrees
+from app.worktree import release, serve, worktrees
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORKTREES_JS = HERE.parent / "static" / "js" / "worktrees.js"

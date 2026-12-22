@@ -11,7 +11,8 @@ from app.db import UNIFIED_FLAG, meta_set
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import candidates, decision_answer, manager_links, manager_panel, ask_titles
+from app.manager import ask_titles, decision_answer, manager_links, manager_panel
+from app.ranking import candidates
 from tests.support import temp_db
 
 NOW = datetime(2026, 11, 18, 12, 0, tzinfo=timezone.utc)

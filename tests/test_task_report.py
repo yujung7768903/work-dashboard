@@ -7,7 +7,7 @@ import tempfile
 
 import server
 from app.errors import Conflict, Validation
-from app.services import decision_answer, task_report
+from app.manager import decision_answer, task_report
 from tests.test_decision_answer import Fixture, task
 
 

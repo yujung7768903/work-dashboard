@@ -7,7 +7,7 @@ from app.errors import Validation
 from app.progress import notes
 from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 from app.repositories import sessions as session_repo
-from app.services import session_message
+from app.sessions import session_message
 
 RESUME_KEY = "planner_resume:{todo}"  # meta — 꺼진 planner 를 마지막으로 되살리려 한 시각
 RESUME_EVERY_SEC = 3600
@@ -112,7 +112,7 @@ def last_planner(con, todo_id):
 def _resume(claude_session_id, text, cwd):
     """꺼진 세션을 같은 id 로 백그라운드에서 이어 감. 기동이 되면 True"""
     import subprocess
-    from app.services import claude_jobs
+    from app.sessions import claude_jobs
     try:
         result = subprocess.run(
             [claude_jobs.CLAUDE_BIN, "--resume", claude_session_id, "--bg", text],

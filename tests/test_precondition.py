@@ -9,7 +9,8 @@ import server
 from app.constants import PRECONDITION_HINT
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
-from app.services import precondition, session_link
+from app.linking import session_link
+from app.tasks import precondition
 from tests.support import temp_db, temp_db_path
 
 STATIC = pathlib.Path(__file__).resolve().parent.parent / "static"

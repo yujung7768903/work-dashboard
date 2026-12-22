@@ -2,7 +2,7 @@
 
 git 은 지워진 워크트리를 기억하지 않는다 — `worktree list` 에서도 브랜치 목록에서도
 빠지고, 병합 뒤에는 브랜치 자체가 없다. 그래서 살아 있는 동안 본 것을 여기 적어 두고,
-병합 사실만 기준 브랜치의 reflog 에서 되짚는다 (app.services.worktrees.merge_events).
+병합 사실만 기준 브랜치의 reflog 에서 되짚는다 (app.worktree.worktrees.merge_events).
 
 한 줄 = 한 워크트리 디렉터리. 같은 이름을 다시 만들면 앞 것과 다른 워크트리이므로
 자국(병합·삭제)을 지우고 새로 시작한다 — 판정은 생성 시각으로 한다.

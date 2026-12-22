@@ -5,7 +5,9 @@ from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app import planner
-from app.services import claude_jobs, lineage, release
+from app.sessions import claude_jobs
+from app.tree import lineage
+from app.worktree import release
 
 # 지시문에 싣는 상위 할일 수, 가까운 것부터 — 맨 위 할일 note 에 배경·목표
 PROMPT_ANCESTORS = 3

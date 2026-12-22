@@ -9,7 +9,7 @@ from unittest import mock
 
 from app.errors import NotFound, Validation
 from app.repositories import sessions as session_repo
-from app.services import claude_jobs, session_message, transcript
+from app.sessions import claude_jobs, session_message, transcript
 from tests.support import temp_db
 from tests.test_transcript import QUESTIONS, ask, write_transcript
 

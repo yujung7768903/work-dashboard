@@ -34,7 +34,7 @@ from app.db import now, transaction
 from app.errors import Validation
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
-from app.services import linker
+from app.linking import linker
 
 
 CHECK_TASK = 0  # check 종료 코드 — 할일
