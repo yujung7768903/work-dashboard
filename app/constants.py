@@ -1,6 +1,9 @@
 """프로젝트 전역 상수. 매직넘버는 전부 여기로 모음"""
 import os
 
+# 세션 안내문에 적는 명령 경로. 세션은 어느 폴더에서든 부른다
+DASH_CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dash.py")
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9080
 BUSY_TIMEOUT_MS = 5000
@@ -187,12 +190,12 @@ STALE_JUDGE_NOTE_CHARS = 1500
 STALE_JUDGE_FAIL_CHARS = 200  # 호출 실패 시 로그에 남길 모델 출력 길이
 STALE_JUDGE_SIBLING_LIMIT = 15  # 같은 워크스페이스의 다른 할일. 대체·중복 판단 근거
 
-# 매니저 탭. 매니저 레포 위치 — 보조 세션 목록(manager.py 보조 --json)·결정 대기(state/manager.db,
+# 매니저 탭. 매니저 레포 위치 — 권한 대기(manager.py 권한대기 --json)·결정 대기(state/manager.db,
 # 읽기 전용)·주기 점검 훅 상수를 여기서 읽는다
 MANAGER_HOME_ENV = "WORK_DASHBOARD_MANAGER_HOME"
 MANAGER_HOME_DEFAULT = os.path.expanduser("~/work/manager")
-# manager.py 보조 는 claude agents --json 을 부른다(수 초). 그보다 넉넉히
-MANAGER_HELPERS_TIMEOUT_SEC = 45
+# manager.py 권한대기 는 claude agents --json 을 부른다(수 초). 그보다 넉넉히
+MANAGER_JSON_TIMEOUT_SEC = 45
 # 결정에 화면에서 답하기(app/services/decision_answer.py). task list·show 는 DB 만 읽어 1초 안에 끝난다
 MANAGER_TASK_TIMEOUT_SEC = 15
 # answer-ui 는 죽은 원 세션을 되살려 도착을 기다리느라 최대 90초 걸린다(매니저 answer-ui --help). 그보다 넉넉히

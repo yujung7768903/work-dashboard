@@ -54,7 +54,7 @@ export const discardWorktree = (repo, branch) =>
 export const controlWorktree = (repo, branch, action) =>
   request("POST", "/worktrees", { repo, branch, action });
 
-// 매니저 탭 한 칸. part: automations · helpers · decisions
+// 매니저 탭 한 칸. part: automations · active · decisions
 export const getManager = (part) =>
   request("GET", `/manager?part=${encodeURIComponent(part)}`);
 // 돌릴 명령은 서버가 저장된 조건 문장에서 읽는다 — 여기서는 몇 번째 항목인지만 보낸다
@@ -78,12 +78,6 @@ export const answerDecision = (id, choice, feedback) =>
 export const getTaskReport = (id) => request("GET", `/task-reports/${id}`);
 export const sendTaskReport = (id, done, feedback) =>
   request("POST", "/task-report", { id, done, feedback }, { silent: true });
-// 보조 세션 피드백. 매니저 탭 보조 세션 상세가 열 때·보낸 뒤 폴링할 때 읽는다(세션 생사 + 보낸 피드백) · 보내기.
-// 할일 상태는 바꾸지 않는다 — 돌고 있는 보조에게 말을 거는 것이다
-export const getHelperFeedback = (sessionId) =>
-  request("GET", `/helper-feedback?session_id=${encodeURIComponent(sessionId)}`);
-export const sendHelperFeedback = (sessionId, feedback) =>
-  request("POST", "/helper-feedback", { session_id: sessionId, feedback }, { silent: true });
 // 매니저 탭 회고 — 대기 중인 피드백 + 날짜별 회고 · 회고 한 건 상세 · 입력창 피드백 쌓기(하루 회고가 처리한다)
 export const getRetro = () => request("GET", "/manager-retro");
 export const getRetroDetail = (id) => request("GET", `/manager-retro/${id}`);

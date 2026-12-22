@@ -3,7 +3,7 @@
 
 범위의 정본은 대시보드 할일이다 — 제목·note(컨텍스트)·착수 조건. 이 스크립트는
 그것을 세션에 주입할 블록으로 렌더하는 일만 한다. 등록·수정은 dash.py 가 한다
-(add-todo / edit-todo / set-status). 여기에 쓰기 명령을 다시 만들지 않는다.
+(task add / task update). 여기에 쓰기 명령을 다시 만들지 않는다.
 
 세션 판별은 훅이 주는 session_id 로 한다. 브랜치에 Jira 가 없는 작업(work-dashboard,
 스킬 작업 등)도 할일은 잡으므로 브랜치명으로는 못 찾는다.
@@ -23,7 +23,7 @@ from app.repositories import sessions as session_repo  # noqa: E402
 from app.repositories import todos as todo_repo  # noqa: E402
 from app.repositories import workspaces as workspace_repo  # noqa: E402
 
-# note 전문을 늘 넣으면 세션이 오염된다. 잘리면 show-note 로 넘긴다
+# note 전문을 늘 넣으면 세션이 오염된다. 잘리면 task show 로 넘긴다
 NOTE_MAX_CHARS = 1500
 GUIDE = (
     "지침: 이 세션의 작업 범위는 위 할일이다. 새 요청이 이 범위를 벗어나면 "
@@ -80,7 +80,7 @@ def _clipped(note, todo_id):
         return "(없음 — 범위가 안 적혀 있다. 애매하면 사용자에게 묻는다)"
     if len(note) <= NOTE_MAX_CHARS:
         return note
-    return f"{note[:NOTE_MAX_CHARS]}\n...(잘림. 전문은 dash.py show-note {todo_id})"
+    return f"{note[:NOTE_MAX_CHARS]}\n...(잘림. 전문은 dash.py task show {todo_id})"
 
 
 def cmd_hook(args):
@@ -133,7 +133,7 @@ def selftest():
         con, "긴 노트", workspace_id=workspace["id"], note=long_note
     )
     session_repo.link_todo(con, session, third["id"])
-    assert f"show-note {third['id']}" in render(con, session)
+    assert f"task show {third['id']}" in render(con, session)
     print("selftest OK")
 
 

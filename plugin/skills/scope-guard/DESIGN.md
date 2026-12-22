@@ -32,7 +32,7 @@
 | --- | --- |
 | 자동 주입 | 세션 시작 → 훅이 stdin JSON 의 `session_id` 로 연결된 할일 조회 → 진행 중인 것만 `<scope-guard>` 블록으로 주입 |
 | 런타임 | 새 요청·발견마다 범위 판정 — 안이면 진행 / 밖이면 안내·확인 / 애매하면 안내·확인 |
-| 범위 세우기 | `/scope-guard` → 현재 범위 확인 → 없으면 `dash.py add-todo --note` + `link-todo`, 있으면 `dash.py edit-todo --note` |
+| 범위 세우기 | `/scope-guard` → 현재 범위 확인 → 없으면 `dash.py task add --todo`, 있으면 `dash.py task update --note` |
 
 ## 침묵 조건 (무출력 exit 0)
 - 세션이 대시보드에 등록 안 됨
@@ -43,7 +43,7 @@
 
 | 한계 | 조치 |
 | --- | --- |
-| note 를 1500자에서 자른다 — 매 세션 주입되므로 무제한이면 컨텍스트가 오염된다 | 전문이 필요하면 `dash.py show-note <id>` |
+| note 를 1500자에서 자른다 — 매 세션 주입되므로 무제한이면 컨텍스트가 오염된다 | 전문이 필요하면 `dash.py task show <id>` |
 | 할일이 2건 이상 연결된 세션에서 무엇이 본 작업인지 못 고른다 | 경고만 띄우고 사람에게 확인받는다 |
 
 ## 검증

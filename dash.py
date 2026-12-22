@@ -43,7 +43,9 @@ from app import ranking, tracking
 from app.errors import DomainError, Validation
 from app.progress import cli as plan_cli
 from app.progress import notes as planner_notes
-from app.services import planner, planner_cli
+from app import planner
+from app.planner import cli as planner_cli
+from app.tasks import cli as task_cli
 from app.repositories import graph as graph_repo
 from app.repositories import todos as todo_repo
 from app.repositories import sessions as session_repo
@@ -100,17 +102,6 @@ def _build_parser():
     parser = argparse.ArgumentParser(description="작업 대시보드 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    listing = sub.add_parser("ls", help="전체 트리 개요 (맨 위 할일별)")
-    _add_json_flag(listing)
-    listing.set_defaults(handler=_cmd_ls)
-
-    set_parent = sub.add_parser(
-        "set-parent", help="상위 할일 변경 (none 이면 트리 맨 위로)"
-    )
-    set_parent.add_argument("todo_id", type=int)
-    set_parent.add_argument("parent", help="상위 할일 id 또는 none")
-    set_parent.set_defaults(handler=_cmd_set_parent)
-
     link = sub.add_parser(
         "link",
         help="관계 잇기. 상위: 앞이 상위·뒤가 하위 / 선행: 앞을 먼저 끝내야 뒤를 함 / 근거: 할일 → 문서 / 관련",
@@ -146,53 +137,9 @@ def _build_parser():
     collect.add_argument("--verbose", action="store_true", help="결과마다 한 줄")
     collect.set_defaults(handler=_cmd_collect_results)
 
-    titles = sub.add_parser(
-        "fill-result-titles",
-        help="제목 없이 'Confluence 번호' 로만 보이는 카드의 페이지 제목을 transcript 에서 찾아 채우기(백필)",
-    )
-    titles.add_argument("--dry-run", action="store_true", dest="dry_run", help="DB 를 안 바꾸고 찾은 제목만 보기")
-    titles.set_defaults(handler=_cmd_fill_result_titles)
-
-    edit_todo = sub.add_parser("edit-todo", help="할일 제목·note·착수조건·우선순위 수정")
-    edit_todo.add_argument("todo_id", type=int)
-    edit_todo.add_argument("--title", default=None)
-    edit_todo.add_argument("--note", default=None, help="이 할일에만 필요한 컨텍스트")
-    edit_todo.add_argument("--precondition", default=None, help=PRECONDITION_HELP)
-    edit_todo.add_argument(
-        "--priority", default=None, help="1 이상 정수, 클수록 높음. '-' 를 주면 우선순위를 없앤다"
-    )
-    edit_todo.set_defaults(handler=_cmd_edit_todo)
-
     sessions = sub.add_parser("sessions", help="활성 세션 목록")
     _add_json_flag(sessions)
     sessions.set_defaults(handler=_cmd_sessions)
-
-    show_todo = sub.add_parser("show-todo", help="이 세션이 잡은 할일 (id·상태·제목·컨텍스트 유무)")
-    _add_session_arg(show_todo, required=False, note="그 세션이 잡은 할일. 생략해도 이 세션.")
-    _add_json_flag(show_todo)
-    show_todo.set_defaults(handler=_cmd_show_todo)
-
-    show_note = sub.add_parser("show-note", help="할일 컨텍스트(note) 전문")
-    show_note.add_argument("todo_id", type=int)
-    _add_json_flag(show_note)
-    show_note.set_defaults(handler=_cmd_show_note)
-
-    link_todo = sub.add_parser("link-todo", help="이 세션이 착수하는 할일 연결")
-    _add_session_arg(link_todo)
-    link_todo.add_argument("todo_id", type=int)
-    link_todo.add_argument(
-        "--status",
-        choices=(STATUS_DOING, STATUS_DONE),
-        default=None,
-        help="연결하며 넣을 상태. 기본은 doing. 이미 master 에 병합된 작업이면 done",
-    )
-    link_todo.add_argument(
-        "--past",
-        action="store_true",
-        help="끝난 히스토리 세션. scan-history 가 찍은 앞머리로 지정할 수 있고,"
-        " 없으면 ended 로 등록한다. 할일 상태는 바꾸지 않는다",
-    )
-    link_todo.set_defaults(handler=_cmd_link_todo)
 
     merge_cmd = sub.add_parser(
         "merge", help="워크트리 브랜치를 master 로 병합 (상태 확인·테스트·해제까지 한 번에)"
@@ -296,6 +243,7 @@ def _build_parser():
         "track", help="tracker — 끝난 할일을 근거(병합·운영 배포·세부 할일 완료)로 닫고, 외부 조건이 맞으면 풀고, rank --stale 을 띄움")
     track_cmd.set_defaults(handler=_cmd_track)
 
+    task_cli.register(sub)
     plan_cli.register(sub)
     planner_cli.register(sub)
 
@@ -332,37 +280,6 @@ def _self_session():
             f"세션을 알 수 없음 ({SESSION_ID_ENV} 없음). session 인자에 값을 적을 것"
         )
     return session
-
-
-def _cmd_ls(con, args):
-    """트리(맨 위 할일)별로 할일을 묶어 보인다 — 순서는 트리 화면과 같다(lineage.grouped_todos)"""
-    todos = [dict(row) for row in con.execute("SELECT * FROM todos ORDER BY sort_order, id")]
-    groups = [
-        {
-            "root_id": head["id"] if head else None,
-            "name": head["title"] if head else UNTITLED_TREE,
-            "done_count": sum(todo["status"] == STATUS_DONE for todo in members),
-            "total_count": len(members),
-            "todos": [{key: todo[key] for key in ("id", "title", "status", "priority")} for todo in members],
-        }
-        for _, head, members in lineage.grouped_todos(con, todos)
-    ]
-    if args.as_json:
-        _emit_json({"groups": groups})
-        return
-    if not groups:
-        print("할일이 없음")
-    for group in groups:
-        print(f"{group['name']}  {group['done_count']}/{group['total_count']}")
-        for todo in group["todos"]:
-            print(f"  [{todo['status']}] {todo['id']}. {todo['title']}")
-
-
-def _cmd_set_parent(con, args):
-    parent_id = None if args.parent == NONE_LITERAL else args.parent
-    updated = todo_repo.update(con, args.todo_id, parent_id=parent_id)
-    scope = f"#{updated['parent_id']}" if updated["parent_id"] else "트리 맨 위"
-    print(f"{updated['id']}. {updated['title']} → {scope}")
 
 
 # CLI 는 한국어·영어 관계 이름을 다 받는다. 저장은 영어 코드
@@ -415,14 +332,6 @@ def _cmd_link(con, args):
         state=EDGE_PROPOSED if args.proposed else EDGE_CONFIRMED,
     )
     print(_edge_line(edge))
-
-
-def _cmd_fill_result_titles(con, args):
-    found = session_results.fill_titles(con, dry_run=args.dry_run)
-    for ref, title in sorted(found.items()):
-        print(f"{ref} {title}")
-    label = "찾음(DB 안 바꿈)" if args.dry_run else "채움"
-    print(f"제목 {len(found)}건 {label}")
 
 
 def _cmd_collect_results(con, args):
@@ -485,25 +394,6 @@ def _edge_line(edge):
     return f"{text} {edge['evidence']}" if edge.get("evidence") else text
 
 
-def _cmd_edit_todo(con, args):
-    fields = {
-        key: value
-        for key, value in (
-            ("title", args.title),
-            ("note", args.note),
-            ("precondition", args.precondition),
-            ("priority", args.priority),
-        )
-        if value is not None
-    }
-    if not fields:
-        raise Validation("--title/--note/--precondition/--priority 중 하나는 있어야 함")
-    updated = todo_repo.update(con, args.todo_id, **fields)
-    if "title" in fields:
-        session_name.sync_todo(con, updated)
-    print(f"{updated['id']}. {updated['title']}")
-
-
 def _cmd_sessions(con, args):
     payload = session_link.active_payload(con)
     if args.as_json:
@@ -514,25 +404,6 @@ def _cmd_sessions(con, args):
     for session in payload["sessions"]:
         scope = session.get("root_title") or "할일 없음"
         print(f"[{session['state']}] {scope} / {session['last_prompt'] or '(지시 없음)'}")
-
-
-def _cmd_show_todo(con, args):
-    """그 세션이 잡은 할일. 매니저 컴팩션 인수인계(edit-todo --note)·spawn 지시가 할일 id 를 찾을 때 쓴다.
-    컨텍스트 전문은 show-note 로 따로 꺼냄"""
-    session = args.session if args.session not in (None, SELF_SESSION) else _self_session()
-    todos = _linked_todos(con, session)
-    if args.as_json:
-        _emit_json(todos)
-        return
-    if not todos:
-        print("할일이 없음")
-        return
-    for todo in todos:
-        marker = " (컨텍스트)" if todo["note"] else ""
-        rank = f" (우선순위 {todo['priority']})" if todo.get("priority") else ""
-        print(f"{todo['id']}. [{todo['status']}] {todo['title']}{rank}{marker}")
-        if todo["precondition"]:
-            print(f"    조건: {_one_line(todo['precondition'])}")
 
 
 def _cmd_merge(con, args):
@@ -582,7 +453,7 @@ def _cmd_statusline(con, args):
     session = session_repo.find(con, args.session)
     if not session:
         return
-    todos = _linked_todos(con, args.session)
+    todos = task_cli.held_todos(con, args.session)
     # 워크트리에서 작업 중이면 그 서버, 메인 체크아웃이면 거기서 도는 서버
     worktree = release.worktree_of(args.session, session["cwd"], worktree=args.cwd)
     port = release.serving_port(worktree or args.cwd or session["cwd"])
@@ -600,15 +471,6 @@ def _cmd_statusline(con, args):
         print(" ".join(parts))
 
 
-def _linked_todos(con, claude_session_id):
-    """연결된 할일. 안 끝난 것이 맨 앞 — 끝난 것을 앞세우면 지금 뭘 하는지가 가려진다"""
-    todos = [
-        todo_repo.get(con, todo_id)
-        for todo_id in session_repo.linked_todo_ids(con, claude_session_id)
-    ]
-    return sorted(todos, key=lambda todo: todo["status"] == STATUS_DONE)
-
-
 def _clipped(text, limit):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -619,45 +481,6 @@ def _why_nothing_killed(result):
         return f"{result['worktree']} 를 cwd 로 쓰는 서버가 없음"
     looked = ", ".join(result["looked"]) or "(없음)"
     return f"워크트리를 찾지 못함 — 본 경로: {looked} (--worktree 로 직접 지정 가능)"
-
-
-def _cmd_show_note(con, args):
-    todo = todo_repo.get(con, args.todo_id)
-    if args.as_json:
-        _emit_json({"todo": todo})
-        return
-    print(f"[{todo['status']}] {todo['id']}. {todo['title']}")
-    if todo["precondition"]:
-        print(_indented("착수 조건: ", todo["precondition"]))
-    print(f"컨텍스트: {todo['note'] or '(없음)'}")
-
-
-def _indented(label, text):
-    """여러 줄 조건의 둘째 줄부터도 라벨 폭만큼 들여씀. 안 그러면 계층이 깨져 보인다"""
-    lines = (text or "").strip().splitlines()
-    pad = " " * len(label)
-    return "\n".join(
-        f"{label if index == 0 else pad}{line}" for index, line in enumerate(lines)
-    )
-
-
-def _one_line(text):
-    """목록에서는 조건 첫 줄만. '확인:' 명령줄까지 늘어놓으면 목록이 안 읽힌다"""
-    first = (text or "").strip().splitlines()
-    return first[0] if first else ""
-
-
-def _cmd_link_todo(con, args):
-    session = args.session
-    if args.past:
-        session = history.ensure_past_session(con, session)
-    session_repo.link_todo(
-        con, session, args.todo_id, claim=not args.past, status=args.status
-    )
-    # 끝난 히스토리 세션은 살아 있지 않아 이름 붙일 곳이 없다
-    if not args.past:
-        session_name.sync_todo(con, todo_repo.get(con, args.todo_id))
-    print(f"할일 {args.todo_id} 연결됨" + (f" ({args.status})" if args.status else ""))
 
 
 def _cmd_scan_history(con, args):
@@ -775,16 +598,19 @@ def _cmd_track(con, args):
         print("track 이 이미 도는 중 — 건너뜀", file=sys.stderr)
         return
     with lock:
+        ended = planner.end_dead_sessions(con)
         closed = tracking.track(con)
         unblocked = tracking.check_prereqs(con)
         noted = planner_notes.watch(con)
+        pushed = planner.push_notes(con)
         woken = planner.wake_dead_planners(con)
     stale = ranking.stale_ids(con)
     if stale:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "rank", "--stale"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     _emit_json({"closed": closed, "unblocked": unblocked, "rank_stale": len(stale),
-                "planner_notes": len(noted), "planner_woken": woken})
+                "planner_notes": len(noted), "planner_pushed": pushed, "planner_woken": woken,
+                "sessions_ended": len(ended)})
 
 
 def _cmd_rank(con, args):

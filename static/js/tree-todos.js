@@ -2,7 +2,7 @@
 // 줄 = 맥락을 뺀 모든 할일(상태 무관). 완료 숨기기가 켜져 있으면 done 만 뺀다(트리별 목록의 isVisible 과 같은 기준). 순서는 가장 최근에 작업하거나 고친 것이
 // 위로 — 연결 세션이 마지막으로 살아 있던 시각(last_session_at)과 할일 자체의 수정 시각(updated_at) 중 더 최근
 // 값(activeAt). 둘 다 없는 것은 아래. 트리별 목록의 형제 순서(latestFirst)도 같은 값을 쓴다.
-// 줄 왼쪽 막대는 지금 떠 있는 보조 세션이 잡은 할일(holdersByTodo) — 매니저 탭 보조 세션 목록과 같은 판정이다.
+// 줄 왼쪽 막대는 지금 떠 있는 세션이 맡은 할일(holdersByTodo) — 매니저 탭 진행 중인 할일과 같은 데이터다.
 // 할일 카드는 자기 트리(주 상위를 따라 올라간 맨 위 할일·맥락) 하나에만 그려지고, 다른 트리와는 '다른 상위' 연결로만
 // 이어진다(app/services/todo_tree.py). 그래서 줄에 붙는 트리 맨 앞은 늘 카드가 있는 자기 트리고,
 // 다른 상위가 있는 트리가 뒤에 붙는다. 다른 트리를 고르면 그 트리 + 자기 트리에서 카드까지의 가지를 함께
@@ -13,8 +13,6 @@ const DOING = "doing";
 const DONE = "done";
 const TODO = "todo";
 const PROPOSED = "proposed";
-// 매니저 spawn 이 붙이는 세션 이름 머리 '보조N | 제목' (매니저 spawn.helper_name)
-const HELPER_LABEL = /^보조\d+/;
 
 // 트리 id = 맨 위 노드 key (t12·c3)
 export function treeIdOf(tree) {
@@ -155,21 +153,9 @@ export function latestFirst(nodes) {
   return [...nodes].sort((left, right) => newerFirst(latestOf(left), latestOf(right)));
 }
 
-/**
- * 매니저 탭 보조 세션 줄(/api/manager?part=helpers 의 items — manager.py 보조 --json 에 대시보드가
- * 붙인 card) → Map(할일 id → [{ label, status }]). card 는 그 세션이 가장 최근에 연결한 할일이다.
- * label 은 이름 앞의 '보조N' (할일 제목은 줄에 이미 있다), 없으면 이름 그대로
- */
-export function holdersByTodo(helpers) {
-  const found = new Map();
-  (helpers ?? []).forEach((helper) => {
-    const todoId = helper.card?.todo_id;
-    if (todoId == null) return;
-    const name = helper.name ?? "";
-    const label = HELPER_LABEL.exec(name)?.[0] ?? name;
-    found.set(todoId, [...(found.get(todoId) ?? []), { label, status: helper.status ?? null }]);
-  });
-  return found;
+/** 매니저 탭 진행 중인 할일(/api/manager?part=active 의 items) → Map(할일 id → [세션 이름]) */
+export function holdersByTodo(active) {
+  return new Map((active ?? []).map((todo) => [todo.id, todo.sessions]));
 }
 
 // 같으면 목록에 나오는 순서 그대로(정렬은 안정적이다)

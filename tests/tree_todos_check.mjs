@@ -204,21 +204,11 @@ const TREES = [SECURITY, AGENT, HOME];
 }
 
 {
-  // 매니저 탭 보조 세션 줄(/api/manager?part=helpers 의 items) → 할일 id 별로 그 할일을 지금 잡은 보조 세션.
-  // 이름은 앞의 '보조N' 만 — 할일 제목은 줄에 이미 있다
-  const held = holdersByTodo([
-    { session_id: "s1", name: "보조5 | 트리 색상 바", status: "작업 중", card: { todo_id: 403 } },
-    { session_id: "s2", name: "보조2 | 원래 제목 (지금 이름: #399 | 고친 제목)", status: "결정 대기", card: { todo_id: 399 } },
-    { session_id: "s3", name: "보조7 | 할일 없음", status: "작업 중", card: null },
-    { session_id: "s4", name: "이름만 다른 세션", status: "쉼", card: { todo_id: 403 } },
-  ]);
+  // 매니저 탭 진행 중인 할일(/api/manager?part=active 의 items) → 할일 id 별 맡은 세션 이름
+  const held = holdersByTodo([{ id: 403, sessions: ["#403 | 색상 바", "작업자"] }, { id: 399, sessions: ["#399 | 제목"] }]);
+  assert.deepEqual(held.get(403), ["#403 | 색상 바", "작업자"]);
   assert.deepEqual([...held.keys()].sort(), [399, 403]);
-  assert.deepEqual(held.get(403), [
-    { label: "보조5", status: "작업 중" },
-    { label: "이름만 다른 세션", status: "쉼" },
-  ]);
-  assert.deepEqual(held.get(399), [{ label: "보조2", status: "결정 대기" }]);
-  assert.equal(holdersByTodo(undefined).size, 0, "매니저가 없거나 칸이 깨지면 빈 표");
+  assert.equal(holdersByTodo(undefined).size, 0, "칸이 깨지면 빈 표");
 }
 
 {

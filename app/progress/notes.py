@@ -5,20 +5,20 @@
 from datetime import datetime, timedelta, timezone
 
 from app.db import now
-from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE, live_planner
+from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE, live_planner, planner_runs
 from app.progress.tx import write
 
-KINDS = ("run_finished", "worker_ended", "stalled", "check_condition")
+KINDS = ("run_finished", "worker_ended", "stalled", "check_condition", "request")
 STALL_SEC = 2 * 3600  # 작업자 세션 마지막 활동 뒤 이만큼 조용하면 멈춤
 WAIT_CHECK_SEC = 3600  # 조건 대기 항목 확인 알림 간격
 
-SCHEMA = """
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS planner_notes(
   id INTEGER PRIMARY KEY,
   todo_id INTEGER NOT NULL REFERENCES todos(id) ON DELETE CASCADE,
   item_id INTEGER REFERENCES stage_items(id) ON DELETE CASCADE,
   run_id INTEGER REFERENCES stage_item_runs(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('run_finished','worker_ended','stalled','check_condition')),
+  kind TEXT NOT NULL CHECK (kind IN {KINDS}),
   body TEXT NOT NULL,
   created_at TEXT NOT NULL,
   delivered_at TEXT,
@@ -33,6 +33,22 @@ WORK_ITEM = "s.is_record=0 AND NOT (s.category_code=? AND s.title=? AND i.title=
 def migrate(con):
     con.executescript(SCHEMA)
     con.commit()
+    _widen_kinds(con)
+
+
+def _widen_kinds(con):
+    """종류가 늘기 전에 만든 표는 CHECK 가 새 종류를 막는다 → 같은 행으로 다시 만듦"""
+    old = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='planner_notes'").fetchone()[0]
+    if all(f"'{kind}'" in old for kind in KINDS):
+        return
+    create, _, index = SCHEMA.strip().partition(";")
+    columns = "id, todo_id, item_id, run_id, kind, body, created_at, delivered_at, delivered_via"
+    with write(con):
+        con.execute(create.replace("planner_notes(", "planner_notes_new(", 1))
+        con.execute(f"INSERT INTO planner_notes_new({columns}) SELECT {columns} FROM planner_notes")
+        con.execute("DROP TABLE planner_notes")
+        con.execute("ALTER TABLE planner_notes_new RENAME TO planner_notes")
+        con.execute(index)
 
 
 def add(con, todo_id, kind, body, item_id=None, run_id=None):
@@ -56,7 +72,7 @@ def on_run_finished(con, run_id):
 
 
 def on_session_end(con, session_id):
-    """작업자 세션이 running 수행을 남긴 채 끝남 → 알림 id 목록"""
+    """작업자 세션이 running 수행을 남긴 채 끝남 → 알림 id 목록. 수행 상태를 바꾸기 전에 부른다"""
     rows = con.execute(
         "SELECT r.id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id JOIN todo_stages s ON s.id = i.stage_id"
         f" WHERE r.session_id=? AND r.status='running' AND {WORK_ITEM}",
@@ -65,6 +81,8 @@ def on_session_end(con, session_id):
     out = []
     for (run_id,) in rows:
         row = _run(con, run_id)
+        if any(run["session_id"] == session_id for run in planner_runs(con, row["todo_id"])):
+            continue  # planner 가 직접 하던 항목 — 알릴 상대가 자신이다
         out.append(add(con, row["todo_id"], "worker_ended",
                        f"세부 할일 {row['item_id']} 「{row['title']}」 작업자 세션이 수행 {run_id} 을 끝내지 않고 종료됨",
                        row["item_id"], run_id))

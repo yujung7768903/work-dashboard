@@ -171,16 +171,6 @@ class CardTest(LinkFixture):
     def test_rows_carry_waiting_even_without_card(self):
         # 카드 없는 줄도 트리 탭에 카드 한 장으로 그리므로 대기 신호가 실려야 한다
         session_repo.set_waiting(self.con, "loose", "input")
-        rows = [
-            {"session_id": "loose", "name": "보조3 | 결정", "status": "결정 대기"},
-            {"session_id": "helper", "name": "보조2 | 트리", "status": "작업 중"},
-        ]
-        helpers = manager_panel.snapshot(
-            "helpers", now=NOW, con=self.con, manager_home=self.home, helpers_fn=lambda _home: rows
-        )["helpers"]["items"]
-        self.assertEqual([(item["card"], item["waiting"]) for item in helpers][0], (None, "input"))
-        self.assertIsNone(helpers[1]["waiting"])
-
         os.makedirs(os.path.join(self.home, "state"))
         db = sqlite3.connect(os.path.join(self.home, "state", "manager.db"))
         db.execute(
@@ -200,16 +190,8 @@ class CardTest(LinkFixture):
         self.assertEqual(items[1]["waiting"], "input")
         self.assertIsNone(items[2]["waiting"])
 
-    def test_helpers_and_tasks_carry_card_and_request(self):
+    def test_tasks_carry_card_and_request(self):
         write_transcript(self.root, "helper", [{"type": "user", "message": {"content": DIRECTIVE + SUFFIX}}])
-        rows = [{"session_id": "helper", "name": "보조2 | 트리", "status": "작업 중", "percent": 65,
-                 "doing": "화면", "moved_at": None, "percent_at": None}]
-        helpers = manager_panel.snapshot(
-            "helpers", now=NOW, con=self.con, manager_home=self.home, helpers_fn=lambda _home: rows
-        )["helpers"]["items"]
-        self.assertEqual(helpers[0]["card"]["todo_id"], self.todo["id"])
-        self.assertEqual(helpers[0]["request"], {"status": "ok", "text": DIRECTIVE})
-
         os.makedirs(os.path.join(self.home, "state"))
         db = sqlite3.connect(os.path.join(self.home, "state", "manager.db"))
         db.execute(

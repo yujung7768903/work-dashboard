@@ -79,16 +79,16 @@ class ManagerTabTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_subtab_layout(self):
-        # 작업 탭: 보조 세션(전체 폭) → 2컬럼(왼쪽 완료 확인 대기, 오른쪽 결정 대기).
+        # 작업 탭: 진행 중인 할일(전체 폭) → 2컬럼(왼쪽 완료 확인 대기, 오른쪽 결정 대기).
         # 설정 탭: 자동화 → 도구 목록. 칸마다 바로 아래 페이지 넘김
         html = open(os.path.join(os.path.dirname(HERE), "static", "index.html"), encoding="utf-8").read()
         work, setup = html.index('id="mgr-pane-work"'), html.index('id="mgr-pane-setup"')
         cols = html.index('class="mgr-cols"')
         self.assertLess(html.index('id="manager-tabs"'), work)
-        parts = ("helpers", "dones", "confirms", "decisions", "automations", "tools")
+        parts = ("active", "dones", "confirms", "decisions", "automations", "tools")
         order = [html.index(f'id="mgr-{part}"') for part in parts]
         self.assertEqual(order, sorted(order))
-        # 최근 완료는 보조 세션 바로 아래, 2컬럼 위 (사용자 지시 11-19)
+        # 최근 완료는 진행 중인 할일 바로 아래, 2컬럼 위 (사용자 지시 11-19)
         self.assertTrue(work < order[0] < order[1] < cols < order[2] < order[3] < setup < order[4])
         for part in parts:
             self.assertLess(html.index(f'id="mgr-{part}"'), html.index(f'id="mgr-{part}-pager"'))

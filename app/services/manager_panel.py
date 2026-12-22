@@ -1,7 +1,7 @@
-"""매니저 탭 — 사용자가 손대지 않아도 도는 자동화, 떠 있는 보조 세션, 매니저가 쓰는 도구(manager_tools.py), 사용자 결정 대기·완료 확인 대기.
+"""매니저 탭 — 사용자가 손대지 않아도 도는 자동화, 진행 중인 할일(app/tasks/active.py), 매니저가 쓰는 도구(manager_tools.py), 사용자 결정 대기·완료 확인 대기.
 
-목록은 실제 설정에서 읽는다. 자동화는 crontab 과 매니저 점검 훅의 상수, 보조 세션은
-`manager.py 보조 --json`, 권한 대기는 `manager.py 권한대기 --json`(보조 '권한 대기' 배지와 같은 목록), 결정 대기·완료 확인
+목록은 실제 설정에서 읽는다. 자동화는 crontab 과 매니저 점검 훅의 상수,
+권한 대기는 `manager.py 권한대기 --json`, 결정 대기·완료 확인
 대기는 매니저 DB(state/manager.db)다. 매니저 DB 는 읽기
 전용(mode=ro)으로만 열고 여기로 옮겨 담지 않는다 — 정본은 매니저 쪽 하나여야 두 곳이
 어긋나지 않는다. 할일 통합(대시보드 meta unified_todos) 뒤에는 매니저 할일의 정본이 대시보드 todos 라
@@ -18,19 +18,19 @@ import shlex
 import sqlite3
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from app.constants import (
     MANAGER_HOME_DEFAULT,
     MANAGER_HOME_ENV,
-    MANAGER_HELPERS_TIMEOUT_SEC,
+    MANAGER_JSON_TIMEOUT_SEC,
 )
 from app.db import read_only
+from app import tasks
 from app.repositories import sessions as session_repo
 from app.services import ask_titles, candidates, cron, manager_links, manager_tools, permission_answer
 
-PARTS = ("automations", "helpers", "dones", "candidates", "tools", "decisions", "permissions", "confirms")
+PARTS = ("automations", "active", "dones", "candidates", "tools", "decisions", "permissions", "confirms")
 STATUS_FAIL = "fail"
 # 로그 끝에서 실패를 읽을 때 보는 양. 마지막 실행의 출력만 보면 되므로 작게
 LOG_TAIL_BYTES = 4096
@@ -66,7 +66,7 @@ REQUEST_SUMMARY_CHARS = 120
 
 def snapshot(part=None, now=None, con=None, **sources):
     """part 하나만, 없으면 전부. con 은 대시보드 DB.
-    sources 는 테스트 주입점(crontab_text, manager_home, helpers_fn, waits_fn, tools_external_fn)"""
+    sources 는 테스트 주입점(crontab_text, manager_home, agents_fn, waits_fn, tools_external_fn)"""
     names = (part,) if part else PARTS
     unknown = [name for name in names if name not in PARTS]
     if unknown:
@@ -74,7 +74,7 @@ def snapshot(part=None, now=None, con=None, **sources):
     now = now or datetime.now().astimezone()
     builders = {
         "automations": lambda: automations(now, **_pick(sources, "crontab_text", "manager_home")),
-        "helpers": lambda: helpers(con=con, **_pick(sources, "manager_home", "helpers_fn", "waits_fn")),
+        "active": lambda: tasks.active_tasks(con, **_pick(sources, "agents_fn")),
         "dones": lambda: dones(con=con, **_pick(sources, "manager_home")),
         # 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). 대기 건수(waiting)를 칸에 함께 싣는다
         "candidates": lambda: candidates.snapshot(con),
@@ -735,45 +735,9 @@ def _last_wake(home):
     return {"at": at.isoformat(timespec="seconds"), "status": None, "detail": "woke"}
 
 
-# ── 보조 세션 ────────────────────────────────────────────────────────────────
-
-
-def helpers(manager_home=None, helpers_fn=None, con=None, waits_fn=None):
-    """manager.py 보조 --json 을 그대로 옮긴다. 상태·진행률 판정은 매니저 몫이다.
-    con(대시보드 DB)이 있으면 그 세션이 붙잡은 트리 카드와 첫 요청을 붙인다 — 줄을 카드 기준으로 보이고
-    팝업 '상세'·'트리' 탭을 채우는 재료다. 대기 표시(waiting)의 권한 대기는 '권한 대기' 칸과 같은 목록
-    (권한대기 --json)에 그 세션이 있는지로 정한다 — 칸과 배지가 다른 원천을 보면 배지는 권한 대기인데 칸은 0건이 된다"""
-    home = manager_home or globals()["manager_home"]()
-    # 보조·권한대기 두 manager.py 호출은 서로 무관(각 1초 안팎) → 권한대기를 옆 스레드로, DB 연결은 이 스레드만
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        waits_future = pool.submit(_fetch_permission_waits, home, waits_fn)
-        rows = (helpers_fn or _run_helpers)(home)
-        fetched_waits = waits_future.result()
-    session_ids = [row.get("session_id") for row in rows]
-    linked = manager_links.cards(con, session_ids)
-    blocked = _permission_sessions_from(fetched_waits, home, con)
-    waits = manager_links.waiting(con, session_ids, blocked)
-    waits.update({sid: manager_links.WAIT_PERMISSION for sid in session_ids if sid in blocked})
-    return [
-        {
-            "session_id": row.get("session_id"),
-            "name": row.get("name"),
-            "status": row.get("status"),
-            "percent": row.get("percent"),
-            "percent_at": row.get("percent_at"),
-            "doing": row.get("doing"),
-            "moved_at": row.get("moved_at"),
-            "card": linked.get(row.get("session_id")),
-            "waiting": waits.get(row.get("session_id")),
-            "request": manager_links.first_request(row.get("session_id"), home),
-        }
-        for row in rows
-    ]
-
-
 # ── 최근 완료 ────────────────────────────────────────────────────────────────
 
-# 보조 세션 칸 아래에 보이는 최근 완료 보고 수 (사용자 지시 11-19 '이것도 최근 3건')
+# 진행 중인 할일 칸 아래에 보이는 최근 완료 보고 수 (사용자 지시 11-19 '이것도 최근 3건')
 RECENT_DONE_LIMIT = 3
 # 보조 세션 이름 앞의 '보조N | ' — 끝난 세션은 번호가 다시 쓰여 줄 제목에서는 뗀다(원래 이름은 hint 로)
 HELPER_PREFIX = re.compile(r"^보조\d+\s*\|\s*")
@@ -785,7 +749,7 @@ RESULT_LINE_MARK = re.compile(r"^(#+|[-*]|\d+[.)])\s+")
 def dones(manager_home=None, con=None, limit=RECENT_DONE_LIMIT):
     """보조 세션이 퇴근-보조 로 남긴 완료 보고(매니저 DB done_reports) 최신순 limit 건. 매니저 DB 는 읽기 전용.
     점검(reap.py)이 끝난 세션을 정리하며 남긴 보고(auto)도 끝난 일이라 함께 보이고 auto 로 구분한다.
-    con(대시보드 DB)이 있으면 그 세션이 마지막으로 잡은 트리 카드를 붙인다 — 보조 세션 줄과 같은 제목 기준"""
+    con(대시보드 DB)이 있으면 그 세션이 마지막으로 잡은 트리 카드를 붙인다"""
     home = manager_home or globals()["manager_home"]()
     path = os.path.join(home, "state", "manager.db")
     if not os.path.isfile(path):
@@ -832,10 +796,6 @@ def result_line(summary, limit=200):
     return ""
 
 
-def _run_helpers(home):
-    return _run_manager_json(home, "보조")
-
-
 def _run_permission_waits(home):
     return _run_manager_json(home, "권한대기")
 
@@ -850,7 +810,7 @@ def _run_manager_json(home, command):
         cwd=home,
         capture_output=True,
         text=True,
-        timeout=MANAGER_HELPERS_TIMEOUT_SEC,
+        timeout=MANAGER_JSON_TIMEOUT_SEC,
     )
     if done.returncode != 0:
         raise RuntimeError(" ".join((done.stderr or done.stdout).strip().splitlines()[-1:]) or f"{command} 실패")
@@ -915,27 +875,6 @@ def permission_waits(manager_home=None, waits_fn=None):
     """manager.py 권한대기 --json 그대로. waits_fn 은 테스트 주입점"""
     home = manager_home or globals()["manager_home"]()
     return (waits_fn or _run_permission_waits)(home)
-
-
-def permission_sessions(manager_home=None, waits_fn=None, con=None):
-    """권한 대기 목록에 걸린 세션 id 집합 — 매니저 perm_grant.waiting_sessions 와 같은 규칙.
-    권한대기 명령이 없는 예전 매니저면 예전 신호(blocked 할일의 세션 — 통합 뒤면 대시보드 DB, 그 전이면 매니저 DB)로
-    돌아간다 — 보조 칸까지 깨지지 않게"""
-    return _permission_sessions_from(_fetch_permission_waits(manager_home, waits_fn), manager_home, con)
-
-
-def _fetch_permission_waits(manager_home, waits_fn):
-    """권한대기 --json, 명령 실패 시 None (DB 안 씀 → 다른 스레드에서 불러도 됨)"""
-    try:
-        return permission_waits(manager_home, waits_fn)
-    except (OSError, RuntimeError, subprocess.SubprocessError):
-        return None
-
-
-def _permission_sessions_from(waits, manager_home, con):
-    if waits is None:
-        return manager_links.permission_sessions(manager_home, con)
-    return frozenset(item["session_id"] for item in waits if item.get("session_id"))
 
 
 def _request_row(wait, home, con, now, root=None):

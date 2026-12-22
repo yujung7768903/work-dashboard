@@ -2,6 +2,7 @@
 import re
 
 from app.constants import (
+    DASH_CLI,
     JIRA_PATTERN,
     ONBOARDING_DECLINED_FLAG,
     CLOSED_STATUSES,
@@ -11,7 +12,8 @@ from app.db import BLOCKED_EXTERNAL, CONDITION_PREFIX, meta_get, meta_set
 from app.repositories import labels as label_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import lineage, planner, precondition, transcript, worktrees
+from app import planner
+from app.services import lineage, precondition, transcript, worktrees
 
 BLOCK_OPEN = '<work-dashboard session="{session}" state="{state}">'
 BLOCK_CLOSE = "</work-dashboard>"
@@ -36,24 +38,29 @@ RELEASE_GUIDE = (
     "충돌은 사람에게 넘기지 않고 직접 해결한다 — 양쪽 기능이 모두 동작하게, 최신 코드 기준으로. "
     "다만 하나를 버려야 하거나 동작이 달라지는 선택이면 추측하지 않고 사용자에게 확인한다."
 )
-# 할일 등록·연결은 매니저 몫
-NO_FILING_RULE = " 이 세션은 할일 등록·연결을 하지 않는다 — 할일 연결은 매니저가 한다."
-# 해제 뒤 같은 세션이 이어질 때. 끝난 할일에 새 작업을 얹으면 무엇이 끝났는지 알 수 없어진다
+# 할일인지·어느 할일인지는 linker 가 판정한다. 세션이 정하는 것은 부르는 때뿐
+FILING_RULE = (
+    " 사용자가 작업(코드·문서·설정 변경, 조사·정리)을 지시하면 착수 전에 한 번 "
+    f'`python3 {DASH_CLI} task add --title "<제목>" --detail "<사용자가 한 말 그대로>"` 를 부르고 출력대로 한다 — '
+    "등록·연결할지, 진행 중인 다른 세션에 넘길지 정해 준다. "
+    "단순 질문과 설계 전 논의에는 부르지 않고 답만 한다. 논의 끝에 진행하라고 하면 그때 부른다. "
+    "매니저나 크론이 띄운 세션은 부르지 않는다."
+)
 RELEASED_GUIDE = (
     "지침: 이 세션이 잡았던 할일은 모두 끝났다(done). "
     "사용자가 새 요청을 하면 끝난 할일에 얹지 않는다."
-    + NO_FILING_RULE
+    + FILING_RULE
 )
 # 브랜치 Jira 로 트리는 알아냈지만 아직 할일을 안 잡은 세션
-UNLINKED_GUIDE = "미연결: 이 세션은 아직 어느 할일에도 이어지지 않았다." + NO_FILING_RULE
+UNLINKED_GUIDE = "미연결: 이 세션은 아직 어느 할일에도 이어지지 않았다." + FILING_RULE
 CLASSIFIED_GUIDE = (
     "지침: 이 세션은 위 트리(맨 위 할일) 작업이다. 배경·목적에 맞게 진행하고 "
     "범위를 벗어나는 작업은 착수 전 사용자에게 확인받는다. "
-    "할일에 (컨텍스트) 표시가 있으면 착수 전 dash.py show-note <id> 로 읽는다. "
+    "할일에 (컨텍스트) 표시가 있으면 착수 전 dash.py task show <id> 로 읽는다. "
     "'조건:' 이 붙은 할일은 그 조건이 충족됐는지 먼저 확인하고, "
     "미충족이면 착수하지 않고 사용자에게 알린다."
 )
-UNCLASSIFIED_GUIDE = "지침:" + NO_FILING_RULE + " 위 목록은 참고용이다."
+UNCLASSIFIED_GUIDE = "지침:" + FILING_RULE + " 위 목록은 참고용이다."
 
 
 def jira_from_branch(branch):
@@ -226,8 +233,8 @@ def _todo_lines(con, root_id):
     if not todos:
         return ["  (없음)"]
     # note 는 내용을 넣지 않고 존재만 표시 — 할일 12개 컨텍스트를 다 넣으면 세션이 오염됨.
-    # 조건은 반대로 내용을 넣는다. 착수 가능 여부를 보려고 show-note 를 또 불러야 하면
-    # 조건을 둔 의미가 없다. 대신 첫 줄만 — '확인:' 명령줄은 show-note 에서 본다
+    # 조건은 반대로 내용을 넣는다. 착수 가능 여부를 보려고 task show 를 또 불러야 하면
+    # 조건을 둔 의미가 없다. 대신 첫 줄만 — '확인:' 명령줄은 task show 에서 본다
     lines = []
     # 번호는 트리 안 순서(1부터) — sort_order 는 이제 트리 밖까지 한 줄로 매겨져 있어 번호로 쓰면 튄다
     for position, todo in enumerate(todos, start=1):

@@ -462,10 +462,12 @@ def _migrate(con):
     _add_todo_priority_column(con)
     _add_todo_parent_column(con)
     from app import ranking, tracking
+    from app.planner import requests as planner_requests
     from app.progress import notes as planner_notes
     ranking.migrate(con)
     tracking.migrate(con)
     planner_notes.migrate(con)
+    planner_requests.migrate(con)
     _rename_paused_status(con)
     _drop_session_workspace_column(con)
     _drop_subtasks_table(con)

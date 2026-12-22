@@ -3,7 +3,6 @@ import json
 import os
 import sqlite3
 import tempfile
-import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 
@@ -16,7 +15,6 @@ KST = timezone(timedelta(hours=9))
 # 수요일 저녁
 NOW = datetime(2026, 11, 11, 19, 58, tzinfo=KST)
 # 두 호출이 서로를 기다리는 한도 — 차례로 돌면 여기서 BrokenBarrierError
-HELPER_CALL_WAIT_SEC = 5
 
 CRONTAB = """MAILTO=""
 */5 * * * * /usr/bin/python3 /home/u/.claude/scripts/resume-limited-jobs.py >/dev/null 2>&1
@@ -396,33 +394,13 @@ class PermissionWaitsTest(unittest.TestCase):
         self.assertEqual(task["note"], "세션 종료됨 — 허용하면 되살려 재시도")
         self.assertEqual((action["state"], action["ended"], action["note"]), ("permission", False, None))
 
-    def test_section_count_and_helper_badge_use_the_same_list(self):
-        rows = [{"session_id": sid, "name": name, "status": "권한 대기" if sid != self.SID_IDLE else "쉼"}
-                for sid, name in ((self.SID_REQUEST, "보조2"), (self.SID_TASK, "보조3"), (self.SID_IDLE, "보조4"))]
-        calls = []
-
-        def waits_fn(home):
-            calls.append(home)
-            return self.waits
-
-        sources = dict(now=NOW, manager_home=self.home, helpers_fn=lambda _home: rows, waits_fn=waits_fn)
-        section = manager_panel.snapshot("permissions", **sources)["permissions"]
-        helpers = manager_panel.snapshot("helpers", **sources)["helpers"]
-        self.assertIsNone(section["error"])
-        self.assertEqual(len(calls), 2)  # 두 칸 모두 권한대기 목록 하나를 원천으로 본다
-        in_section = {item.get("session_id") or item["popup"]["session_id"] for item in section["items"]} - {None}
-        badged = {row["session_id"] for row in helpers["items"] if row["waiting"] == "permission"}
-        self.assertEqual(in_section, {self.SID_REQUEST, self.SID_TASK})
-        self.assertEqual(badged, in_section)
-
     def test_manager_without_permission_waits_command(self):
-        # 권한대기 명령이 없는 매니저는 사용법을 찍고 0 으로 끝난다 — 칸은 이유를 보이고, 보조 칸은 예전 신호로 돈다
+        # 권한대기 명령이 없는 매니저는 사용법을 찍고 0 으로 끝난다 — 칸은 이유를 보인다
         home = tempfile.mkdtemp()
         with open(os.path.join(home, "manager.py"), "w", encoding="utf-8") as handle:
             handle.write("print('매니저 CLI — 사용법')\n")
         with self.assertRaisesRegex(RuntimeError, "권한대기 --json"):
             manager_panel.permissions(NOW, manager_home=home)
-        self.assertEqual(manager_panel.permission_sessions(home), frozenset())
 
     def test_decisions_exclude_permission_wait(self):
         self.assertEqual([item["id"] for item in manager_panel.decisions(NOW, manager_home=self.home)], [225, 226])
@@ -645,44 +623,18 @@ class SnapshotTest(unittest.TestCase):
     def test_each_part_fails_alone(self):
         home = tempfile.mkdtemp()
 
-        def broken(_home):
+        def broken():
             raise RuntimeError("claude agents 응답 없음")
 
         payload = manager_panel.snapshot(
-            now=NOW, crontab_text="", manager_home=home, helpers_fn=broken, tools_external_fn=lambda: ([], None)
+            now=NOW, crontab_text="", manager_home=home, con=temp_db(), agents_fn=broken, tools_external_fn=lambda: ([], None)
         )
-        self.assertIn("claude agents 응답 없음", payload["helpers"]["error"])
+        self.assertIn("claude agents 응답 없음", payload["active"]["error"])
         # 매니저가 없는 PC 에서도 도구 칸은 외부 연결만으로 뜬다
         self.assertEqual(payload["tools"], {"items": [], "error": None})
         self.assertIsNone(payload["automations"]["error"])
         self.assertIn("manager.db", payload["decisions"]["error"])
         self.assertIn("manager.db", payload["confirms"]["error"])
-
-    def test_helpers_keep_manager_fields(self):
-        rows = [{"name": "보조1 | 일", "status": "작업 중", "percent": 40, "percent_at": None,
-                 "doing": "판정 중", "moved_at": "2026-11-11T19:50:00+09:00", "session_id": "s"}]
-        payload = manager_panel.snapshot("helpers", now=NOW, helpers_fn=lambda _home: rows)
-        item = payload["helpers"]["items"][0]
-        self.assertEqual((item["doing"], item["percent"]), ("판정 중", 40))
-        # 세션 id 는 트리 카드·첫 요청을 찾는 열쇠라 함께 싣는다. 대시보드 DB 가 없으면 카드는 없다
-        self.assertEqual(item["session_id"], "s")
-        self.assertIsNone(item["card"])
-
-    def test_helpers_run_both_manager_calls_at_once(self):
-        """보조·권한대기 두 manager.py 호출이 겹쳐 돈다 — 차례로 돌면 칸이 두 호출 시간의 합만큼 걸린다"""
-        both_started = threading.Barrier(2, timeout=HELPER_CALL_WAIT_SEC)
-
-        def helpers_fn(_home):
-            both_started.wait()
-            return [{"name": "보조1 | 일", "session_id": "s"}]
-
-        def waits_fn(_home):
-            both_started.wait()
-            return [{"session_id": "s", "source": "request"}]
-
-        payload = manager_panel.snapshot("helpers", now=NOW, helpers_fn=helpers_fn, waits_fn=waits_fn)
-        self.assertIsNone(payload["helpers"]["error"])
-        self.assertEqual(payload["helpers"]["items"][0]["waiting"], "permission")
 
     def test_route_rejects_unknown_part(self):
         with self.assertRaises(Validation):

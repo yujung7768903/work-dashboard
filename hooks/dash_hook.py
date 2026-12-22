@@ -10,8 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.constants import RESULT_HOOK_MAX_BYTES, STATE_ENDED, STATE_IDLE, STATE_WORKING  # noqa: E402
 from app.db import connect  # noqa: E402
 from app.repositories import sessions as session_repo  # noqa: E402
-from app.progress import notes as planner_notes  # noqa: E402
-from app.services import planner, session_link, session_results  # noqa: E402
+from app import planner, progress  # noqa: E402
+from app.services import session_link, session_results  # noqa: E402
 
 EXIT_OK = 0
 GIT_BRANCH_TIMEOUT_SEC = 1
@@ -47,6 +47,8 @@ def _on_prompt_submit(con, session_id, payload):
     prompt = payload.get("prompt") or ""
     session_repo.set_state(con, session_id, STATE_WORKING)
     session_repo.set_last_prompt(con, session_id, prompt)
+    session = session_repo.get(con, session_id)
+    progress.restore_planner(con, session["id"], cwd=session["cwd"])
     return "\n\n".join(part for part in (session_link.released_context(con, session_id),
                                          planner.pending_guide(con, session_id),
                                          planner.pending_notes(con, session_id)) if part)
@@ -68,18 +70,7 @@ def _on_stop(con, session_id, payload):
 def _on_session_end(con, session_id, payload):
     session_repo.set_state(con, session_id, STATE_ENDED)
     _collect_results(con, session_id)
-    _note_worker_end(con, session_id)
     return ""
-
-
-def _note_worker_end(con, session_id):
-    """작업자 세션이 수행을 끝내지 않고 닫힘 → planner 알림. 실패해도 종료 기록은 이미 남음"""
-    try:
-        session = session_repo.find(con, session_id)
-        if session:
-            planner_notes.on_session_end(con, session["id"])
-    except Exception:
-        pass
 
 
 def _collect_results(con, session_id):

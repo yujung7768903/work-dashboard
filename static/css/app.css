@@ -897,13 +897,25 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
 }
 .mgr-empty, .mgr-error { padding: var(--sp-12) 0; color: var(--muted); font-size: var(--fs-sm); }
 .mgr-error { color: var(--danger); }
+/* 표로 그리는 칸 — 줄마다 격자가 따로라, 내용 폭을 따르는 칸(auto)이 없어야 모든 줄의 칸이 맞는다 */
+.mgr-table { display: grid; }
 /* 자동화 표 — 주기 / 자동화 내용 / 수행 시간. 같은 주기끼리 왼쪽 칸에서 줄이 맞는다 */
 /* 주기 칸은 폭의 22% 안에서 6~11rem — 고정 폭이면 휴대폰에서 내용 칸이 50px 로 줄었다 */
-.mgr-auto { display: grid; grid-template-columns: clamp(6rem, 22%, 11rem) minmax(0, 1fr) auto; }
+.mgr-auto { grid-template-columns: clamp(6rem, 22%, 11rem) minmax(0, 1fr) auto; }
 .mgr-colhead {
   padding: var(--sp-8) 0 var(--sp-4);
   color: var(--muted); font-size: var(--fs-micro); font-weight: 600;
 }
+/* 진행 중인 할일 표 — id / 우선순위 / 할일 / 세부 할일(가장 넓게) / 진행률 / 시작 / 메뉴 */
+.mgr-active { grid-template-columns: 3.5rem 3.5rem minmax(0, 2fr) minmax(0, 3fr) 3.5rem 6rem 28px; }
+/* 고정 칸이 폭의 절반을 넘기면 제목이 두세 글자만 남음 */
+@media (max-width: 640px) {
+  .mgr-active { grid-template-columns: 2.5rem 1.75rem minmax(0, 2fr) minmax(0, 3fr) 2.25rem 2.75rem 28px; column-gap: var(--sp-4); }
+  .mgr-active.mgr-colhead > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.mgr-active .mgr-num { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mgr-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgr-active.mgr-colhead .mgr-num { font-size: inherit; }
 .mgr-cycle { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .mgr-row.off .mgr-cycle { color: var(--muted); }
 .mgr-nodesc { font-style: italic; }

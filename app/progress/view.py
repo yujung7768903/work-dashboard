@@ -3,7 +3,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from app.progress.asks import PENDING
-from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
+from app.progress.plan import INTERRUPTED, PLANNER_ITEM, PLANNER_STAGE
 
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
 WAITING = "waiting"  # 조건 대기 — planner 가 확인해 done
@@ -33,6 +33,16 @@ def progress(con, todo_id):
     """{"done", "total", "percent"} — 이전 기록 단계 제외, 항목 없으면 percent None"""
     snap = _load(con, todo_id)
     return _progress([snap.status[i] for i in snap.items])
+
+
+def work_summary(con, todo_id):
+    """{"items": [지금 수행 중인 세부 할일 제목], "progress": progress()} — 목록 한 줄용"""
+    snap = _load(con, todo_id)
+    return {
+        "items": [item["title"] for item_id, item in snap.items.items()
+                  if any(run["status"] == "running" for run in snap.runs[item_id])],
+        "progress": _progress([snap.status[i] for i in snap.items]),
+    }
 
 
 def columns(con, todo_id):
@@ -137,6 +147,12 @@ def _base_status(skip_reason, runs, asks):
     return "todo"
 
 
+def _interrupted(status, runs):
+    """대기로 돌아간 이유가 세션이 닫혀 끊긴 수행인가"""
+    tried = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["status"] != "planned"]
+    return status == "todo" and bool(tried) and tried[-1]["status"] == INTERRUPTED
+
+
 def _progress(statuses):
     total = len(statuses)
     done = sum(status in FINISHED_ITEM_STATUSES for status in statuses)
@@ -235,6 +251,7 @@ def _item_payload(snap, item_id, cols):
         "wait_check": item["wait_check"],
         "done_count": counted[-1] if counted else None,
         "reason": item["skip_reason"] or (failed[-1] if failed else None),
+        "interrupted": _interrupted(snap.status[item_id], runs),
         "asks": snap.asks[item_id],
         "runs": [{key: run[key] for key in RUN_KEYS} for run in runs],
     }

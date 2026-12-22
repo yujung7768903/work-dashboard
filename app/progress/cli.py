@@ -189,6 +189,8 @@ def _item_line(item, befores):
     status = STATUS_LABELS.get(item["status"], item["status"])
     if item["reason"] and item["status"] in ("failed", "skipped"):
         status += f"({item['reason']})"
+    if item["interrupted"]:
+        status += "(중단됨 — 세션 종료)"
     if item["target_count"]:
         status += f" {item['done_count'] or 0}/{item['target_count']}"
     parts = [f"항목 {item['id']} {status} {item['title']}"]

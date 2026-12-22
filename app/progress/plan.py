@@ -14,7 +14,8 @@ RECORD_STAGE = ("plan", "이전 기록")
 RECORD_ITEM = "이전 기록"
 JOIN_ITEM = "참여"  # planner 가 있는 할일에 연결된 다른 세션 — 이전 기록 단계에 둬 지도에 안 보임
 FINISHED_STATUSES = ("done", "failed", "cancelled")
-SESSION_END_STATUSES = ("done", "cancelled")
+INTERRUPTED = "cancelled"  # 끝내지 못하고 세션이 닫힘
+SESSION_END_STATUSES = ("done", INTERRUPTED)
 EXECUTORS = ("session", "subagent", "external")
 RUN_FIELDS = ("executor", "purpose", "provider", "model", "agent_ref")
 PURPOSES = ("primary", "cross_check", "retry")
@@ -85,6 +86,35 @@ def live_planner(con, todo_id):
         (todo_id, *PLANNER_STAGE, PLANNER_ITEM, STATE_ENDED),
     ).fetchone()
     return row[0] if row else None
+
+
+def transfer_planner(con, todo_id, session_id, cwd=None):
+    """planner 를 이 세션으로 바꿈 → (수행 id, 물러난 세션 id 또는 None)"""
+    with write(con):
+        previous = live_planner(con, todo_id)
+        if previous == session_id:
+            previous = None
+        else:
+            _retire_planners(con, todo_id)
+            con.execute(  # 참여 기록이 남아 있으면 claim 이 그것을 맡은 것으로 본다
+                "UPDATE stage_item_runs SET status='done', completed_at=?, version=version+1"
+                " WHERE session_id=? AND status='running' AND item_id IN (SELECT i.id FROM stage_items i"
+                "   JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=? AND s.is_record=1)",
+                (now(), session_id, todo_id))
+        return claim(con, session_id, todo_id, cwd=cwd), previous
+
+
+def restore_planner(con, session_id, cwd=None):
+    """닫혔다 다시 열린 세션이 마지막 planner 였으면 되돌림 → 할일 id 목록. 그사이 다른 세션이 맡았으면 그대로"""
+    rows = con.execute(
+        "SELECT s.todo_id, r.session_id, r.status, MAX(r.id) FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
+        " JOIN todo_stages s ON s.id = i.stage_id JOIN todos t ON t.id = s.todo_id"
+        " WHERE s.category_code=? AND s.title=? AND i.title=? AND s.is_record=0 AND t.status NOT IN ('done','invalid')"
+        " GROUP BY s.todo_id", (*PLANNER_STAGE, PLANNER_ITEM)).fetchall()
+    mine = [row["todo_id"] for row in rows if row["session_id"] == session_id and row["status"] == INTERRUPTED]
+    for todo_id in mine:
+        claim(con, session_id, todo_id, cwd=cwd)
+    return mine
 
 
 def planner_runs(con, todo_id, status="running"):
@@ -192,7 +222,10 @@ def finish_session_runs(con, session_id, status="done"):
     """세션의 running 수행을 done(작업 끝) 또는 cancelled(그냥 닫힘) 으로. 끝낸 id 목록"""
     if status not in SESSION_END_STATUSES:
         raise PlanError(f"세션 종료 상태는 {SESSION_END_STATUSES} 중 하나: {status!r}")
+    from app.progress import notes  # notes 가 이 모듈을 import — 순환을 피해 여기서
     with write(con):
+        if status == INTERRUPTED:
+            notes.on_session_end(con, session_id)
         ids = [
             row[0]
             for row in con.execute(
