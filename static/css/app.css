@@ -800,6 +800,8 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
 .mgr-level-icon { display: flex; color: var(--muted); }
 .mgr-level-toggle[aria-expanded="true"] .mgr-level-icon { transform: rotate(90deg); }
 .mgr-level-name { font-weight: 600; }
+/* 세부 항목은 단계 이름과 같은 x 에서 시작 — 화살표 폭(14px) + 간격 */
+.mgr-level ~ .mgr-row { padding-left: calc(14px + var(--sp-8)); }
 .mgr-level-pager { margin: 0; padding: var(--sp-8) 0; border-top: 1px solid var(--line); }
 /* 이름이 남는 폭을 다 먹고, 넘치면 말줄임. 전문은 줄의 title 로 */
 .mgr-main, .mgr-side { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
