@@ -397,6 +397,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = route(
                 con, method, parsed.path, parse_qs(parsed.query), self._read_body()
             )
+            session_name.sync_changed_later(con)
             self._send_json(int(HTTPStatus.OK), payload)
         except NeedsConfirm as error:
             # 클라이언트가 되물은 뒤 ?force=1 로 재요청하도록 플래그로 구분해준다

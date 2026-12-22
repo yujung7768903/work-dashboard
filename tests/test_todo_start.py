@@ -1,4 +1,5 @@
 """할일 케밥의 "시작" — 위치 판정·지시문·세션 연결, 제목 변경 시 잡 이름 동기화. 실제 `claude --bg` 는 안 띄움"""
+import contextlib
 import json
 import os
 import subprocess
@@ -7,7 +8,7 @@ import unittest
 from unittest import mock
 
 import server
-from app.constants import STATE_ENDED, STATUS_DOING
+from app.constants import STATE_ENDED, STATUS_DOING, STATUS_DONE
 from app.errors import Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
@@ -276,6 +277,50 @@ class TitleRename(StartCase):
             self.assertEqual(calls, [])
             server.route(self.con, "PATCH", path, {}, {"title": "고친 제목"})
         self.assertEqual(calls, ["고친 제목"])
+
+    def _patched(self):
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(
+            session_name.session_message, "live_sessions", lambda claude_bin=None: self.live))
+        stack.enter_context(mock.patch.object(
+            session_name.session_message, "deliver",
+            lambda path, line: self.sent.append((path, json.loads(line)))))
+        return stack
+
+    def _names(self):
+        return [frame["name"] for _, frame in self.sent]
+
+    def test_done_marks_the_name_and_reopening_removes_it(self):
+        self.live[SID] = {"pid": 4242, "name": "옛 이름"}
+        with self._patched():
+            todo_repo.update(self.con, self.todo["id"], status=STATUS_DONE)
+            self.assertEqual(session_name.sync_changed(self.con), [SID])
+            self.assertEqual(session_name.sync_changed(self.con), [])
+            todo_repo.update(self.con, self.todo["id"], status=STATUS_DOING)
+            session_name.sync_changed(self.con)
+        head, title = f"#{self.todo['id']}", self.todo["title"]
+        self.assertEqual(self._names(), [f"{head}(완료) | {title}", f"{head} | {title}"])
+
+    def test_done_leaves_a_session_that_moved_on_to_another_todo(self):
+        self.live[SID] = {"pid": 4242, "name": "다음 일"}
+        session_repo.link_todo(self.con, SID, self._todo("다음 일")["id"])
+        with self._patched():
+            todo_repo.update(self.con, self.todo["id"], status=STATUS_DONE)
+            self.assertEqual(session_name.sync_changed(self.con), [])
+        self.assertEqual(self.sent, [])
+
+    def test_other_status_changes_do_not_rename(self):
+        todo_repo.update(self.con, self.todo["id"], status="invalid")
+        self.assertEqual(self.con.done_changed, set())
+
+    def test_recent_done_by_another_process_is_caught_up(self):
+        self.live[SID] = {"pid": 4242, "name": "옛 이름"}
+        todo_repo.update(self.con, self.todo["id"], status=STATUS_DONE)
+        self.con.done_changed.clear()
+        with self._patched():
+            self.assertEqual(session_name.sync_recent_done(self.con), [SID])
+            self.con.execute("UPDATE todos SET completed_at='2020-01-01T00:00:00+00:00'")
+            self.assertEqual(session_name.sync_recent_done(self.con), [])
 
 
 if __name__ == "__main__":

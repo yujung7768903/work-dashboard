@@ -521,8 +521,10 @@ A session linked to a todo is named `#<id> | <title>`, the same name a todo's
 that replaces an auto-created title) rename every session holding that todo: a
 background job through its `state.json`, a live interactive session through the
 same unix socket as messages, with `{"type":"control","action":"rename"}` — what
-`/rename` does inside the session. Nothing polls; those are the only moments a
-name can drift. A session that has already ended keeps its old name until it is
+`/rename` does inside the session. When the todo is done the name becomes
+`#<id>(완료) | <title>`, and reopening it removes the mark; only sessions whose
+latest linked todo is that one are renamed. A todo closed by another process is
+picked up by `dash.py track` within 5 minutes. A session that has already ended keeps its old name until it is
 resumed and links the todo again.
 
 ## Configuration
