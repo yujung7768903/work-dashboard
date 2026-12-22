@@ -110,7 +110,7 @@ class AskTitlesTest(Fixture):
 
 
 class CandidatesTest(Fixture):
-    def test_picks_top_three_ready_tasks_and_counts_waiting(self):
+    def test_lists_ready_tasks_in_queue_order_and_counts_waiting(self):
         low = self.todo("낮음", 1)
         none = self.todo("우선순위 없음")
         top = self.todo("높음", 5, status="doing")
@@ -129,22 +129,31 @@ class CandidatesTest(Fixture):
         stepped = self.todo("질문 대기", 9)
         step = self.ask(stepped, "고르기")
         result = candidates.snapshot(self.con)
-        self.assertEqual([item["id"] for item in result["items"]], [top, mid, extra])
+        self.assertEqual([item["id"] for item in result["items"]], [top, mid, extra, low, none, before])
+        self.assertEqual([item["level"] for item in result["items"]], [5, 3, 3, 1, 0, 0])
         self.assertEqual(result["waiting"], 6)
         self.assertEqual(result["items"][0]["priority_max"], 9)
         self.assertNotIn("category_name", result["items"][0])
         # 질문을 기다리는 할일·외부 조건 대기는 후보가 아니다
         progress.set_status(self.con, decision, "done")
-        result = candidates.snapshot(self.con, limit=20)
+        result = candidates.snapshot(self.con)
         ids = [item["id"] for item in result["items"]]
         self.assertNotIn(external, ids)
         self.assertNotIn(step, ids)
         # 할일 아닌 행(보조 세션 피드백 기록 role=feedback)은 후보·대기 어디에도 없다
         feedback = self.todo("피드백 기록", 9, role="feedback", parent_id=stepped)
-        again = candidates.snapshot(self.con, limit=20)
+        again = candidates.snapshot(self.con)
         self.assertNotIn(feedback, [item["id"] for item in again["items"]])
         self.assertEqual(again["waiting"], result["waiting"])
-        self.assertEqual(ids[-3:], [low, before, none])
+        self.assertEqual(ids[-3:], [low, none, before])
+
+    def test_level_follows_deadline_and_queue_position(self):
+        first = self.todo("먼저 등록", 2)
+        second = self.todo("줄 앞으로", 2)
+        overdue = self.todo("마감 지남", 1, due_at="2020-01-01")
+        self.con.execute("UPDATE todos SET queue_pos=0 WHERE id=?", (second,))
+        items = candidates.snapshot(self.con)["items"]
+        self.assertEqual([(item["id"], item["level"]) for item in items], [(overdue, 4), (second, 2), (first, 2)])
 
     def test_task_worked_by_live_session_is_not_a_candidate(self):
         busy = self.todo("일하는 중", 5)

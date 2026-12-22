@@ -62,12 +62,13 @@ const PAYLOAD = {
     ],
   },
   active: { error: "RuntimeError: claude agents 응답 없음", items: [] },
-  // 후보 할일 — 서버(app/services/candidates.py)가 대기를 빼고 우선순위 순으로 3건까지 준다. 머리는 대기 건수
+  // 후보 할일 — 서버(app/services/candidates.py)가 대기를 빼고 대기열 순으로 준다. level 로 묶는다. 머리는 대기 건수
   candidates: {
     error: null, waiting: 2,
     items: [
-      { id: 41, title: "보도자료 자동 분류", status: "doing", priority: 3, priority_max: 3 },
-      { id: 52, title: "블로그 2편", status: "todo", priority: null, priority_max: 3 },
+      { id: 41, title: "보도자료 자동 분류", status: "doing", priority: 3, priority_max: 3, level: 3 },
+      ...Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, title: `둘째 ${i}`, status: "todo", priority: 2, priority_max: 3, level: 2 })),
+      { id: 52, title: "블로그 2편", status: "todo", priority: null, priority_max: 3, level: 0 },
     ],
   },
   dones: {
@@ -235,7 +236,22 @@ assert.deepEqual([...fetched].sort(), ["active", "candidates", "confirms", "deci
 
 // 후보 할일 — 머리는 후보 수가 아니라 '대기 중 N건' 한 줄. 줄은 '#id 우선순위 제목', 옆 상태
 assert.equal(elements["mgr-candidates-count"].textContent, "대기 중 2건");
-const candidateRows = elements["mgr-candidates"].children;
+// 우선순위 단계 줄 — 있는 단계만 높은 순, 처음엔 가장 높은 단계만 펼침
+const levelButtons = () => elements["mgr-candidates"].children.filter((line) => line.className === "mgr-level").map((line) => line.children[0]);
+const levelTexts = () => levelButtons().map((button) => button.children.slice(1).map((kid) => kid.textContent).join(" "));
+const candidateLines = () => elements["mgr-candidates"].children.filter((line) => /\bmgr-row\b/.test(line.className));
+assert.deepEqual(levelTexts(), ["우선순위 3 1", "우선순위 2 12", "우선순위 없음 1"]);
+assert.equal(candidateLines().length, 1);
+levelButtons()[1].listeners.click();
+assert.equal(candidateLines().length, 11, "펼친 단계는 10건씩");
+elements["mgr-candidates"].children.find((line) => /mgr-level-pager/.test(line.className)).children.at(-1).listeners.click();
+assert.equal(candidateLines().length, 3, "둘째 페이지 2건");
+await manager.refreshPart("candidates");
+assert.equal(candidateLines().length, 3, "다시 받아도 펼침·페이지 유지");
+levelButtons()[1].listeners.click();
+levelButtons()[2].listeners.click();
+fetched.length = 0;
+const candidateRows = candidateLines();
 assert.equal(candidateRows.length, 2);
 const candidateText = (line) => {
   const [main, side] = line.children;
@@ -412,7 +428,7 @@ const kebabEntries = (line) => {
 assert.deepEqual(kebabEntries(confirmRows[1]), ["완료 처리", "피드백", "우선순위 − 2 +"]);
 assert.deepEqual(kebabEntries(confirmRows[0]), ["완료 처리", "피드백", "우선순위 − - +"]);
 assert.deepEqual(kebabEntries(elements["mgr-decisions"].children[0]), ["완료 처리", "피드백", "삭제", "우선순위 − 2 +"]);
-assert.deepEqual(kebabEntries(elements["mgr-candidates"].children[0]), ["완료 처리", "우선순위 − 3 +"]);
+assert.deepEqual(kebabEntries(candidateLines()[0]), ["완료 처리", "우선순위 − 3 +"]);
 // 팝업: 사용자 요청 / 끝낸 내용 / 작업 사항 / 산출물(있을 때만) / 연결 세션(이름·마지막 답)
 // 확인 응답은 본문이 아니라 팝업 하단 고정 바(완료·피드백)
 confirmRows[1].listeners.click();
