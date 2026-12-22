@@ -76,6 +76,7 @@ class _Snapshot:
         self.after = defaultdict(set)
         self.asks = defaultdict(list)
         self.status = {}
+        self.planner = None  # 이 할일 planner 세션(sessions.id) — 끝났어도 마지막 planner
 
 
 def _load(con, todo_id, include_records=False):
@@ -100,6 +101,12 @@ def _load(con, todo_id, include_records=False):
             snap.after[row["item_id"]].add(row["after_item_id"])
         for row in con.execute(f"SELECT * FROM todo_asks WHERE item_id IN ({marks}) ORDER BY id", ids):
             snap.asks[row["item_id"]].append(_ask_payload(con, row))
+    planner = con.execute(
+        "SELECT r.session_id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
+        " JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=? AND s.category_code=? AND s.title=?"
+        " AND i.title=? AND s.is_record=0 AND r.session_id IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1",
+        (todo_id, *PLANNER_STAGE, PLANNER_ITEM)).fetchone()
+    snap.planner = planner[0] if planner else None
     for item_id, item in snap.items.items():
         snap.status[item_id] = _status(item["skip_reason"], snap.runs[item_id], snap.asks[item_id], item["wait_check"])
     return snap
@@ -162,7 +169,7 @@ def _stage_payload(snap, stage, cols):
     item_ids = [i for i, item in snap.items.items() if item["stage_id"] == stage["id"]]
     cards = {}
     for item_id in item_ids:
-        key = _executor_key(snap.runs[item_id])
+        key = _executor_key(snap.runs[item_id], snap.items[item_id], snap.planner)
         cards.setdefault(key, []).append(_item_payload(snap, item_id, cols))
     started, completed = _stage_times(snap, stage["id"])
     return {
@@ -174,7 +181,7 @@ def _stage_payload(snap, stage, cols):
         "completed_at": completed,
         "cards": [
             {"executor": key[0], "session_id": key[1], "agent_ref": key[2], "provider": key[3],
-             "model": _card_model(snap, items), "items": items}
+             "worker": "session" if key[4] else None, "model": _card_model(snap, items), "items": items}
             for key, items in cards.items()
         ],
     }
@@ -191,14 +198,21 @@ def _attach_session_keys(con, cards):
         card["claude_session_id"] = keys.get(card["session_id"])
 
 
-def _executor_key(runs):
-    """카드 구분 — 마지막 primary/retry 수행의 실행 주체(외부 도구는 provider 까지), 없으면 미정"""
-    attempts = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES]
-    if not attempts:
-        return (None, None, None, None)
-    last = attempts[-1]
-    provider = last["provider"] if last["executor"] == "external" else None
-    return (last["executor"], last["session_id"], last["agent_ref"], provider)
+def _executor_key(runs, item, planner):
+    """카드 구분 — 계획상 실행 단위. (executor, session_id, agent_ref, provider, 별도 세션 항목 id)
+    실행 주체가 정해진 수행이 있으면 그 주체(외부 도구는 provider 까지).
+    없으면 계획대로 — 별도 세션 항목은 항목마다 자기 카드(세션 하나가 항목 하나를 맡음),
+    지정 없는 항목은 planner 가 하는 일이라 planner 카드. planner 를 모르면 미정"""
+    attempts = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["executor"]]
+    if attempts:
+        last = attempts[-1]
+        provider = last["provider"] if last["executor"] == "external" else None
+        return (last["executor"], last["session_id"], last["agent_ref"], provider, None)
+    if item.get("worker") == "session":
+        return (None, None, None, None, item["id"])
+    if planner is not None:
+        return ("session", planner, None, None, None)
+    return (None, None, None, None, None)
 
 
 def _card_model(snap, items):

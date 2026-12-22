@@ -87,6 +87,23 @@ class ViewTest(unittest.TestCase):
         cards = map_payload(self.con, self.todo)["stages"][0]["cards"]
         self.assertEqual([(c["executor"], len(c["items"])) for c in cards], [(None, 2)])
 
+    def test_unassigned_items_join_planner_card(self):
+        finish_run(self.con, claim(self.con, self.session, self.todo), "done")
+        out = register_plan(self.con, self.todo, [{"category": "qa", "title": "QA", "items": [
+            {"key": "a", "title": "A"}, {"key": "b", "title": "B", "after": ["a"]}]}])
+        self.run_item(out["run_ids"][0])
+        cards = map_payload(self.con, self.todo)["stages"][0]["cards"]
+        self.assertEqual([(c["executor"], c["session_id"], len(c["items"])) for c in cards],
+                         [("session", self.session, 2)])
+
+    def test_separate_session_items_get_own_cards(self):
+        finish_run(self.con, claim(self.con, self.session, self.todo), "done")
+        register_plan(self.con, self.todo, [{"category": "qa", "title": "QA", "items": [
+            {"title": "A", "worker": "session"}, {"title": "B", "worker": "session"}, {"title": "C"}]}])
+        cards = map_payload(self.con, self.todo)["stages"][0]["cards"]
+        self.assertEqual(sorted((c["worker"] or "", len(c["items"])) for c in cards),
+                         [("", 1), ("session", 1), ("session", 1)])
+
     def test_missed_parallel_detected(self):
         out = register_plan(self.con, self.todo, [{"category": "research", "title": "조사", "items": [
             {"key": "g", "title": "구글"}, {"key": "t", "title": "스레드"}]}])

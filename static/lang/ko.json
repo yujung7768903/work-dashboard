@@ -708,6 +708,7 @@
   "progressMap.subagent": "서브에이전트",
   "progressMap.external": "외부 도구",
   "progressMap.unassigned": "미정",
+  "progressMap.separateSession": "별도 세션",
   "progressMap.purposePrimary": "수행",
   "progressMap.purposeCrossCheck": "교차 검증",
   "progressMap.purposeRetry": "재시도",

@@ -708,6 +708,7 @@
   "progressMap.subagent": "子代理",
   "progressMap.external": "外部工具",
   "progressMap.unassigned": "未定",
+  "progressMap.separateSession": "独立会话",
   "progressMap.purposePrimary": "执行",
   "progressMap.purposeCrossCheck": "交叉验证",
   "progressMap.purposeRetry": "重试",
