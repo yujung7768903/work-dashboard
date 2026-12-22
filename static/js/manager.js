@@ -161,7 +161,7 @@ export async function refreshPart(part) {
 
 function showPart(part) {
   const section = sections[part];
-  // 후보 할일 머리는 후보 수가 아니라 빠진 대기 건수 한 줄 — 후보는 많아야 3건이라 수를 볼 일이 없다
+  // 후보 할일 머리는 빠진 대기 건수 한 줄 — 후보 수는 우선순위 단계 줄마다 나온다
   document.getElementById(`mgr-${part}-count`).textContent = section.error
     ? ""
     : part === "candidates"
@@ -175,10 +175,12 @@ function drawPart(part) {
   const section = sections[part];
   const list = document.getElementById(`mgr-${part}`);
   const items = part === "tools" ? drawToolsChrome(section) : section.items;
-  const total = pageCount(items.length);
+  // 후보 할일은 단계마다 접고 넘긴다
+  const grouped = part === "candidates";
+  const total = grouped ? 1 : pageCount(items.length);
   pages[part] = Math.min(pages[part], total - 1);
   const start = pages[part] * PAGE_SIZE;
-  const rows = items.slice(start, start + PAGE_SIZE).map(ROW_BUILDERS[part]);
+  const rows = grouped ? candidateLevels(items) : items.slice(start, start + PAGE_SIZE).map(ROW_BUILDERS[part]);
   if (section.error) rows.unshift(note(t("manager.partFailed", { error: section.error }), "mgr-error"));
   else if (section.refreshError) rows.unshift(refreshFailedNote(section.refreshError));
   else if (!rows.length && section.items.length) rows.push(note(t("manager.toolsNoMatch")));
@@ -198,11 +200,13 @@ function drawPager(part, total) {
   const pager = document.getElementById(`mgr-${part}-pager`);
   pager.hidden = total <= 1;
   if (pager.hidden) return pager.replaceChildren();
-  const current = pages[part];
-  const go = (index) => {
+  pager.replaceChildren(...pagerButtons(pages[part], total, (index) => {
     pages[part] = index;
     drawPart(part);
-  };
+  }));
+}
+
+function pagerButtons(current, total, go) {
   const buttons = [arrowButton("prev", t("manager.pagePrev"), current === 0, () => go(current - 1))];
   for (let index = 0; index < total; index += 1) {
     const number = pagerButton("mgr-page", false, () => go(index));
@@ -214,7 +218,7 @@ function drawPager(part, total) {
     buttons.push(number);
   }
   buttons.push(arrowButton("next", t("manager.pageNext"), current === total - 1, () => go(current + 1)));
-  pager.replaceChildren(...buttons);
+  return buttons;
 }
 
 function arrowButton(side, label, disabled, onClick) {
@@ -249,7 +253,6 @@ const ROW_BUILDERS = {
   automations: automationRow,
   active: activeRow,
   dones: doneRow,
-  candidates: candidateRow,
   tools: toolRow,
   decisions: decisionRow,
   permissions: permissionRow,
@@ -419,6 +422,58 @@ function doneWork(item) {
     todoId: item.card?.todo_id ?? null,
     solo: { title: item.title || item.name, status: "done", label: t("manager.doneLabel"), waiting: null },
   };
+}
+
+// 후보 할일의 우선순위 단계 — 후보가 있는 단계만 높은 순으로 한 줄씩, 누르면 그 단계 할일이 펼쳐진다.
+// 손대기 전에는 가장 높은 단계만 펼침. 단계별 펼침·페이지는 폴링으로 다시 그려도 유지
+const levelOpen = new Map();
+const levelPages = new Map();
+
+function candidateLevels(items) {
+  const levels = new Map();
+  items.forEach((item) => {
+    if (!levels.has(item.level)) levels.set(item.level, []);
+    levels.get(item.level).push(item);
+  });
+  const top = Math.max(...levels.keys());
+  return [...levels].flatMap(([level, group]) => {
+    const open = levelOpen.get(level) ?? level === top;
+    const head = levelHead(level, group.length, open);
+    if (!open) return [head];
+    const total = pageCount(group.length);
+    const page = Math.min(levelPages.get(level) ?? 0, total - 1);
+    const rows = group.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(candidateRow);
+    return total > 1 ? [head, ...rows, levelPager(level, page, total)] : [head, ...rows];
+  });
+}
+
+function levelHead(level, count, open) {
+  const line = el("li", "mgr-level");
+  const button = el("button", "mgr-level-toggle");
+  button.type = "button";
+  button.setAttribute?.("aria-expanded", String(open));
+  const icon = el("span", "mgr-level-icon");
+  icon.innerHTML = CHEVRON_SVG;
+  const name = level ? t("manager.candidatesLevel", { level }) : t("board.priorityNone");
+  button.append(icon, el("span", "mgr-level-name", name), el("span", "mgr-count", String(count)));
+  button.addEventListener("click", () => {
+    levelOpen.set(level, !open);
+    drawPart("candidates");
+    // 다시 그리면 누른 버튼이 사라져 키보드 초점을 새 버튼으로 옮긴다
+    document.getElementById("mgr-candidates").querySelector?.(`[data-level="${level}"]`)?.focus();
+  });
+  button.dataset.level = String(level);
+  line.append(button);
+  return line;
+}
+
+function levelPager(level, page, total) {
+  const line = el("li", "mgr-pager mgr-level-pager");
+  line.append(...pagerButtons(page, total, (index) => {
+    levelPages.set(level, index);
+    drawPart("candidates");
+  }));
+  return line;
 }
 
 // 후보 할일 — 지금 일이 끝나면 다음에 할 것(app/services/candidates.py). '#id 우선순위 제목'.

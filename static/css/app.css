@@ -789,6 +789,18 @@ body[data-board-columns="2"] #worktree-list { grid-template-columns: 1fr 1fr; }
   padding: var(--sp-8) 0; border-top: 1px solid var(--line);
 }
 .mgr-list > li:first-child { border-top: none; }
+/* 후보 할일의 우선순위 단계 줄 — 줄 전체가 접기 버튼. 펼치면 화살표가 아래를 본다 */
+.mgr-level { border-top: 1px solid var(--line); }
+.mgr-level-toggle {
+  display: flex; align-items: center; gap: var(--sp-8); width: 100%; padding: var(--sp-8) 0;
+  border: none; background: transparent; color: var(--fg); text-align: left; cursor: pointer;
+}
+.mgr-level-toggle:hover .mgr-level-name { color: var(--accent); }
+.mgr-level-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mgr-level-icon { display: flex; color: var(--muted); }
+.mgr-level-toggle[aria-expanded="true"] .mgr-level-icon { transform: rotate(90deg); }
+.mgr-level-name { font-weight: 600; }
+.mgr-level-pager { margin: 0; padding: var(--sp-8) 0; border-top: 1px solid var(--line); }
 /* 이름이 남는 폭을 다 먹고, 넘치면 말줄임. 전문은 줄의 title 로 */
 .mgr-main, .mgr-side { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .mgr-main { flex: 1; }
