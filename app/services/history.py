@@ -106,7 +106,7 @@ def render(groups, days):
         lines.append(f"== {group['cwd']} (세션 {len(group['sessions'])}건) ==")
         for row in group["sessions"]:
             span = row["started"] if row["started"] == row["last"] else f"{row['started']}~{row['last']}"
-            # 세션 id 앞머리를 함께 준다 — 이걸 link-todo --past 에 그대로 넘겨 할일에 붙인다
+            # 세션 id 앞머리를 함께 준다 — 이걸 task link --past 에 그대로 넘겨 할일에 붙인다
             lines.append(f"  {row['session_id'][:SESSION_REF_CHARS]}  {span}  {row['first_prompt']}")
     return "\n".join(lines)
 

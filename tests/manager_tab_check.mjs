@@ -61,7 +61,7 @@ const PAYLOAD = {
       },
     ],
   },
-  helpers: { error: "RuntimeError: claude agents 응답 없음", items: [] },
+  active: { error: "RuntimeError: claude agents 응답 없음", items: [] },
   // 후보 할일 — 서버(app/services/candidates.py)가 대기를 빼고 우선순위 순으로 3건까지 준다. 머리는 대기 건수
   candidates: {
     error: null, waiting: 2,
@@ -171,7 +171,6 @@ const DECISION_ONE = {
 const decisionFetched = [];
 // 확인 대기 팝업의 '확인하기' 칸이 열 때 받는 한 건(app/services/task_report.py)
 const reportFetched = [];
-const helperFetched = [];
 const todoFetched = [];
 // 매니저 할일 = 할일 행 → 할일 상세가 같은 id 로 받는 제목
 const TODO_TITLES = { 87: "우선순위 출처", 61: "보조 한도", 88: "미분류 결정" };
@@ -179,14 +178,6 @@ globalThis.fetch = async (url, options) => {
   if (url.startsWith("/api/decisions/")) {
     decisionFetched.push(url);
     return { ok: true, status: 200, json: async () => DECISION_ONE };
-  }
-  if (url.startsWith("/api/helper-feedback?")) {
-    const sessionId = new URL(url, "http://x").searchParams.get("session_id");
-    helperFetched.push(sessionId);
-    return {
-      ok: true, status: 200,
-      json: async () => ({ session: { id: sessionId, name: "보조", alive: true }, items: [], job: null }),
-    };
   }
   if (url.startsWith("/api/task-reports/")) {
     reportFetched.push(url);
@@ -240,7 +231,7 @@ assert.match(manager.cycleText({ days: { kind: "dow", values: [3] }, time: { kin
 await manager.renderManager();
 
 // 처음은 작업 탭 — 그 탭 칸만 받고, 설정 판은 숨긴다
-assert.deepEqual([...fetched].sort(), ["candidates", "confirms", "decisions", "dones", "helpers", "permissions"], "작업 탭 칸만 받는다");
+assert.deepEqual([...fetched].sort(), ["active", "candidates", "confirms", "decisions", "dones", "permissions"], "작업 탭 칸만 받는다");
 
 // 후보 할일 — 머리는 후보 수가 아니라 '대기 중 N건' 한 줄. 줄은 '#id 우선순위 제목', 옆 상태
 assert.equal(elements["mgr-candidates-count"].textContent, "대기 중 2건");
@@ -293,10 +284,10 @@ assert.match(rows[2].children[2].children[1].className, /fail/);
 assert.deepEqual(cells(rows[3]).slice(0, 1).concat(cells(rows[3]).slice(3)), ["부팅 시", "부팅 시", "마지막 실행 모름"]);
 assert.equal(elements["mgr-automations-count"].textContent, "4");
 
-// 보조 세션 칸이 실패해도 그 칸에 사유만 남고 다른 칸은 그려진다
-const helperRows = elements["mgr-helpers"].children;
-assert.equal(helperRows.length, 1);
-assert.match(helperRows[0].textContent, /claude agents 응답 없음/);
+// 진행 중인 할일 칸이 실패해도 그 칸에 사유만 남고 다른 칸은 그려진다
+const activeError = elements["mgr-active"].children;
+assert.equal(activeError.length, 1);
+assert.match(activeError[0].textContent, /claude agents 응답 없음/);
 const decisionRows = elements["mgr-decisions"].children;
 // 결정 대기 제목 칸은 '#번호'·우선순위 배지·제목 세 조각이다
 const titleText = (title) => (title.children.length ? title.children.map((kid) => kid.textContent).join(" ") : title.textContent);
@@ -553,15 +544,12 @@ assert.equal(toolNames().length, 5);
 const autoTemplate = PAYLOAD.automations.items[0];
 PAYLOAD.automations.items = Array.from({ length: 23 }, (_, index) => ({ ...autoTemplate, name: `자동화 ${index + 1}` }));
 PAYLOAD.decisions.items = Array.from({ length: 15 }, (_, index) => ({ ...PAYLOAD.decisions.items[0], id: index + 1 }));
-PAYLOAD.helpers = {
+const activeItem = { priority: 2, priority_max: 3, progress: { done: 1, total: 4, percent: 25 }, started_at: agoMinutes(5) };
+PAYLOAD.active = {
   error: null,
   items: [
-    {
-      session_id: "s-helper-1", name: "보조1 | 일", status: "작업 중", doing: "테스트", percent: 40, moved_at: agoMinutes(1),
-      waiting: "permission",
-    },
-    { name: "보조2 | 결정", status: "결정 대기", doing: "결정 요청", percent: 70, moved_at: agoMinutes(3), waiting: null },
-    { name: "보조3 | 쉼", status: "쉼", doing: null, percent: null, moved_at: null, waiting: null },
+    { ...activeItem, id: 11, title: "표 만들기", items: ["화면", "CLI"], sessions: ["#11 | 표 만들기", "작업자"] },
+    { ...activeItem, id: 12, title: "계획 전", items: [], progress: { done: 0, total: 0, percent: null }, sessions: ["#12"] },
   ],
 };
 // 지금은 설정 탭 — 폴링은 그 탭 칸만 받는다. 작업 탭 칸은 탭을 오갈 때 받는다(숨은 판도 그린 것은 남는다)
@@ -586,40 +574,19 @@ assert.match(pager("automations").children[1].className, /\bon\b/);
 assert.match(pager("automations").children[0].innerHTML, /<svg/, "이전은 글자 대신 chevron 아이콘");
 assert.equal(pager("automations").children[0].textContent, "", "이전 버튼에 글자가 없다");
 // 한 페이지로 끝나는 칸은 넘김을 숨긴다
-assert.equal(pager("helpers").hidden, true);
+assert.equal(pager("active").hidden, true);
 
-// 카드 없는 보조 세션 — 트리 탭에 세션 이름 카드 한 장. 상태 색은 트리 카드 규칙으로 옮긴다
-// (작업 중 = 진행 중, 결정 대기 = 진행 중 + 답 대기, 쉼 = 할 일). 세션이 권한을 기다리면 권한 대기
-const helperSolo = async (index) => {
-  elements["mgr-helpers"].children[index].listeners.click();
-  await openTab("tree");
-  const parts = solo();
-  await openTab("detail");
-  return parts;
-};
-one = await helperSolo(0);
-assert.equal(one.title.textContent, "보조1 | 일");
-// 보조 세션 상세: 사용자 요청 / 지금 하는 일 / 피드백 보내기 / 연결 세션. 피드백 상자는 열 때 그 세션 한 건을 받는다
-assert.deepEqual(popPane("detail").children.map((section) => section.children[0].textContent),
-  ["사용자 요청", "지금 하는 일", "피드백 보내기", "연결 세션"]);
-assert.deepEqual(helperFetched, ["s-helper-1"]);
-const feedbackSection = popPane("detail").children[2];
-for (let i = 0; !feedbackSection.children[1].children[0]?.className.startsWith("dec-card") && i < 50; i += 1) {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
-assert.match(feedbackSection.children[1].children[0].className, /\bhelper-feedback\b/);
-assert.equal(one.card.dataset.status, "doing");
-assert.equal(one.card.dataset.waiting, "permission");
-assert.deepEqual(one.head, ["작업 중", "권한 대기"]);
-one = await helperSolo(1);
-assert.equal(one.card.dataset.status, "doing");
-assert.equal(one.card.dataset.waiting, "input");
-assert.deepEqual(one.head, ["결정 대기", "답 대기"]);
-one = await helperSolo(2);
-assert.equal(one.card.dataset.status, "todo");
-assert.equal(one.card.dataset.waiting, undefined);
-assert.deepEqual(one.head, ["쉼"]);
-assert.equal(one.note, "대시보드 할일과 연결되지 않은 일입니다");
+// 진행 중인 할일 — id · 우선순위 · 할일 · 세부 할일 · 진행률 · 시작 · 메뉴. 머리줄과 모든 줄의 칸 수가 같아야 격자가 맞는다
+const [activeHead, ...activeLines] = elements["mgr-active"].children;
+assert.deepEqual(activeHead.children.map((cell) => cell.textContent), ["ID", "우선순위", "할일", "진행 중인 세부 할일", "진행률", "시작", ""]);
+assert.ok(activeLines.every((line) => line.children.length === activeHead.children.length));
+const activeCells = (line) => [0, 2, 3, 4].map((index) => line.children[index].textContent);
+assert.deepEqual(activeCells(activeLines[0]), ["#11", "표 만들기", "화면 외 1건", "1/4"]);
+assert.equal(activeLines[0].children[3].title, "화면\nCLI", "잘린 세부 할일은 title 로 다 보인다");
+assert.deepEqual(activeCells(activeLines[1]), ["#12", "계획 전", "진행 중", "-"]);
+activeLines[0].listeners.click();
+assert.equal(modal.open, true, "누르면 할일 상세");
+modal.open = false;
 assert.deepEqual(labels("decisions"), ["이전", "1", "2", "다음"]);
 
 pager("automations").children[3].listeners.click(); // 3쪽

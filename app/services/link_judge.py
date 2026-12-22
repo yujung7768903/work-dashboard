@@ -3,7 +3,7 @@
 흐름:
 - 만들기 전: check 로 판정만. chat(할일 아님)이면 만들지 않고, 확신이 낮으면 사용자에게 묻는다
 - 만든 뒤: run 에 그 판정을 넘겨 반영. 판정이 없으면 linker 를 다시 부른다
-- 자동으로 부르는 곳은 없음 — 매니저·세션이 dash.py link-judge 로 부른다
+- 매니저는 dash.py link-judge, 직접 시작한 세션은 dash.py task add(app/tasks)로 부른다
 
 반영 규칙:
 - 상위 목표의 하위(step·task + target): 확신이 LINK_JUDGE_MIN_CONFIDENCE 이상이면 상위로 확정(parent_id 까지),
@@ -42,9 +42,9 @@ CHECK_CHAT = 3  # 할일 아님, 확신 높음
 CHECK_ASK = 4  # 할일 아님, 확신 낮음 — 사용자 확인
 
 
-def check(con, title, detail=None, ask=None):
-    """할일을 만들기 전 판정 → (판정, 종료 코드)"""
-    verdict = (ask or linker.ask)(linker.facts(con, {"title": title, "body": detail or ""}))
+def check(con, title, detail=None, ask=None, cwd=None):
+    """할일을 만들기 전 판정 → (판정, 종료 코드). cwd: 요청한 세션의 위치 — 같은 레포 신호로 쓴다"""
+    verdict = (ask or linker.ask)(linker.facts(con, {"title": title, "body": detail or "", "cwd": cwd}))
     return verdict, check_code(verdict)
 
 

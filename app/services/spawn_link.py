@@ -19,7 +19,7 @@ from app.errors import Validation
 from app.repositories import graph as graph_repo
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import planner
+from app import planner
 
 HELPER_PREFIX = re.compile(r"^보조\d+\s*\|\s*")
 

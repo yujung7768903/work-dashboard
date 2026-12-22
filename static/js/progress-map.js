@@ -192,7 +192,10 @@ export function itemView(item, missed = new Set()) {
     status: item.status,
     badge: STATUSES[item.status] ?? item.status,
     sub,
-    marks: missed.has(item.id) ? [t("progressMap.missedParallel")] : [],
+    marks: [
+      item.interrupted && t("progressMap.interrupted"),
+      missed.has(item.id) && t("progressMap.missedParallel"),
+    ].filter(Boolean),
     runs: multi ? runs.map((run) => ({ status: run.status, label: runLabel(run) })) : [],
   };
 }

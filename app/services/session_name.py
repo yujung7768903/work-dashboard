@@ -8,7 +8,7 @@
 세션 종류별 길:
   --bg 잡          state.json 의 name (claude_jobs.rename_job). 리밋 재개 플래그까지 같이 고친다
   살아 있는 대화형  cc-socks 소켓에 control/rename (session_message). /rename 과 같다
-  끝난 세션         건드리지 않는다. 다시 열리면 그때 link-todo 가 다시 이름을 붙인다
+  끝난 세션         건드리지 않는다. 다시 열리면 그때 task link 가 다시 이름을 붙인다
 """
 import threading
 

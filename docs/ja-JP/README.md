@@ -84,6 +84,18 @@ cd work-dashboard
 送れば始まる — フックが最初のプロンプトに手順を注入するので、「セットアップして」と
 頼む必要はない。使わないなら `python3 dash.py onboard --skip` で二度と出ないようにする。
 
+### cron の登録 — `track`
+
+`crontab -e` で次の行を追加する。追加しないとマネージャーの巡回時にしか動かず、マネージャーが止まっている間は、
+終わったタスクが開いたまま残り、落ちたセッションが作業中と表示され、planner への通知も届かない。
+
+```cron
+*/5 * * * * PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin /usr/bin/python3 /absolute/path/work-dashboard/dash.py track >> /absolute/path/work-dashboard/logs/track.log 2>&1
+```
+
+`PATH` には `claude` コマンドのあるフォルダ(`which claude`)を含める。cron はシェルの設定を読まない。
+ログ用フォルダは `mkdir -p logs` で一度作る。前の実行が終わっていなければスキップする。
+
 ## コマンド
 
 | コマンド | いつ | 何をするか |
@@ -159,19 +171,20 @@ cd work-dashboard
 ### ボード
 
 ```bash
-python3 dash.py ls                                   # ツリー全体
+python3 dash.py task add --title "..." --detail "..."   # タスクか、どこに入るかを判定して登録
+python3 dash.py task list                            # ツリー全体
+python3 dash.py task show [<タスクid>]                    # タスク全文。id 省略でこのセッションのタスク
+python3 dash.py task update <タスクid> [--title] [--note] [--precondition] [--priority] [--parent <上位タスクid|none>]
+python3 dash.py task link <タスクid> [--takeover] [--status done] [--past]
 ```
 
 ### セッション
 
 ```bash
 python3 dash.py sessions                             # 実行中のセッション
-python3 dash.py link-todo <タスクid> [--status done] [--past]
-python3 dash.py show-todo [--session [ID]]
-python3 dash.py show-note <タスクid>                  # コンテキストノート全文
 ```
 
-`link-todo` は、このセッションがそのタスクに着手したという宣言であり、タスクを `doing`
+`task link` は、このセッションがそのタスクに着手したという宣言であり、タスクを `doing`
 に進める。実際に取り組んでいるものだけを紐づける — `merge` はセッションに紐づいた
 タスクをすべて閉じるので、後回しのために作った後続タスクは、実際に着手するセッションが
 紐づけるまで紐づけない。`--past` は終わった履歴セッションを紐づけ、状態は変えない。
@@ -319,8 +332,8 @@ ToDo をいま持っているセッションが権限プロンプトで止まっ
 ### セッション名は ToDo のタイトルに従う
 
 ToDo に紐づいたセッションは、タスクの **開始** ジョブが起動時に受け取るのと同じ `#<id> | <タイトル>` という
-名前になる。ToDo を紐づけたとき(`link-todo`、または Web でセッションをワークスペースに分類したとき)と
-タイトルを直したとき(ダイアログ、`edit-todo`、自動生成タイトルを要約が置き換えたとき)に、その ToDo を
+名前になる。ToDo を紐づけたとき(`task link`、または Web でセッションをワークスペースに分類したとき)と
+タイトルを直したとき(ダイアログ、`task update`、自動生成タイトルを要約が置き換えたとき)に、その ToDo を
 持つすべてのセッションの名前を付け直す。バックグラウンドジョブは `state.json` で、稼働中の対話セッション
 はメッセージと同じ unix ソケットへ `{"type":"control","action":"rename"}` を送って — セッション内で
 `/rename` したのと同じだ。ポーリングはしない。名前がずれ得る瞬間はその二つだけだからだ。すでに終了した

@@ -16,7 +16,8 @@ from app.constants import (
 from app.errors import NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from app.services import planner, session_link
+from app import planner
+from app.services import session_link
 from tests.support import temp_db
 
 SID = "sess-1"
@@ -281,12 +282,13 @@ class SessionLinkTest(unittest.TestCase):
             self.assertNotIn("분류", text)
             self.assertNotIn("카테고리:", text)
 
-    def test_context_does_not_ask_the_session_to_file_itself(self):
-        """분류는 대시보드가, 할일 연결은 매니저가 한다 — 세션에게 classify·add-todo 를 시키지 않는다"""
+    def test_context_tells_when_to_file_work(self):
+        """등록 판정은 task add 가 한다 — 안내는 부르는 때만 정하고 없어진 명령을 시키지 않는다"""
         session_repo.register(self.con, SID, cwd="/home/ujung/work")
         block = session_link.render_context(self.con, SID)
-        self.assertIn("할일 연결은 매니저가 한다", block)
-        for command in ("classify", "add-todo", "link-todo", "show-todo"):
+        self.assertIn("task add --title", block)
+        self.assertIn("단순 질문과 설계 전 논의에는 부르지 않고", block)
+        for command in ("classify", "add-todo", "link-todo", "show-todo", "show-note"):
             self.assertNotIn(command, block)
 
     def test_no_onboarding_after_unification(self):

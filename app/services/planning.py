@@ -25,7 +25,7 @@ def next_todo(con, workspace_id=None, claude_session_id=None):
     workspace_id 는 옛 호출(CLI)이 깨지지 않게 받기만 하고 무시한다 — 워크스페이스는 없어졌다.
     돌려주는 것은 {"todo", "root"(트리 맨 위 할일, 없으면 None), "workspace": None(옛 소비자용)}.
 
-    다른 활성 세션이 잡은 할일은 후보에서 뺀다. 내 세션이 잡은 것은 link-todo 로
+    다른 활성 세션이 잡은 할일은 후보에서 뺀다. 내 세션이 잡은 것은 task link 로
     doing 이 되어 있으므로 기존 doing 우선 규칙만으로 1순위가 된다.
     """
     del workspace_id

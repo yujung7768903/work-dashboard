@@ -8,7 +8,7 @@ from app.progress import PlanError, register_plan
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.progress import notes
-from app.services import planner
+from app import planner
 from tests.support import temp_db
 
 

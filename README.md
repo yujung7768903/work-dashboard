@@ -51,7 +51,7 @@ token and cost trends.
   merge → release the todo, the session's runs, the server and the branch, in that order.
 - **Manager view** — read-only list of what runs without you (crontab, the
   manager's periodic check, SRE checks) with next run and last result, plus the
-  manager's helper sessions and the decisions waiting for you, and a daily
+  todos sessions are working on and the decisions waiting for you, and a daily
   cleanup review of the manager's rules and memory. Set
   `WORK_DASHBOARD_MANAGER_HOME` if the manager repo is not at `~/work/manager`.
 - **Usage view** — rate-limit windows and daily token and cost trends, read from
@@ -102,6 +102,18 @@ Open a Claude Code session next. Sessions are registered by the hooks; the
 manager links them to todos.
 `python3 dash.py scan-history` summarises your recent history one line per
 session if you want to seed todos from it.
+
+### Schedule `track`
+
+Add this line with `crontab -e`. Without it, finished todos stay open, sessions that died keep showing as
+working, and undelivered planner notifications wait — unless a manager is running and does it on its rounds.
+
+```cron
+*/5 * * * * PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin /usr/bin/python3 /absolute/path/work-dashboard/dash.py track >> /absolute/path/work-dashboard/logs/track.log 2>&1
+```
+
+`PATH` must include the directory of the `claude` command (`which claude`); cron does not read your shell
+profile. `mkdir -p logs` once. An overlapping run skips itself.
 
 ## Commands
 
@@ -154,7 +166,7 @@ started inside a worktree.
 | --- | --- |
 | Tree | Every tree of todos nested to any depth — List, Todos and Map views |
 | Worktrees | Each git worktree's state and commits, grouped by tree or by project |
-| Manager | Automations, helper sessions, next-up candidates and the decisions and confirmations waiting on you |
+| Manager | Automations, todos in progress, next-up candidates and the decisions and confirmations waiting on you |
 | Settings | Labels |
 | Usage | Rate-limit windows and the token and cost trend |
 
@@ -222,8 +234,11 @@ the web UI, so a change on one side shows up on the other after a refresh.
 ### Todos and the graph
 
 ```bash
-python3 dash.py ls [--json]                          # every tree, by top todo
-python3 dash.py set-parent <todo-id> <parent-todo-id|none>
+python3 dash.py task add --title "..." --detail "..."   # is it a todo, and where does it go (see below)
+python3 dash.py task list [--json]                   # every tree, by top todo
+python3 dash.py task show [<todo-id>]                # one todo in full; without an id, what this session holds
+python3 dash.py task update <todo-id> [--title] [--note] [--precondition] [--priority] [--parent <id|none>]
+python3 dash.py task link <todo-id> [--takeover] [--status done] [--past]
 python3 dash.py link <parent|precedes|evidence|related> <from> <to> [--basis trigger|purpose|background] [--evidence ...] [--proposed]
 python3 dash.py edges <node>                         # 12 · ctx:3 · session:<id> · jira:PFD-1
 python3 dash.py edge <confirm|reject|rm> <edge-id>
@@ -231,7 +246,7 @@ python3 dash.py add-context <title> [--note ...]
 python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # backfill session results from transcripts
 ```
 
-`set-parent` keeps the single parent column and mirrors it into the graph
+`task update --parent` keeps the single parent column and mirrors it into the graph
 (`none` makes the todo a tree top); `link` adds any relation across trees
 (Korean names 상위·선행·근거·관련 and 계기·목적·배경·에러수정·고도화·확인·짝 work as well;
 the last four — fix · enhance · verify · port — mark work born from the parent's result). A todo can never
@@ -244,12 +259,9 @@ question in `todo_asks` is waiting for you — it stays open, but `next` skips i
 
 ```bash
 python3 dash.py sessions                             # running sessions
-python3 dash.py link-todo <todo-id> [--status done] [--past]
-python3 dash.py show-todo [--session [ID]]            # todos this session holds (default: this session)
-python3 dash.py show-note <todo-id>                  # the full context note
 ```
 
-`link-todo` declares that the session has started that todo and moves it to
+`task link` declares that the session has started that todo and moves it to
 `doing`, and records a running run for that session on the todo's progress map
 (a "계획 세우기" item when there is no plan yet). `merge` closes every todo
 linked to the session and finishes its running runs; `finish` only finishes the
@@ -399,6 +411,27 @@ from the board — the note line says why it moved.
 python3 dash.py judge-stale --dry-run [--limit N]   # see verdicts without writing anything
 ```
 
+### Who decides where work goes
+
+A session you start calls `task add` once before starting work. The linker reads the request and the related
+todo; the code picks the way:
+
+| Request | Another planner is running | None is running |
+| --- | --- | --- |
+| Not a todo (question, discussion) | not registered | not registered |
+| No related todo | — | new todo, this session is its planner |
+| Just continue | points you to that session (`claude attach`) | this session takes over |
+| Part of a todo | handed to that planner as you wrote it | this session takes over |
+| Its own finish line | handed to that planner | new sub-todo |
+| Unclear | asks you | asks you |
+
+Only the planner changes a plan. It answers a handed-over request with `planner reply` (assign a subtask,
+split off a sub-todo, decline, or ask back) and the asking session waits with `planner wait`.
+`task link --takeover` moves the planner role to this session.
+
+`dash.py track` closes finished todos, ends sessions that died without a hook, and delivers planner
+notifications. See [Schedule `track`](#schedule-track).
+
 ### Rules & memory cleanup
 
 The manager tab's **Cleanup** sub-tab lists every item of the manager's
@@ -484,7 +517,7 @@ and nothing is allowed automatically.
 ### Session names follow todo titles
 
 A session linked to a todo is named `#<id> | <title>`, the same name a todo's
-**Start** gives its job at launch. Linking a todo (`link-todo`) and editing a title (the dialog, `edit-todo`, the summary
+**Start** gives its job at launch. Linking a todo (`task link`) and editing a title (the dialog, `task update`, the summary
 that replaces an auto-created title) rename every session holding that todo: a
 background job through its `state.json`, a live interactive session through the
 same unix socket as messages, with `{"type":"control","action":"rename"}` — what

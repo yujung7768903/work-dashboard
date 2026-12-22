@@ -73,6 +73,18 @@ cd work-dashboard
 才写进数据库。随便发一句话就会开始 —— 钩子会在第一条提示里注入流程，不必特意说“帮我
 设置”。不想用就执行 `python3 dash.py onboard --skip`，以后不再出现。
 
+### 注册 cron —— `track`
+
+用 `crontab -e` 加入下面这一行。不加的话，只有管理器巡检时才会执行；管理器关闭期间，已完成的待办会一直开着，
+已退出的会话仍显示为进行中，planner 通知也会积压。
+
+```cron
+*/5 * * * * PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin /usr/bin/python3 /absolute/path/work-dashboard/dash.py track >> /absolute/path/work-dashboard/logs/track.log 2>&1
+```
+
+`PATH` 要包含 `claude` 命令所在目录（`which claude`），cron 不会读取 shell 配置。
+日志目录用 `mkdir -p logs` 建一次即可。上一次还没跑完时会自动跳过。
+
 ## 脚本命令
 
 | 命令 | 何时用 | 做什么 |
@@ -140,19 +152,20 @@ cd work-dashboard
 ### 看板
 
 ```bash
-python3 dash.py ls                                   # 完整树
+python3 dash.py task add --title "..." --detail "..."   # 判断是否为待办及归属后登记
+python3 dash.py task list                            # 完整树
+python3 dash.py task show [<待办id>]                    # 待办全文；省略 id 则为本会话的待办
+python3 dash.py task update <待办id> [--title] [--note] [--precondition] [--priority] [--parent <上级待办id|none>]
+python3 dash.py task link <待办id> [--takeover] [--status done] [--past]
 ```
 
 ### 会话
 
 ```bash
 python3 dash.py sessions                             # 正在运行的会话
-python3 dash.py link-todo <待办id> [--status done] [--past]
-python3 dash.py show-todo [--session [ID]]
-python3 dash.py show-note <待办id>                    # 上下文备注全文
 ```
 
-`link-todo` 是"本会话已着手这条待办"的声明，会把它推进到 `doing`。只关联真正在做的
+`task link` 是"本会话已着手这条待办"的声明，会把它推进到 `doing`。只关联真正在做的
 那一条 —— `merge` 会关闭所有与该会话关联的待办，因此为以后准备的后续待办先不关联，
 等真正着手的会话去关联。`--past` 用于关联已结束的历史会话，不改动待办状态。
 
@@ -287,8 +300,8 @@ spare 进程可能最终服务的是与注册时不同的会话。若 AskUserQue
 
 ### 会话名称跟随待办标题
 
-关联到待办的会话会得到与待办 **开始** 任务启动时相同的名称 `#<id> | <标题>`。关联待办时(`link-todo`,
-或在网页上把会话归入工作区时)和修改标题时(弹窗、`edit-todo`、摘要替换自动生成标题时),会给持有该
+关联到待办的会话会得到与待办 **开始** 任务启动时相同的名称 `#<id> | <标题>`。关联待办时(`task link`,
+或在网页上把会话归入工作区时)和修改标题时(弹窗、`task update`、摘要替换自动生成标题时),会给持有该
 待办的所有会话重新命名:后台任务通过 `state.json`,存活的交互会话通过与消息相同的 unix socket 发送
 `{"type":"control","action":"rename"}` —— 等同于在会话内执行 `/rename`。没有轮询:名称只可能在这两个
 时刻出现偏差。已经结束的会话会保留旧名称,直到重新打开并再次关联待办。

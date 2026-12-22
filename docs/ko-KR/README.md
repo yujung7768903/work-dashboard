@@ -62,7 +62,7 @@ Claude Code 세션은 훅이 등록하고, 할일(단계) 연결은 매니저가
 - **병합 한 커맨드** — 상태 확인 → 대상 브랜치 들이기 → 테스트 → 병합 → 할일·서버·
   브랜치 해제를 그 순서로 한다.
 - **매니저 화면** — 손대지 않아도 도는 것(crontab·매니저 주기 점검·SRE 체크)의 다음 실행·마지막 결과,
-  매니저의 보조 세션, 사용자 결정 대기를 보기 전용으로 모아 본다. 매니저 레포가 `~/work/manager` 가
+  세션이 맡고 있는 할일, 사용자 결정 대기를 보기 전용으로 모아 본다. 매니저 레포가 `~/work/manager` 가
   아니면 `WORK_DASHBOARD_MANAGER_HOME` 을 준다.
 - **사용량 화면** — 로컬 Claude Code 로그에서 읽은 한도 창과 일별 토큰·비용 추이.
 - **상태줄** — 지금 잡은 할일, 워크트리, 서버 포트를 Claude Code 상태줄에 그린다.
@@ -102,6 +102,18 @@ cd work-dashboard
 묶어서 워크스페이스와 할일을 제안한 뒤 사용자가 고친 것만 DB 에 쓴다. 아무 말이나
 보내면 시작된다 — 훅이 첫 프롬프트에 절차를 주입하므로 세팅해달라고 할 필요는 없다.
 쓰지 않을 거면 `python3 dash.py onboard --skip` 으로 다시 뜨지 않게 한다.
+
+### 크론 등록 — `track`
+
+`crontab -e` 로 아래 줄을 넣는다. 넣지 않으면 매니저가 점검할 때만 돌아, 매니저가 꺼져 있는 동안 끝난 할일이
+열린 채 남고 죽은 세션이 작업 중으로 보이며 planner 알림이 밀린다.
+
+```cron
+*/5 * * * * PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin /usr/bin/python3 /absolute/path/work-dashboard/dash.py track >> /absolute/path/work-dashboard/logs/track.log 2>&1
+```
+
+`PATH` 에 `claude` 명령이 있는 폴더(`which claude`)를 넣는다. 크론은 셸 설정을 읽지 않는다.
+로그 폴더는 `mkdir -p logs` 로 한 번 만든다. 앞 실행이 안 끝났으면 건너뛴다.
 
 ## 명령
 
@@ -205,8 +217,11 @@ SVG, 외부 파비콘을 불러오지 않는다), 누르면 새 탭으로 열거
 ### 보드
 
 ```bash
-python3 dash.py ls                                   # 전체 트리
-python3 dash.py set-parent <할일id> <상위할일id|none>
+python3 dash.py task add --title "..." --detail "..."   # 할일인지·어디로 갈지 판정해 등록
+python3 dash.py task list                            # 전체 트리
+python3 dash.py task show [<할일id>]                    # 할일 전문. id 생략하면 이 세션이 잡은 할일
+python3 dash.py task update <할일id> [--title] [--note] [--precondition] [--priority] [--parent <상위할일id|none>]
+python3 dash.py task link <할일id> [--takeover] [--status done] [--past]
 python3 dash.py link <상위|선행|근거|관련> <앞> <뒤> [--basis 계기|목적|배경] [--evidence ...] [--proposed]
 python3 dash.py edges <노드>                          # 12 · ctx:3 · session:<id> · jira:PFD-1
 python3 dash.py edge <confirm|reject|rm> <연결id>
@@ -214,9 +229,9 @@ python3 dash.py add-context <제목> [--note ...]
 python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # transcript 에서 세션 결과물 다시 뽑기(백필)
 ```
 
-`set-parent` 는 예전 상위 열(같은 워크스페이스만)을 그대로 쓰고 그래프에 같이 적는다. `link` 는
+`task update --parent` 는 예전 상위 열(같은 워크스페이스만)을 그대로 쓰고 그래프에 같이 적는다. `link` 는
 워크스페이스를 넘어서도 어떤 관계든 잇는다 — 상위는 앞이 상위·뒤가 하위, 선행은 앞을 먼저 끝내야
-뒤를 한다. 상위 할일(set-parent)은 같은 워크스페이스의 할일이어야 하고, 자기 자신이나 자기 하위를 상위로 둘 수
+뒤를 한다. 상위 할일(`task update --parent`)은 같은 워크스페이스의 할일이어야 하고, 자기 자신이나 자기 하위를 상위로 둘 수
 없다. `--parent` 를 주면 워크스페이스는 상위 할일의 것을 따른다. 다른 워크스페이스로 옮기면
 하위 할일이 따라가고, 할일을 지우면 그 하위는 한 단계 위로 올라간다. `review` 는 작업은
 끝났고 확인만 남은 상태다 — 열린 할일로 남지만 `next` 후보에서는 빠진다.
@@ -225,12 +240,9 @@ python3 dash.py collect-results [--session ID] [--dry-run] [--verbose]   # trans
 
 ```bash
 python3 dash.py sessions                             # 돌고 있는 세션
-python3 dash.py link-todo <할일id> [--status done] [--past]
-python3 dash.py show-todo [--session [ID]]            # 이 세션이 잡은 할일 (생략하면 이 세션)
-python3 dash.py show-note <할일id>                    # 컨텍스트 노트 전문
 ```
 
-`link-todo` 는 이 세션이 그 할일에 착수했다는 선언이고, 할일을 `doing` 으로 올린다.
+`task link` 는 이 세션이 그 할일에 착수했다는 선언이고, 할일을 `doing` 으로 올린다.
 실제로 하고 있는 것 하나만 연결한다 — `merge` 는 세션에 연결된 할일을 전부 닫으므로,
 나중에 하려고 만들어 둔 후속 할일은 착수하는 세션이 연결할 때까지 연결하지 않는다.
 `--past` 는 끝난 히스토리 세션을 연결하며 상태는 건드리지 않는다.
@@ -379,8 +391,8 @@ id 가 팝업이 보인 것과 같을 때만 넘긴다 — 요청 id 는 4자리
 ### 세션 이름은 할일 제목을 따라간다
 
 할일에 연결된 세션은 할일 **시작** 잡이 뜰 때 받는 것과 같은 `#<id> | <제목>` 이름을 갖는다.
-할일을 연결할 때(`link-todo`, 웹에서 세션을 워크스페이스로 분류할 때)와 제목을 고칠 때(팝업,
-`edit-todo`, 자동 생성 제목을 요약이 갈아 끼울 때) 그 할일을 잡은 세션 전부의 이름을 다시
+할일을 연결할 때(`task link`, 웹에서 세션을 워크스페이스로 분류할 때)와 제목을 고칠 때(팝업,
+`task update`, 자동 생성 제목을 요약이 갈아 끼울 때) 그 할일을 잡은 세션 전부의 이름을 다시
 붙인다. 백그라운드 잡은 `state.json` 으로, 살아 있는 대화형 세션은 메시지와 같은 유닉스 소켓에
 `{"type":"control","action":"rename"}` 을 보내서 — 세션 안에서 `/rename` 한 것과 같다. 주기
 동기화는 없다. 이름이 어긋날 수 있는 순간이 저 둘뿐이다. 이미 끝난 세션은 다시 열려 할일을

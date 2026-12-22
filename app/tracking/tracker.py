@@ -4,6 +4,7 @@
 - 운영 배포 워크플로가 있는 저장소는 배포까지 끝나야 끝남, 그 밖은 병합이면 끝남
 - 걸린 PR 이 하나라도 열려 있거나 머지 없이 닫혔거나, 병합이 그 할일의 마지막 수행 시작보다 앞이면 닫지 않음
 - 열린 할일을 둘 이상 맡은 세션의 PR·브랜치는 근거로 쓰지 않음 — 할일에 직접 걸린 PR 만
+- planner 의 답을 기다리는 요청이 있으면 닫지 않음
 - 열린 확인 질문이 있으면 근거로 질문이 해소되는지 모델에 한 번 물음. 아니면 맥락에 한 줄, 호출 실패면 그대로
 - 외부 조건 대기(blocked=external)는 [조건] 맥락과 사실을 모델에 한 번 물어 충족이면 풂. 호출 실패면 그대로
 """
@@ -17,6 +18,7 @@ from datetime import datetime, timezone
 from app import evidence as refs
 from app import progress
 from app.db import meta_get, meta_set, now
+from app.planner import requests
 from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 from app.ranking import contexts
 from app.services import linker
@@ -113,6 +115,8 @@ def track(con, gh=github, ask_fn=None):
     out, shared = [], shared_sessions(con)
     for row in con.execute(
             f"SELECT id, mgr_open_target FROM todos WHERE {OPEN} AND COALESCE(role, '') = '' ORDER BY id").fetchall():
+        if requests.has_open(con, row["id"]):
+            continue
         try:
             found = items_done(con, row["id"]) or merge_evidence(con, row, gh, shared)
             if found and _resolves(con, row["id"], found[1], ask_fn):

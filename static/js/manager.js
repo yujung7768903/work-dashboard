@@ -1,6 +1,6 @@
 // 매니저 탭 — 휴대폰 '예약 작업' 목록처럼 한 줄에 하나씩, 보기 전용.
-// 하위 탭 둘: '작업'(보조 세션·최근 완료·완료 확인 대기·결정 대기)과 '설정'(자동화·도구 목록).
-// 칸은 서버에서 따로 받는다. 보조 세션 목록은 claude agents 를 부르느라 수 초 걸려, 한 번에 받으면
+// 하위 탭 둘: '작업'(진행 중인 할일·최근 완료·완료 확인 대기·결정 대기)과 '설정'(자동화·도구 목록).
+// 칸은 서버에서 따로 받는다. 진행 중인 할일은 claude agents 를 부르느라 1~2초 걸려, 한 번에 받으면
 // 나머지 칸까지 그만큼 늦게 뜬다 (app/services/manager_panel.py). 보이는 하위 탭의 칸만 받고 폴링한다
 import * as api from "./api.js";
 import { fromKorean, language, t } from "./i18n.js";
@@ -11,7 +11,6 @@ import { priorityBadge } from "./priority.js";
 import { decisionLoader } from "./decision-answer.js";
 import { reportBar, reportLoader } from "./task-report.js";
 import { rowKebab, todoKebab } from "./task-menu.js";
-import { feedbackLoader } from "./helper-feedback.js";
 import { permissionCard } from "./permission-answer.js";
 import { renderRetro } from "./retro.js";
 import { renderCleanup } from "./cleanup.js";
@@ -19,7 +18,7 @@ import { renderCleanup } from "./cleanup.js";
 // 하위 탭마다 그 안의 칸 (화면 배치는 static/index.html).
 // 회고·청소는 칸(part) 틀을 쓰지 않음 — 입력·펼침이 있어 retro.js·cleanup.js 가 따로 그림
 const SUBTABS = {
-  work: ["helpers", "dones", "candidates", "confirms", "decisions", "permissions"],
+  work: ["active", "dones", "candidates", "confirms", "decisions", "permissions"],
   setup: ["automations", "tools"],
   retro: [],
   cleanup: [],
@@ -38,20 +37,6 @@ const POLL_MS = 60000;
 let timer = null;
 let polling = false;
 
-// 매니저가 내려주는 보조 세션 상태는 한국어 문장이다 — 화면 언어로 옮길 키
-// (색 이름, 문구). 문구는 t("키") 를 그대로 둔다 — 사전 점검(tests/test_language.py)이 코드에서 키를 찾는다
-const HELPER_STATUS = {
-  "작업 중": ["working", () => t("manager.helperWorking")],
-  "결정 대기": ["waiting", () => t("manager.helperWaiting")],
-  // 권한·로그인 막힘(ask --blocked permission)이나 권한 창을 기다리는 보조 — 고를 것이 있는 결정 대기와 다르다
-  "권한 대기": ["permission", () => t("manager.helperPermission")],
-  쉼: ["idle", () => t("manager.helperIdle")],
-};
-// 보조 세션 상태를 화면 언어로. 트리 할일별 줄의 보조 세션 막대 툴팁(tree.js)도 같은 문구를 쓴다
-export function helperStatusText(status) {
-  const [, label] = HELPER_STATUS[status] ?? [null, () => status || "-"];
-  return label();
-}
 const LAST_STATUS = {
   ok: ["ok", (age) => t("manager.lastOk", { age })],
   fail: ["fail", (age) => t("manager.lastFail", { age })],
@@ -86,7 +71,7 @@ function renderSubtab(name) {
   return OWN_RENDER[name] ? OWN_RENDER[name]() : renderParts(SUBTABS[name]);
 }
 
-// 첫 진입에만 칸마다 '불러오는 중'. 보조 세션 칸은 수 초 걸려 빈 칸이 '없음'으로 읽힌다.
+// 첫 진입에만 칸마다 '불러오는 중'. 진행 중인 할일은 1~2초 걸려 빈 칸이 '없음'으로 읽힌다.
 // 폴링 재렌더 때는 지금 목록을 둔 채 바꾼다 — 1분마다 깜빡이지 않게
 async function renderParts(parts) {
   parts.forEach((part) => {
@@ -198,7 +183,7 @@ function drawPart(part) {
   else if (section.refreshError) rows.unshift(refreshFailedNote(section.refreshError));
   else if (!rows.length && section.items.length) rows.push(note(t("manager.toolsNoMatch")));
   else if (!rows.length) rows.push(note(EMPTY[part]()));
-  else if (part === "automations") rows.unshift(automationHead());
+  else if (HEAD_BUILDERS[part]) rows.unshift(HEAD_BUILDERS[part]());
   list.replaceChildren(...rows);
   drawPager(part, total);
 }
@@ -251,7 +236,7 @@ function pagerButton(className, disabled, onClick) {
 // 키를 문자열 그대로 둔다 — 사전 점검(tests/test_language.py)이 코드에서 키를 찾는다
 const EMPTY = {
   automations: () => t("manager.empty.automations"),
-  helpers: () => t("manager.empty.helpers"),
+  active: () => t("manager.empty.active"),
   dones: () => t("manager.empty.dones"),
   candidates: () => t("manager.empty.candidates"),
   tools: () => t("manager.empty.tools"),
@@ -262,7 +247,7 @@ const EMPTY = {
 
 const ROW_BUILDERS = {
   automations: automationRow,
-  helpers: helperRow,
+  active: activeRow,
   dones: doneRow,
   candidates: candidateRow,
   tools: toolRow,
@@ -270,6 +255,18 @@ const ROW_BUILDERS = {
   permissions: permissionRow,
   confirms: decisionRow,
 };
+
+// 표로 그리는 칸의 머리줄. 칸 폭은 줄마다 같은 CSS 격자(.mgr-table)가 정한다
+const HEAD_BUILDERS = {
+  automations: automationHead,
+  active: activeHead,
+};
+
+function tableHead(tone, columns) {
+  const head = el("li", `mgr-row mgr-table ${tone} mgr-colhead`);
+  head.append(...columns);
+  return head;
+}
 
 // ── 줄 하나: 왼쪽 위 이름·아래 설명, 오른쪽 위 주 값·아래 보조 값 ─────────────────
 
@@ -292,17 +289,15 @@ function row({ title, sub, aside, asideSub, hint, tone, menu }) {
 // 자동화는 세 칸 표 — 주기 / 자동화 내용(이름·설명) / 수행 시간(다음 실행·마지막 실행).
 // 같은 주기끼리 눈으로 묶어 읽게 주기를 맨 왼쪽에 둔다
 function automationHead() {
-  const head = el("li", "mgr-row mgr-auto mgr-colhead");
-  head.append(
+  return tableHead("mgr-auto", [
     el("span", "", t("manager.colCycle")),
     el("span", "", t("manager.colWhat")),
-    el("span", "mgr-side", t("manager.colTime"))
-  );
-  return head;
+    el("span", "mgr-side", t("manager.colTime")),
+  ]);
 }
 
 function automationRow(item) {
-  const line = el("li", `mgr-row mgr-auto${item.off_duty ? " off" : ""}`);
+  const line = el("li", `mgr-row mgr-table mgr-auto${item.off_duty ? " off" : ""}`);
   line.title = [item.desc, item.command, item.last?.detail].filter(Boolean).join("\n");
   const cycle = el("span", "mgr-cycle", cycleText(item.cycle, item.expr));
   const main = el("div", "mgr-main");
@@ -323,22 +318,50 @@ function automationName(item) {
   return item.name;
 }
 
-function helperRow(item) {
-  const [tone, label] = HELPER_STATUS[item.status] ?? ["idle", () => item.status || "-"];
-  const status = el("span", `mgr-chip ${tone}`, label());
-  const moved = item.moved_at ? t("manager.movedAgo", { age: formatAge(item.moved_at) }) : "";
-  const percent = item.percent == null ? t("manager.noProgress") : `${item.percent}%`;
-  // 붙잡은 카드가 있으면 카드 기준(트리 + 카드 제목). 없으면 지금처럼 세션 이름
-  const line = row({
-    title: item.card ? cardTitle(item.card) : item.name,
-    sub: item.doing || t("common.unknown"),
-    aside: status,
-    asideSub: el("span", "mgr-sub", [percent, moved].filter(Boolean).join(" · ")),
-    hint: item.name,
-    tone: "mgr-click",
-    menu: helperMenu(item),
-  });
-  return clickable(line, () => openWork(helperWork(item)));
+// ── 진행 중인 할일 — 살아 있는 세션이 맡은 할일(app/tasks/active.py) ─────────────────
+// 할일 id · 우선순위 · 제목 · 진행 중인 세부 할일 · 진행률 · 시작. 누르면 할일 상세
+function activeHead() {
+  return tableHead("mgr-active", [
+    el("span", "", t("manager.colId")),
+    el("span", "", t("manager.colPriority")),
+    el("span", "", t("manager.colTodo")),
+    el("span", "", t("manager.colItem")),
+    el("span", "", t("manager.colProgress")),
+    el("span", "", t("manager.colStarted")),
+    el("span", ""),
+  ]);
+}
+
+function activeRow(item) {
+  const line = el("li", "mgr-row mgr-table mgr-active mgr-click");
+  const work = activeItemText(item.items);
+  const { done, total } = item.progress;
+  const started = el("span", "mgr-num", formatClock(item.started_at) || "-");
+  started.title = item.sessions.join("\n");
+  line.append(
+    el("span", "mgr-num", `#${item.id}`),
+    priorityBadge(item.priority, item.priority_max),
+    hinted(el("span", "mgr-title", item.title)),
+    hinted(el("span", "mgr-item", work), item.items.join("\n") || work),
+    el("span", "mgr-num", total ? `${done}/${total}` : "-"),
+    started,
+    // 이 칸은 끝나지 않은 할일만 싣는다 → 완료 메뉴가 늘 있다
+    todoKebab(item, async (fields) => {
+      await api.updateTodo(item.id, fields);
+      await refreshPart("active");
+    })
+  );
+  return clickable(line, () => openDetail({ todo: { id: item.id } }));
+}
+
+function activeItemText(items) {
+  if (!items.length) return t("manager.itemDoing");
+  return items.length === 1 ? items[0] : t("manager.itemMore", { title: items[0], count: items.length - 1 });
+}
+
+function hinted(node, text = node.textContent) {
+  node.title = text;
+  return node;
 }
 
 // ── 최근 완료 — 보조 세션 완료 보고(app/services/manager_panel.py dones) ──────────────────────
@@ -531,23 +554,6 @@ function candidateMenu(item) {
   return todoKebab(item, async (fields) => {
     await api.updateTodo(item.id, fields);
     await refreshPart("candidates");
-  });
-}
-
-// 보조 세션 — 피드백(상세 팝업의 피드백 칸), 붙잡은 카드가 있으면 그 할일 우선순위
-function helperMenu(item) {
-  const priority = item.card
-    ? {
-        value: item.card.priority ?? null,
-        set: async (next) => {
-          await api.updateTodo(item.card.todo_id, { priority: next });
-          await refreshPart("helpers");
-        },
-      }
-    : null;
-  return rowKebab({
-    entries: [{ label: t("mgrMenu.feedback"), instant: true, run: () => openWork(helperWork(item), { focus: true }) }],
-    priority,
   });
 }
 
@@ -830,46 +836,15 @@ function decisionWork(item, sections) {
   };
 }
 
-// 보조 세션 줄 — 상세는 사용자 요청 / 지금 하는 일 / 피드백 보내기 / 연결 세션.
-// 피드백은 지금 하는 일을 읽고 바로 쓰게 그 아래에 둔다 — 그 세션에 글을 넘긴다(app/services/helper_feedback.py)
-function helperWork(item) {
-  const percent = item.percent == null ? t("manager.noProgress") : `${item.percent}%`;
-  const alive = () => document.getElementById("session-modal").open;
-  return {
-    title: item.card ? `#${item.card.todo_id} ${item.card.title}` : item.name,
-    request: item.request,
-    sections: [
-      { title: t("manager.popupDoing"), parts: [{ text: [item.doing, percent].filter(Boolean).join(" · ") }] },
-      { title: t("helper.feedbackTitle"), node: feedbackLoader(item.session_id, { alive }) },
-      { title: t("manager.popupSession"), parts: [{ text: item.name }] },
-    ],
-    todoId: item.card?.todo_id ?? null,
-    solo: helperSolo(item),
-  };
-}
-
 // ── 트리 없는 일의 카드 한 장 ─────────────────────────────────────────────────
 // 트리 탭에서 그 일이 트리에 붙어 있지 않으면 그 일 하나를 트리 카드와 같은 모양으로 그린다.
-// 상태 색은 트리 카드 규칙(static/css/tree.css)을 따른다: 작업 중 = 진행 중, 쉼 = 할 일,
-// 완료 확인 대기 = 확인 대기. 결정을 기다리는 일은 바탕이 진행 중이고, 사람을 기다린다는 것은
+// 상태 색은 트리 카드 규칙(static/css/tree.css)을 따른다: 완료 확인 대기 = 확인 대기. 결정을 기다리는 일은 바탕이 진행 중이고, 사람을 기다린다는 것은
 // 대기 표시가 말한다 — 트리 카드의 '진행 중 + 답 대기' 와 같은 모양.
 // 대기 종류는 그 세션의 대시보드 대기 신호(item.waiting, 트리 카드와 같은 신호)를 먼저 쓴다 —
 // 권한을 기다리는 세션은 '권한 대기' 로 보여야 한다
-const HELPER_TREE_STATUS = { "작업 중": "doing", "결정 대기": "doing", "권한 대기": "doing", 쉼: "todo" };
 const DECISION_WAIT = "input";
 const PERMISSION_WAIT = "permission";
-const HELPER_WAIT = { "결정 대기": DECISION_WAIT, "권한 대기": PERMISSION_WAIT };
 const TASK_WAIT = { decision: DECISION_WAIT, action: DECISION_WAIT, permission: PERMISSION_WAIT, external: "external" };
-
-function helperSolo(item) {
-  const [, label] = HELPER_STATUS[item.status] ?? ["idle", () => item.status || "-"];
-  return {
-    title: item.name,
-    status: HELPER_TREE_STATUS[item.status] ?? "todo",
-    label: label(),
-    waiting: item.waiting ?? HELPER_WAIT[item.status] ?? null,
-  };
-}
 
 function decisionSolo(item) {
   const [, label, status] = taskState(item);
