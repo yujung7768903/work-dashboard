@@ -273,3 +273,5 @@ assert.equal(none.slot.hidden, true);
 assert.equal(none.slot.children.length, 0);
 
 console.log("ok");
+// 열린 채로 두면 진행 지도 갱신이 이어져 프로세스가 안 끝남
+modal.close();
