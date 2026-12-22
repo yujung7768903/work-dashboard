@@ -5,7 +5,7 @@ import { bootKorean } from "./i18n_boot.mjs";
 
 await bootKorean();
 const { layoutMap, cardHeight, CARD_W, COL_GAP, MARGIN } = await import("../static/js/progress-map-layout.js");
-const { executorLabel, itemView, renderProgressMap } = await import("../static/js/progress-map.js");
+const { executorLabel, itemView, renderProgressMap, watchProgressMap } = await import("../static/js/progress-map.js");
 
 const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "todo", col, runs: [], asks: [], ...extra });
 const card = (executor, session_id, items, extra = {}) => ({ executor, session_id, agent_ref: null, items, ...extra });
@@ -130,6 +130,43 @@ const payload = {
   ] }], edges: [] };
   const { cards } = layoutMap(payload);
   assert.notEqual(cards[0].lane, cards[1].lane);
+}
+
+{
+  // 열려 있는 동안만 다시 읽고, 내용이 바뀔 때만 다시 그림
+  const node = (tag) => ({
+    tag, children: [], draws: 0,
+    append(...kids) { this.children.push(...kids); },
+    replaceChildren(...kids) { this.children = kids; this.draws += 1; },
+    querySelector: () => null,
+  });
+  globalThis.document = { ...globalThis.document, createElement: node };
+  const pending = [];
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms) => pending.push({ fn, ms });
+  const settle = () => new Promise((done) => realTimeout(done, 0));
+  let reads = 0;
+  let mark = 1;
+  globalThis.fetch = async () => {
+    reads += 1;
+    return { ok: true, status: 200, json: async () => ({ stages: [], mark }) };
+  };
+  const step = async () => { pending.shift().fn(); await settle(); };
+  let open = true;
+  const placed = [];
+  watchProgressMap(1, (section) => placed.push(section), () => open);
+  await settle();
+  assert.equal(placed.length, 1);
+  assert.equal(pending[0].ms, 5000);
+  await step();
+  assert.deepEqual([reads, placed[0].draws], [2, 0], "같은 내용이면 다시 그리지 않음");
+  mark = 2;
+  await step();
+  assert.deepEqual([reads, placed[0].draws, placed.length], [3, 1, 1], "바뀌면 같은 칸을 다시 그림");
+  open = false;
+  await step();
+  assert.deepEqual([reads, pending.length], [3, 0], "닫히면 읽지 않고 멈춤");
+  globalThis.setTimeout = realTimeout;
 }
 
 console.log("progress map ok");

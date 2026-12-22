@@ -3,7 +3,7 @@ import * as api from "./api.js";
 import { t } from "./i18n.js";
 import { linkify } from "./linkify.js";
 import { decisionCard } from "./decision-answer.js";
-import { loadProgressMap } from "./progress-map.js";
+import { watchProgressMap } from "./progress-map.js";
 import { reportCard } from "./task-report.js";
 import { permissionCard } from "./permission-answer.js";
 import { todoActions, todoLabels, todoTags } from "./todo-actions.js";
@@ -246,13 +246,21 @@ function todoBlock(todo) {
   block.permissionSlot = element("div", "dlg-permissions");
   block.permissionSlot.hidden = true;
   fillTodoBlock(block, todo);
-  loadProgressMap(todo.id, (section) => {
+  const place = (section) => {
     block.mapSlot = section;
     block.prepend(section);
-  });
+  };
+  watchProgressMap(todo.id, place, whileThisDetailOpen());
   loadPermissions(block.permissionSlot, todo.id);
   loadDecisions(block.decisionSlot, todo.id);
   return block;
+}
+
+// 지금 연 상세가 그대로 떠 있는지. 닫거나 다른 상세를 열면 거짓
+function whileThisDetailOpen() {
+  const dialog = document.getElementById("session-modal");
+  const seq = openSeq;
+  return () => dialog.open && seq === openSeq;
 }
 
 // 그 할일을 잡은 세션이 기다리는 권한 — 도구·명령 전문·대상·기다린 시간. 세션 목록(claude agents)을 거쳐 와서

@@ -33,22 +33,49 @@ const PURPOSES = {
   retry: t("progressMap.purposeRetry"),
 };
 
-// 받은 뒤 지도를 place(칸)로 넘김. 못 받으면 아무것도 안 함
-export function loadProgressMap(todoId, place) {
-  api
-    .getProgressMap(todoId)
-    .then((payload) => {
-      const section = element("div", "pm-section");
-      section.append(...renderProgressMap(payload, todoId));
-      place(section);
-    })
-    .catch((error) => {
-      if (error.status !== 404) console.error(error);
-    });
+const REFRESH_MS = 5000;
+
+/**
+ * 받은 지도를 place(칸)로 한 번 넘기고, live() 가 참인 동안 다시 읽어 같은 칸을 갱신
+ * 내용이 그대로면 다시 그리지 않음 — 가로 스크롤·선택이 튀지 않게
+ */
+export function watchProgressMap(todoId, place, live) {
+  const view = { itemLinks: false };
+  let section = null;
+  let shown = null;
+  const tick = async () => {
+    try {
+      const payload = await api.getProgressMap(todoId);
+      const latest = JSON.stringify(payload);
+      if (latest !== shown) {
+        shown = latest;
+        const nodes = renderProgressMap(payload, todoId, view);
+        if (section) redraw(section, nodes);
+        else {
+          section = element("div", "pm-section");
+          section.append(...nodes);
+          place(section);
+        }
+      }
+    } catch (error) {
+      if (error.status === 404) return;
+      console.error(error);
+    }
+    if (live()) setTimeout(() => live() && tick(), REFRESH_MS);
+  };
+  tick();
+}
+
+function redraw(section, nodes) {
+  const left = section.querySelector(".pm-scroll")?.scrollLeft ?? 0;
+  section.replaceChildren(...nodes);
+  const scroller = section.querySelector(".pm-scroll");
+  if (scroller) scroller.scrollLeft = left;
 }
 
 // 머리(진행률·전환 버튼) + 지도. 단계가 없으면 제목과 미수립 표시만
-export function renderProgressMap(payload, todoId) {
+// view: 다시 그려도 이어 갈 화면 선택 { itemLinks }
+export function renderProgressMap(payload, todoId, view = { itemLinks: false }) {
   if (!payload?.stages?.length) return [emptyHead()];
   const layout = layoutMap(payload);
   const missed = new Set((payload.missed_parallel ?? []).flat());
@@ -64,7 +91,7 @@ export function renderProgressMap(payload, todoId) {
     scroller.classList.toggle("pm-more", scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1);
   scroller.addEventListener("scroll", more);
   if (globalThis.ResizeObserver) new ResizeObserver(more).observe(scroller);
-  return [head(payload, svg), scroller];
+  return [head(payload, svg, view), scroller];
 }
 
 function emptyHead() {
@@ -77,7 +104,7 @@ function titleLabel() {
   return element("p", "label", t("progressMap.title"));
 }
 
-function head(payload, svg) {
+function head(payload, svg, view) {
   const { done, total, percent } = payload.progress;
   const row = element("div", "pm-head");
   const count = element("span", "pm-progress", t("progressMap.progress", { done, total, percent: percent ?? 0 }));
@@ -87,12 +114,17 @@ function head(payload, svg) {
   bar.append(fill);
   row.append(titleLabel(), count, bar);
   if (payload.needs_close) row.append(element("span", "pm-chip warn", t("progressMap.needsClose")));
-  const toggle = element("button", "pm-toggle", t("progressMap.itemLinks"));
+  const toggle = element("button", "pm-toggle");
   toggle.type = "button";
+  const applyLinks = () => {
+    svg.classList.toggle("pm-items", view.itemLinks);
+    toggle.textContent = view.itemLinks ? t("progressMap.cardLinks") : t("progressMap.itemLinks");
+  };
   toggle.addEventListener("click", () => {
-    const items = svg.classList.toggle("pm-items");
-    toggle.textContent = items ? t("progressMap.cardLinks") : t("progressMap.itemLinks");
+    view.itemLinks = !view.itemLinks;
+    applyLinks();
   });
+  applyLinks();
   row.append(toggle);
   return row;
 }
