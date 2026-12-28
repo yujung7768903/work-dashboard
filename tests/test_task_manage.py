@@ -113,6 +113,13 @@ class UnattendedTest(ManageCase):
         self.again(verdict("same", self.old))  # 같은 메시지를 다시 읽음
         self.assertEqual(len(self.bodies(self.old)), 1)
 
+    def test_similar_ref_and_new_due_are_not_dropped(self):
+        for ref, due in (("PFD-123", "2027-01-10"), ("PFD-1", "2027-01-03"), ("PFD-1", "2027-01-02")):
+            manage.append_request(self.con, self.old, "빨리", {"source_ref": ref, "due_at": due})
+            self.assertEqual(self.row(self.old)["due_at"], due)
+        again = [body for body in self.bodies(self.old) if body.startswith(manage.AGAIN_PREFIX)]
+        self.assertEqual(again, ["다시 요청받음: 빨리 (출처: PFD-123)", "다시 요청받음: 빨리 (출처: PFD-1)"])
+
     def test_doubt_registers_and_proposes_merge(self):
         out = self.again(verdict("same", self.old, 0.5))
         self.assertEqual((out["outcome"], self.count()), ("created", 2))
@@ -253,6 +260,28 @@ class ConditionTest(ManageCase):
         self.assertEqual(self.row(todo_id)["updated_at"], "2000-01-01T00:00:00")
         self.ok("update", todo_id, "--due", "2026-12-31")
         self.assertGreater(self.row(todo_id)["updated_at"], "2000-01-01T00:00:00")
+
+
+class RejectedWritesNothingTest(ManageCase):
+    def test_add(self):
+        before = self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0]
+        for flags in (("--no-link", "--prereq", " "), ("--session", "nosuch"), ("--no-link", "--due", "2027-02-31")):
+            self.assertNotEqual(self.cli("add", "--todo", "--title", "x", *flags)[0], 0, flags)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0], before)
+
+    def test_update(self):
+        todo_id = self.add("결정", "--ask", "decision", "--detail", "원래")
+        before, note = self.row(todo_id), todo_repo.get(self.con, todo_id)["note"]
+        for flags in (("--note", "X", "--priority", "9"), ("--detail", "바뀜", "--parent", todo_id),
+                      ("--detail", "바뀜", "--parent", "999"), ("--note", "X", "--prereq", ""),
+                      ("--detail", "바뀜", "--title", " ")):
+            self.assertNotEqual(self.cli("update", todo_id, *flags)[0], 0, flags)
+        self.assertEqual((self.row(todo_id), todo_repo.get(self.con, todo_id)["note"]), (before, note))
+
+    def test_unknown_choice(self):
+        todo_id = self.add("결정", "--ask", "decision", "--option", "A|가", "--option", "B|나")
+        self.assertNotEqual(self.cli("answer", todo_id, "Z 로", "--choice", "Z")[0], 0)
+        self.assertEqual(self.row(todo_id)["status"], "pending_decision")
 
 
 if __name__ == "__main__":

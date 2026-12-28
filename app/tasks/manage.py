@@ -128,15 +128,18 @@ def _stamp_new(con, todo_id, values):
 
 def append_request(con, todo_id, detail, values):
     """같은 일의 재요청 → 기존 할일에 요청 글을 맥락으로 쌓고 마감을 새 값으로. 바뀐 할일로 다시 알려지게 둠
-    출처(source_ref)를 맥락에 함께 남김 → 같은 메시지를 다시 읽어도 한 번만"""
+    출처(source_ref)를 맥락에 함께 남김 → 글·출처·마감이 모두 같은 재수신은 건너뜀"""
     values = checked(values)
     ref = values.get("source_ref")
-    if ref and any(ref in line["body"] for line in contexts.for_todo(con, todo_id)):
-        return
-    contexts.add(con, todo_id, SOURCE, f"{AGAIN_PREFIX} {detail.strip()}" + (f" (출처: {ref})" if ref else ""))
+    body = f"{AGAIN_PREFIX} {detail.strip()}" + (f" (출처: {ref})" if ref else "")
     changed = {name: values[name] for name in ("due_at", "due_unsure") if values.get(name)}
     if changed.get("due_at"):
         changed.setdefault("due_unsure", rules.FLAG_OFF)
+    known = any(line["body"] == body for line in contexts.for_todo(con, todo_id))
+    if known and changed.get("due_at") in (None, get(con, todo_id)["due_at"]):
+        return
+    if not known:
+        contexts.add(con, todo_id, SOURCE, body)
     _write(con, todo_id, {**changed, "updated_at": local_now()})
 
 
@@ -165,7 +168,7 @@ def update(con, todo_id, values, touch=True):
     touch=False → 바뀐 할일로 다시 알리지 않음
     → 제목·상위가 바뀌었는지(우선순위를 다시 판정할 변경)"""
     current = get(con, todo_id)
-    values = checked(values, current)
+    values = checked_edit(con, todo_id, values)
     question = {name: values[name] for name in ("detail", "options", "recommend") if name in values}
     if question:
         _edit_ask(con, todo_id, current, question)
@@ -200,12 +203,17 @@ def _note_moves(con, todo_id, before, values):
     return bool(lines)
 
 
-def block_external(con, todo_id, condition):
-    """외부 조건 대기 — 풀 때까지 알림·상기·후보에서 빠짐"""
-    get(con, todo_id)
+def condition_text(condition):
     condition = (condition or "").strip()
     if not condition:
         raise Validation("--prereq 에 외부 조건 한 줄이 필요함")
+    return condition
+
+
+def block_external(con, todo_id, condition):
+    """외부 조건 대기 — 풀 때까지 알림·상기·후보에서 빠짐"""
+    get(con, todo_id)
+    condition = condition_text(condition)
     _write(con, todo_id, {"blocked": rules.BLOCKED_EXTERNAL})
     contexts.add(con, todo_id, SOURCE, f"{CONDITION_PREFIX} {condition}")
 
@@ -380,6 +388,15 @@ def checked(values, current=None):
     return values
 
 
+def checked_edit(con, todo_id, values):
+    """고치기 전 검사 → 저장할 값. 칸마다 나눠 저장하므로 하나라도 틀리면 아무것도 쓰기 전에 거절"""
+    if values.get("title") is not None and not values["title"].strip():
+        raise Validation("제목이 비었음")
+    if "parent_id" in values:
+        todo_repo.check_parent(con, todo_id, values["parent_id"])
+    return checked(values, get(con, todo_id))
+
+
 def _plain(values):
     return {name: value for name, value in values.items() if name in PLAIN_FIELDS}
 
@@ -473,12 +490,15 @@ def _answer_open(con, todo_id, text, via, status=None, choice=None, kinds=None):
 
 
 def _option_id(con, ask_id, key):
-    """선택지 키 A·B·C… → ask_options id"""
+    """선택지 키 A·B·C… → ask_options id. 키를 안 주면 None"""
     key = (key or "").strip().upper()
-    if len(key) != 1 or not key.isalpha():
+    if not key:
         return None
-    row = con.execute("SELECT id FROM ask_options WHERE ask_id=? AND seq=?", (ask_id, ord(key) - ord("A") + 1)).fetchone()
-    return row["id"] if row else None
+    seq = ord(key) - ord("A") + 1 if len(key) == 1 else None
+    row = con.execute("SELECT id FROM ask_options WHERE ask_id=? AND seq=?", (ask_id, seq)).fetchone()
+    if not row:
+        raise Validation(f"이 질문에 없는 선택지: {key}")
+    return row["id"]
 
 
 def _record(con, todo_id, text, via, question):

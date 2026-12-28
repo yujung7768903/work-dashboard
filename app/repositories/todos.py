@@ -278,6 +278,12 @@ def clean_parent(value):
         raise Validation(PARENT_INVALID_MSG)
 
 
+def check_parent(con, todo_id, value):
+    parent_id = clean_parent(value)
+    if parent_id is not None:
+        _validate_parent(con, todo_id, parent_id)
+
+
 def _validate_parent(con, todo_id, parent_id):
     """부모는 있는 할일이고, 자기 자신·자기 하위가 아니어야 한다. 워크스페이스 제약은 없다 —
     상위 없는 할일이 곧 트리의 맨 위다.

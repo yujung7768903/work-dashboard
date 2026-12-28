@@ -1,6 +1,7 @@
 """할일 칸 입력 검사 — 마감·우선순위·선택지·산출물 위치"""
 import os
 import re
+from datetime import date
 
 from app.errors import Validation
 
@@ -29,6 +30,10 @@ def priority(value):
 def due(value):
     if not DUE.fullmatch(value or ""):
         raise Validation("마감은 YYYY-MM-DD")
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise Validation(f"없는 날짜: {value}")
     return value
 
 

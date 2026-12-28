@@ -14,6 +14,7 @@ import sys
 
 from app.errors import Validation
 from app.manager import decision_answer
+from app.tasks import manage
 
 CONFIRM_STATUS = "pending_confirm"
 DECISION_STATUS = "pending_decision"
@@ -67,8 +68,7 @@ def start(con, task_id, done=False, feedback=None, home=None, popen=subprocess.P
     feedback = (feedback or "").strip() or None
     if not done and not feedback:
         raise Validation("완료·확인을 누르거나 진행 상황·고칠 것을 적어 주세요")
-    home = home or decision_answer.manager_home()
-    row = decision_answer._task(con, task_id, home)
+    row = manage.get(con, task_id)
     status = row.get("status")
     if status == DECISION_STATUS:
         raise Validation(f"결정은 답하기 칸에서 답합니다: #{task_id}")
@@ -79,7 +79,8 @@ def start(con, task_id, done=False, feedback=None, home=None, popen=subprocess.P
         from app.manager import manager_task_action
 
         manager_task_action.close_done(con, task_id, feedback)
-        return view(decision_answer._task(con, task_id, home))
+        return view(manage.get(con, task_id))
+    home = home or decision_answer.manager_home()
     args = [sys.executable, decision_answer._script(home), "task-ui", str(task_id), f"--feedback={feedback}"]
     busy = f"이 할일에 보낸 응답을 아직 전하는 중입니다: #{task_id}"
     return {**view(row), "job": decision_answer.launch(task_id, args, home, popen, busy)}

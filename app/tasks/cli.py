@@ -97,10 +97,14 @@ def _session(args):
 
 
 def _add(con, args):
-    session = None if args.no_link else _session(args)
+    # 무인 등록은 판정만 하고 세션에 연결하지 않음
+    session = None if args.no_link or args.unattended else _session(args)
     # 판정·저장 전에 검사 → 잘못된 값이면 아무것도 남지 않게
     values = manage.checked({**manage_cli.values_of(args), "kind": args.ask})
     refs = manage.input_refs(args.inputs)
+    conditions = [manage.condition_text(text) for text in args.prereqs or ()]
+    if session and not args.ask:
+        session_repo.get(con, session)
     if args.ask:
         todo_id = manage.ask(con, args.title, args.ask, {**values, "detail": args.detail, "session_id": session})
         result = intake.Intake(Outcome.ASKED, todo=todo_repo.get(con, todo_id))
@@ -109,7 +113,9 @@ def _add(con, args):
                             values=values, unattended=args.unattended)
     if result.outcome in REGISTERED:
         manage.add_inputs(con, result.todo["id"], refs)
-        for condition in args.prereqs or ():
+    # 덧붙인 재요청의 조건으로 하던 일의 알림까지 멈추지 않게 MERGED 는 뺌
+    if result.outcome in REGISTERED and result.outcome is not Outcome.MERGED:
+        for condition in conditions:
             manage.block_external(con, result.todo["id"], condition)
     if result.outcome is Outcome.CREATED and "priority" not in values:
         background.start(con, result.todo["id"])
@@ -270,12 +276,14 @@ def _update(con, args):
     refs = manage.input_refs(args.inputs)
     if not (plain or values or refs or args.prereqs):
         raise Validation("--title·--note·--detail·--due 등 고칠 칸이 하나는 있어야 함")
+    manage.checked_edit(con, args.todo_id, values)
+    conditions = [manage.condition_text(text) for text in args.prereqs or ()]
     if plain:
         todo_repo.update(con, args.todo_id, **plain)
     if values and manage.update(con, args.todo_id, values, touch=not args.quiet) and "priority" not in values:
         background.start(con, args.todo_id)
     manage.add_inputs(con, args.todo_id, refs)
-    for condition in args.prereqs or ():
+    for condition in conditions:
         manage.block_external(con, args.todo_id, condition)
     updated = todo_repo.get(con, args.todo_id)
     if "title" in values:

@@ -57,6 +57,20 @@ class ForTodoTest(Fixture):
         self.assertEqual(found["reports"], [])
 
 
+class ManagerDownTest(Fixture):
+    def test_done_needs_no_manager(self):
+        self.tasks([action(1)])
+        self.assertEqual(task_report.start(self.con, 1, done=True, home=tempfile.mkdtemp())["status"], "done")
+        self.assertEqual(self.calls(), [])
+
+    def test_questions_stay_visible_when_relay_state_fails(self):
+        self.tasks([task(1, session_id="mine")])
+        with open(os.path.join(self.home, "manager.py"), "w", encoding="utf-8") as handle:
+            handle.write("raise SystemExit(2)")
+        [item] = decision_answer.for_todo(self.con, self.todo["id"], home=self.home)["items"]
+        self.assertEqual((item["id"], item["answer_state"]), (1, "unanswered"))
+
+
 class StartTest(Fixture):
     def test_args_go_as_a_list_and_feedback_arrives_untouched(self):
         self.tasks([action(21), action(22)])

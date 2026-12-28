@@ -214,11 +214,19 @@ def _task(con, task_id, home):
 
 def _add_relay(rows, home):
     """답 전달 상태(answer_state)·연결 세션(session)을 채움 — 매니저만 아는 칸"""
-    if not rows:
-        return
-    states = _call(["relay-state", *(str(row["id"]) for row in rows)], home) or {}
+    states = _relay_states(rows, home) if rows else {}
     for row in rows:
+        row["answer_state"] = "saved" if row.get("answer") else "unanswered"
         row.update(states.get(str(row["id"])) or {})
+
+
+def _relay_states(rows, home):
+    """매니저가 답하지 못하면 빈 값 → 질문과 답은 그대로 보이게"""
+    try:
+        return _call(["relay-state", *(str(row["id"]) for row in rows)], home) or {}
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"답 전달 상태 읽기 실패: {error}", file=sys.stderr)
+        return {}
 
 
 def _call(args, home=None):
