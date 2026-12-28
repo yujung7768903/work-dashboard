@@ -26,7 +26,7 @@ def value_flags(parser):
     parser.add_argument("--blocked", choices=rules.BLOCKED_CHOICES, help="permission: 권한·인증 문제로 사용자 조치를 기다림")
     parser.add_argument("--prereq", dest="prereqs", action="append", metavar="'<외부 조건>'",
                         help="외부 조건 대기로 걸고 조건을 맥락에 남김 — 풀릴 때까지 알리지 않음 (여러 번)")
-    parser.add_argument("--option", dest="options", action="append", metavar="'키|라벨|설명'", help="결정 선택지 (여러 번)")
+    parser.add_argument("--option", dest="options", action="append", metavar="'키|라벨|설명'", help="결정 선택지. 결정에는 2개 이상 (여러 번)")
     parser.add_argument("--recommend", metavar="키", help="추천 선택지 키")
     parser.add_argument("--handoff", action="store_const", const=rules.FLAG_ON, help="남긴 세션이 답을 따를 필요 없는 결정")
     parser.add_argument("--await-screen", metavar="확인 방법", help="사용자 화면 조치를 세션이 스스로 확인하며 기다림")

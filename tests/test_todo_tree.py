@@ -47,7 +47,7 @@ class TreeFixture(unittest.TestCase):
         from app import progress
 
         item = progress.question_item(self.con, task["id"], title)
-        ask_id = progress.open_ask(self.con, task["id"], "decision", title, item_id=item)
+        ask_id = progress.open_ask(self.con, task["id"], "decision", title, item_id=item, options=[{"label": "A"}, {"label": "B"}])
         if answered:
             progress.answer_ask(self.con, ask_id, 0, text="A", via="test")
         return ask_id

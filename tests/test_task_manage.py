@@ -167,7 +167,7 @@ class AskTest(ManageCase):
     def test_finished_held_todo_does_not_swallow_the_question(self):
         held = self.hold()
         manage.close(self.con, held, "done", "끝")
-        self.assertNotEqual(self.ask("남은 결정", "--ask", "decision"), held)
+        self.assertNotEqual(self.ask("남은 결정", "--ask", "decision", *self.CHOICES), held)
 
     def test_edit_open_question(self):
         todo_id = self.ask("A냐 B냐", "--ask", "decision", *self.CHOICES)
@@ -270,13 +270,42 @@ class RejectedWritesNothingTest(ManageCase):
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0], before)
 
     def test_update(self):
-        todo_id = self.add("결정", "--ask", "decision", "--detail", "원래")
+        todo_id = self.add("결정", "--ask", "decision", "--detail", "원래", "--option", "A|가", "--option", "B|나")
         before, note = self.row(todo_id), todo_repo.get(self.con, todo_id)["note"]
         for flags in (("--note", "X", "--priority", "9"), ("--detail", "바뀜", "--parent", todo_id),
                       ("--detail", "바뀜", "--parent", "999"), ("--note", "X", "--prereq", ""),
-                      ("--detail", "바뀜", "--title", " ")):
+                      ("--detail", "바뀜", "--title", " "),
+                      ("--note", "X", "--option", "A|하나뿐")):
             self.assertNotEqual(self.cli("update", todo_id, *flags)[0], 0, flags)
         self.assertEqual((self.row(todo_id), todo_repo.get(self.con, todo_id)["note"]), (before, note))
+
+    def test_decision_state_needs_saved_choices(self):
+        before = self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0]
+        for flags in ((), ("--detail", "A) 가 B) 나"), ("--option", "A|가")):
+            code, _, err = self.cli("add", "--title", "결정", "--no-link", "--ask", "decision", *flags)
+            self.assertNotEqual(code, 0, flags)
+            self.assertIn("2개 이상", err)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0], before)
+
+    def test_held_todo_keeps_its_state_when_choices_are_missing(self):
+        session_repo.register(self.con, SID, cwd="/tmp")
+        held = self.add("하던 일", "--todo")
+        session_repo.link_todo(self.con, SID, held)
+        before = self.row(held)["status"]
+        self.assertNotEqual(self.cli("add", "--title", "결정", "--session", SID, "--ask", "decision")[0], 0)
+        self.assertEqual(self.row(held)["status"], before)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todo_asks").fetchone()[0], 0)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM todos").fetchone()[0], 1)
+
+    def test_permission_state_only_when_the_user_can_unblock(self):
+        for title, blocked in (("레포 404", None), ("403 원인 조사 중", None), ("콘솔 재로그인 필요", "permission"),
+                               ("S3 403", "permission"), ("404, access denied", "permission")):
+            asked = self.add(title, "--ask", "action", "--blocked", "permission")
+            plain = self.add(title + " 할일", "--todo", "--blocked", "permission")
+            moved = self.add(title + " 변경", "--todo")
+            self.ok("update", moved, "--blocked", "permission")
+            for todo_id in (asked, plain, moved):
+                self.assertEqual(self.row(todo_id)["blocked"], blocked, title)
 
     def test_unknown_choice(self):
         todo_id = self.add("결정", "--ask", "decision", "--option", "A|가", "--option", "B|나")

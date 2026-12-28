@@ -122,7 +122,7 @@ EOF
 | 수행 끝 | `plan done <run_id> --result "<한 줄>" --done-count <확인 건수>` |
 | 수행 실패 | `plan fail <run_id> --reason "<이유>"` |
 | 항목 건너뜀 | `plan skip <item_id> --reason "<이유>"` |
-| 사용자 확인·결정 | `plan ask <item_id> --kind decision\|confirm\|action --question "<질문>" [--option "라벨::설명" …] [--recommend N]` |
+| 사용자 확인·결정 | `plan ask <item_id> --kind decision\|confirm\|action --question "<질문>" [--option "라벨::설명" …] [--recommend N]`. decision 은 `--option` 2개 이상 |
 | 다른 세션의 요청에 답하기 | `planner reply <요청 id> --assign\|--separate\|--decline\|--say` |
 | 별도 세션 띄우기 | `planner dispatch <item_id>` |
 | 알림 전달 찍기(작업자) | `planner delivered <알림 id>` |

@@ -9,6 +9,9 @@ from tests.support import temp_db, temp_db_path
 from tests.test_progress_plan import make_todo
 
 
+AB = [{"label": "A"}, {"label": "B"}]
+
+
 class AsksTest(unittest.TestCase):
     def setUp(self):
         self.con = temp_db()
@@ -49,7 +52,7 @@ class AsksTest(unittest.TestCase):
         self.assertIsNotNone(row["answered_at"])
 
     def test_answer_rejects_option_of_other_ask(self):
-        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=[{"label": "A"}])
+        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=AB)
         with self.assertRaises(PlanError):
             answer_ask(self.con, ask, 0, option_id=9999, via="dashboard")
 
@@ -69,7 +72,7 @@ class AsksTest(unittest.TestCase):
 
     def test_open_sets_pending_and_answer_restores(self):
         set_status(self.con, self.todo, "doing")
-        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", item_id=self.item)
+        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", item_id=self.item, options=AB)
         self.assertEqual(self.status()["status"], "pending_decision")
         answer_ask(self.con, ask, 0, text="A", via="dashboard")
         self.assertEqual(self.status()["status"], "doing")
@@ -86,7 +89,7 @@ class AsksTest(unittest.TestCase):
         set_status(self.con, self.todo, "doing")
         confirm = open_ask(self.con, self.todo, "confirm", "확인?")
         self.assertEqual(self.status()["status"], "pending_confirm")
-        decision = open_ask(self.con, self.todo, "decision", "결정?", after="todo")
+        decision = open_ask(self.con, self.todo, "decision", "결정?", after="todo", options=AB)
         self.assertEqual(self.status()["status"], "pending_decision")
         self.assertEqual(self.ask_row(decision)["prev_status"], "doing", "가장 오래된 열린 질문의 값")
         answer_ask(self.con, decision, 0, text="A", via="dashboard", status="todo")
@@ -95,7 +98,7 @@ class AsksTest(unittest.TestCase):
         self.assertEqual(self.status()["status"], "todo")
 
     def test_closing_answer_cancels_other_open_asks(self):
-        first = open_ask(self.con, self.todo, "decision", "결정?")
+        first = open_ask(self.con, self.todo, "decision", "결정?", options=AB)
         second = open_ask(self.con, self.todo, "confirm", "확인?")
         answer_ask(self.con, second, 0, text="확인", via="dashboard", status="done")
         self.assertEqual((self.status()["status"], self.ask_row(first)["status"]), ("done", "cancelled"))
@@ -108,7 +111,7 @@ class AsksTest(unittest.TestCase):
         self.assertEqual(self.status()["status"], "doing")
 
     def test_set_status_cancels_all_open_asks(self):
-        asks = [open_ask(self.con, self.todo, "confirm", "확인?"), open_ask(self.con, self.todo, "decision", "결정?")]
+        asks = [open_ask(self.con, self.todo, "confirm", "확인?"), open_ask(self.con, self.todo, "decision", "결정?", options=AB)]
         set_status(self.con, self.todo, "doing")
         self.assertEqual([self.ask_row(a)["status"] for a in asks], ["cancelled", "cancelled"])
         self.assertEqual(self.status()["status"], "doing")
@@ -143,7 +146,7 @@ class AsksTest(unittest.TestCase):
         self.assertEqual((self.status()["status"], self.ask_row(ask)["status"]), ("doing", "answered"))
 
     def test_revise_answer_clears_delivery(self):
-        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?")
+        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=AB)
         answer_ask(self.con, ask, 0, text="A", via="ui")
         mark_delivered(self.con, ask)
         revise_answer(self.con, ask, text="B", via="ui")
@@ -151,7 +154,7 @@ class AsksTest(unittest.TestCase):
         self.assertEqual((row["answer"], row["delivered_at"]), ("B", None))
 
     def test_edit_open_ask_replaces_options(self):
-        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=[{"label": "A"}])
+        ask = open_ask(self.con, self.todo, "decision", "어느 쪽?", options=AB)
         edit_ask(self.con, ask, question="어느 쪽? (고침)", options=[{"label": "B"}, {"label": "C"}])
         labels = [r[0] for r in self.con.execute("SELECT label FROM ask_options WHERE ask_id=? ORDER BY seq", (ask,))]
         self.assertEqual((self.ask_row(ask)["question"], labels), ("어느 쪽? (고침)", ["B", "C"]))

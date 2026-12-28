@@ -42,7 +42,8 @@ class Fixture(unittest.TestCase):
     def ask(self, task_id, title, kind="decision"):
         """할일 항목에 질문 → 할일 id"""
         item = progress.question_item(self.con, task_id, title)
-        progress.open_ask(self.con, task_id, kind, title, item_id=item)
+        progress.open_ask(self.con, task_id, kind, title, item_id=item,
+                          options=[{"label": "A"}, {"label": "B"}] if kind == "decision" else None)
         return task_id
 
 

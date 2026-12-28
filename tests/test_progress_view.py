@@ -156,7 +156,7 @@ class ViewTest(unittest.TestCase):
     def test_question_item_follows_last_closed_ask(self):
         from app.progress import answer_ask, cancel_ask, question_item
         answered, cancelled = question_item(self.con, self.todo, "고르기"), question_item(self.con, self.todo, "확인")
-        ask = open_ask(self.con, self.todo, "decision", "고르기?", item_id=answered)
+        ask = open_ask(self.con, self.todo, "decision", "고르기?", item_id=answered, options=[{"label": "A"}, {"label": "B"}])
         answer_ask(self.con, ask, 0, text="A", via="test")
         ask = open_ask(self.con, self.todo, "confirm", "확인?", item_id=cancelled)
         cancel_ask(self.con, ask, 0)

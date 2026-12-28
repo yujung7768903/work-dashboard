@@ -4,6 +4,7 @@
 - 알림 시각 칸(notified_at·remind_at·validated_at)은 매니저 몫, 여기서는 내용이 바뀌어 다시 알려야 할 때 비우기만
 """
 import json
+import sys
 import time
 
 from app import evidence, progress, tracking
@@ -95,13 +96,14 @@ def ask(con, title, kind, values):
     """사용자에게 물을 것 → 할일 id
     - 세션이 남긴 질문은 그 세션이 맡은 할일에 검, 첫 줄이 같은 열린 질문은 고침
     - 맡은 할일이 없으면 질문만 담은 새 할일(답하면 done)"""
-    values = checked({**values, "kind": kind})
+    values = _without_false_permission(checked({**values, "kind": kind}), title, values.get("detail"))
     session = values.get("session_id")
     if session and not title.startswith(IMPROVE_PREFIX):
         todo_id = _same_ask(con, session, title, values) or _session_ask(con, title, values)
         if todo_id is not None:
             _write(con, todo_id, {**_plain(values), "validated_at": local_now()})
             return todo_id
+    progress.require_choices(kind, len(values.get("options") or []))
     todo_id = todo_repo.create(con, title)["id"]
     _stamp_new(con, todo_id, values)
     _open_ask(con, todo_id, title, values)
@@ -110,7 +112,7 @@ def ask(con, title, kind, values):
 
 def record_source(con, todo_id, values):
     """방금 만든 할일에 출처·마감 등을 채우고 매니저 알림 목록 대상으로. 상세는 우선순위 판정이 읽는 맥락으로"""
-    values = checked(values)
+    values = _without_false_permission(checked(values), get(con, todo_id)["title"], values.get("detail"))
     _stamp_new(con, todo_id, values)
     if (values.get("detail") or "").strip():
         contexts.add(con, todo_id, SOURCE, values["detail"])
@@ -169,6 +171,8 @@ def update(con, todo_id, values, touch=True):
     → 제목·상위가 바뀌었는지(우선순위를 다시 판정할 변경)"""
     current = get(con, todo_id)
     values = checked_edit(con, todo_id, values)
+    values = _without_false_permission(values, values.get("title") or current["title"],
+                                       values.get("detail") or current["detail"], current["await_screen"])
     question = {name: values[name] for name in ("detail", "options", "recommend") if name in values}
     if question:
         _edit_ask(con, todo_id, current, question)
@@ -394,7 +398,20 @@ def checked_edit(con, todo_id, values):
         raise Validation("제목이 비었음")
     if "parent_id" in values:
         todo_repo.check_parent(con, todo_id, values["parent_id"])
-    return checked(values, get(con, todo_id))
+    current = get(con, todo_id)
+    if values.get("options") is not None:
+        progress.require_choices(current["kind"], len(values["options"]))
+    return checked(values, current)
+
+
+def _without_false_permission(values, title, detail, await_screen=None):
+    """사용자가 허용·로그인해도 안 풀리는 글이면 권한 막힘으로 바꾸지 않음 — 나머지 값은 그대로 저장"""
+    if values.get("blocked") != rules.BLOCKED_PERMISSION or values.get("await_screen") or await_screen:
+        return values
+    if rules.user_can_unblock(title, detail):
+        return values
+    print(f"권한 막힘으로 바꾸지 않음: {rules.NOT_PERMISSION}", file=sys.stderr)
+    return {name: value for name, value in values.items() if name != "blocked"}
 
 
 def _plain(values):
@@ -436,6 +453,8 @@ def _session_ask(con, title, values):
         found = progress.attach_ask(con, values["session_id"], _ask_kind(values.get("kind")),
                                     _question(title, values.get("detail")), values.get("options"),
                                     values.get("recommend"))
+    except progress.NoChoices:
+        raise
     except progress.PlanError:  # 맡은 할일이 이미 끝남 → 새 할일로
         return None
     return found[0] if found else None

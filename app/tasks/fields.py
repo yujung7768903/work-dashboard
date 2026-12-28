@@ -15,6 +15,17 @@ PRIORITY_CLEAR = "-"
 DUE = re.compile(r"\d{4}-\d{2}-\d{2}")
 URL = re.compile(r"https?://\S+$", re.I)
 FLAG_ON, FLAG_OFF = "1", "0"
+NOT_PERMISSION = "대상이 없거나(404) 원인을 조사 중인 것은 사용자가 허용·로그인해도 풀리지 않음"
+RESOURCE_MISSING = re.compile(
+    r"(?<!\d)404(?!\d)|not\s*found|no\s*such\w*|does\s*not\s*exist|존재하지\s*않|"
+    r"(?:레포|저장소|리소스|페이지|버킷|브랜치)\w{0,4}\s*(?:가|이)?\s*없", re.I)
+INVESTIGATING = re.compile(
+    r"원인\w{0,3}\s*(?:조사|파악|분석|확인|추적|미상|불명|미확인|모름|모르)|원인\s*(?:을|를)?\s*(?:찾|모르)|"
+    r"(?:조사|확인|분석|추적)\s*중", re.I)
+USER_ACTION = re.compile(
+    r"허용|로그인|자격\s*증명|credential|만료|expired|권한\s*(?:분류기|프롬프트|창|요청)|\bMFA\b|\bSSO\b|토큰\s*재발급", re.I)
+# 403 은 허용하면 풀릴 수 있음 → 404 가 섞여도 권한 막힘, 다만 원인을 조사 중이면 조사 대상일 뿐
+DENIED = re.compile(r"(?<!\d)40[13](?!\d)|forbidden|unauthori[sz]ed|access\s*denied", re.I)
 
 
 def priority(value):
@@ -35,6 +46,16 @@ def due(value):
     except ValueError:
         raise Validation(f"없는 날짜: {value}")
     return value
+
+
+def user_can_unblock(*texts):
+    """사용자가 허용·재로그인·자격증명을 주면 풀리는 막힘인가"""
+    text = " ".join(filter(None, texts))
+    if USER_ACTION.search(text):
+        return True
+    if INVESTIGATING.search(text):
+        return False
+    return bool(DENIED.search(text)) or not RESOURCE_MISSING.search(text)
 
 
 def target(value):
