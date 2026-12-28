@@ -264,9 +264,9 @@ def _run_check(command):
 
 # ── 매니저 명령 ───────────────────────────────────────────────────────────────
 
-# docstring 의 명령 줄 '  manager.py <명령> [하위 명령] ...'. 하위 명령은 task·candidate 처럼 묶음일 때만 이름에 붙인다
+# docstring 의 명령 줄 '  manager.py <명령> [하위 명령] ...'. 하위 명령은 notify·candidate 처럼 묶음일 때만 이름에 붙인다
 COMMAND_LINE = re.compile(r"^  manager\.py (?P<rest>\S.*)$")
-GROUPS = {"task", "candidate"}
+GROUPS = {"notify", "candidate"}
 # 설명 칸이 시작하는 열. 명령 줄의 사용법이 이 열을 넘으면 설명은 다음 줄부터다
 DESC_COLUMN = 40
 

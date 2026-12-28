@@ -26,10 +26,10 @@ DOC = """매니저 CLI
   manager.py fail "<무엇이 실패했는지>"        자동화 실패를 남긴다(예: 디스코드 발신 실패)
   manager.py open [--dry-run] <URL|경로>
                                             사용자 PC 에 띄운다 — URL 은 기본 브라우저
-  manager.py task add --title .. [--kind ..]
+  manager.py notify sent --title .. [--kind ..]
                       [--priority N]   --priority N: 1 이상 정수
-  manager.py task done <id> [근거]          세션·매니저가 끝냄 → 사용자 확인 대기(confirm)
-  manager.py task done <id> --by-user "<말>"    사용자가 직접 한 일 — 바로 완료
+  manager.py notify hold <id> [근거]         세션·매니저가 끝냄 → 사용자 확인 대기(confirm)
+  manager.py notify hold <id> --by-user "<말>"    사용자가 직접 한 일 — 바로 완료
   manager.py candidate show|accept|decline [메모]
                                             열린 제안에 대한 사용자 답
   manager.py 보조 [--json]                  떠 있는 보조 세션마다 이름·상태·진행률
@@ -115,7 +115,7 @@ class CommandsTest(unittest.TestCase):
         items = manager_tools.parse_commands(DOC)
         names = [item["name"] for item in items]
         self.assertEqual(names, [
-            "manager.py wake", "manager.py fail", "manager.py open", "manager.py task add", "manager.py task done",
+            "manager.py wake", "manager.py fail", "manager.py open", "manager.py notify sent", "manager.py notify hold",
             "manager.py candidate show·accept·decline", "manager.py 보조",
         ])
         desc = {item["source"]: item["desc"] for item in items}
@@ -123,8 +123,8 @@ class CommandsTest(unittest.TestCase):
         # 한글 사용법은 두 칸씩 차지한다 — 글자 수로 재면 설명을 놓쳤다
         self.assertEqual(desc["fail"], "자동화 실패를 남긴다(예: 디스코드 발신 실패)")
         self.assertEqual(desc["open"], "사용자 PC 에 띄운다")
-        self.assertIsNone(desc["task add"], "사용법 줄은 설명이 아니다")
-        self.assertEqual(desc["task done"], "세션·매니저가 끝냄 → 사용자 확인 대기(confirm)", "같은 명령은 처음 것")
+        self.assertIsNone(desc["notify sent"], "사용법 줄은 설명이 아니다")
+        self.assertEqual(desc["notify hold"], "세션·매니저가 끝냄 → 사용자 확인 대기(confirm)", "같은 명령은 처음 것")
         self.assertEqual(desc["보조"], "떠 있는 보조 세션마다 이름·상태·진행률")
         wake = items[0]
         self.assertIn("보낼 곳 판정", wake["detail"], "이어지는 줄은 detail 에 합친다")
@@ -134,7 +134,7 @@ class CommandsTest(unittest.TestCase):
     @unittest.skipUnless(os.path.isfile(os.path.expanduser("~/work/manager/manager.py")), "매니저 없음")
     def test_real_manager_has_named_commands(self):
         names = {item["source"] for item in manager_tools.manager_commands(os.path.expanduser("~/work/manager"))}
-        for name in ("open", "clip", "spawn", "보조", "task done", "ask", "퇴근-보조"):
+        for name in ("open", "clip", "spawn", "보조", "ask", "퇴근-보조"):
             self.assertIn(name, names)
 
 

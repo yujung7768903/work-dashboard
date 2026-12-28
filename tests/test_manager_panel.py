@@ -373,7 +373,7 @@ class PermissionWaitsTest(unittest.TestCase):
              "created_at": "2026-11-18T10:00:00", "ended": True, "note": "세션 종료됨 — 허용하면 되살려 재시도",
              "answer": "manager.py answer-send 223 '<allow|deny>'"},
             {"source": "task", "task_id": 224, "title": "재로그인", "kind": "action", "session_id": None,
-             "created_at": "2026-11-18T10:00:00", "ended": False, "note": None, "answer": "manager.py task done 224"},
+             "created_at": "2026-11-18T10:00:00", "ended": False, "note": None, "answer": "dash.py task done 224"},
             {"source": "task", "task_id": 999, "title": "그 사이 지운 할일", "kind": "action", "session_id": None,
              "ended": False, "note": None},
         ]
