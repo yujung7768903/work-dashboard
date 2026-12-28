@@ -3,6 +3,7 @@ import json
 import os
 
 from app import planner
+from app.ranking import background
 from app.constants import DASH_CLI, PRECONDITION_HINT, SESSION_ID_ENV, STATUS_DOING, STATUS_DONE
 from app.errors import Validation
 from app.repositories import sessions as session_repo
@@ -10,12 +11,12 @@ from app.repositories import todos as todo_repo
 from app.linking import link_judge
 from app.sessions import history, session_name
 from app.tree import lineage
-from app.tasks import intake
+from app.tasks import intake, manage, manage_cli
 from app.tasks.intake import Outcome
 
 NONE_LITERAL = "none"
 UNTITLED_TREE = "맥락"  # 맨 위가 할일이 아닌 트리(맥락 노드 아래)
-UPDATE_FIELDS = ("title", "note", "precondition", "priority", "parent")
+TODO_FIELDS = ("note", "precondition")  # 할일 본문 칸 — 사용자에게 다시 알릴 변경이 아님
 EXIT_ELSEWHERE = 5
 EXIT_FORWARDED = 6
 FORCE_HINT = "할일이 맞으면 같은 명령에 --todo 를 붙여 다시"
@@ -35,10 +36,17 @@ def register(sub):
     add.add_argument("--parent", type=int, help="상위 할일 id. 없으면 linker 가 정함")
     add.add_argument("--todo", action="store_true", help="판정 없이 등록 — 사용자가 할일이라고 확인했을 때")
     add.add_argument("--no-link", action="store_true", dest="no_link", help="등록만 하고 세션에 연결하지 않음(나중에 할 일)")
+    add.add_argument("--ask", choices=manage_cli.ASK_KINDS,
+                     help="사용자에게 물을 것 — decision 결정, action 직접 할 일. 판정 없이 세션이 맡은 할일에 질문으로 남긴다")
+    add.add_argument("--unattended", action="store_true",
+                     help="되물을 사용자가 없는 등록 — 확신 높은 같은 일은 기존 할일에 덧붙이고 그 밖은 등록")
+    manage_cli.value_flags(add)
     _session_flag(add)
+    _json_flag(add)
     add.set_defaults(handler=_add)
 
     listing = cmds.add_parser("list", help="전체 트리 (맨 위 할일별)")
+    listing.add_argument("--active", action="store_true", help="끝나지 않은 할일만, 우선순위 높은 순")
     _json_flag(listing)
     listing.set_defaults(handler=_list)
 
@@ -48,12 +56,15 @@ def register(sub):
     _json_flag(show)
     show.set_defaults(handler=_show)
 
-    update = cmds.add_parser("update", help="제목·note·착수조건·우선순위·상위 수정")
+    update = cmds.add_parser("update", help="제목·note·착수조건·우선순위·상위·상세·마감 등 수정")
     update.add_argument("todo_id", type=int)
     update.add_argument("--title")
     update.add_argument("--note", help="이 할일에만 필요한 컨텍스트")
     update.add_argument("--precondition", help=f"착수 가능 조건. {PRECONDITION_HINT}")
-    update.add_argument("--priority", help="1 이상 정수, 클수록 높음. '-' 를 주면 우선순위를 없앤다")
+    update.add_argument("--detail", help="열린 질문이 있으면 그 본문을 고침, 없으면 맥락 한 줄")
+    update.add_argument("--quiet", action="store_true", help="바뀐 할일로 다시 알리지 않음")
+    manage_cli.value_flags(update)
+    update.add_argument("--session", dest="session_id", help="맡은 세션 칸")
     update.add_argument("--parent", help=f"상위 할일 id. {NONE_LITERAL} 이면 트리 맨 위로")
     update.set_defaults(handler=_update)
 
@@ -67,6 +78,7 @@ def register(sub):
                            " 할일 상태는 바꾸지 않는다")
     link.add_argument("--takeover", action="store_true", help="다른 세션이 총괄 중이어도 이 세션으로 바꿈. 사용자가 그러라고 할 때만")
     link.set_defaults(handler=_link)
+    manage_cli.register(cmds)
 
 
 def _session_flag(parser):
@@ -86,10 +98,28 @@ def _session(args):
 
 def _add(con, args):
     session = None if args.no_link else _session(args)
-    result = intake.add(con, args.title, args.detail, session=session, parent_id=args.parent, force=args.todo)
+    # 판정·저장 전에 검사 → 잘못된 값이면 아무것도 남지 않게
+    values = manage.checked({**manage_cli.values_of(args), "kind": args.ask})
+    refs = manage.input_refs(args.inputs)
+    if args.ask:
+        todo_id = manage.ask(con, args.title, args.ask, {**values, "detail": args.detail, "session_id": session})
+        result = intake.Intake(Outcome.ASKED, todo=todo_repo.get(con, todo_id))
+    else:
+        result = intake.add(con, args.title, args.detail, session=session, parent_id=args.parent, force=args.todo,
+                            values=values, unattended=args.unattended)
+    if result.outcome in REGISTERED:
+        manage.add_inputs(con, result.todo["id"], refs)
+        for condition in args.prereqs or ():
+            manage.block_external(con, result.todo["id"], condition)
+    if result.outcome is Outcome.CREATED and "priority" not in values:
+        background.start(con, result.todo["id"])
     show, code = REPORTS[result.outcome]
-    print(show(result))
-    if session and result.outcome in (Outcome.CREATED, Outcome.JOINED):
+    if args.as_json:
+        _emit({"outcome": result.outcome.name.lower(), "todo_id": (result.todo or {}).get("id"),
+               "reason": result.reason, "applied": result.applied})
+    else:
+        print(show(result))
+    if session and result.outcome in (Outcome.CREATED, Outcome.JOINED) and not args.as_json:
         _after_link(con, session, result.todo)
     return code
 
@@ -122,6 +152,14 @@ def _show_joined(result):
     if result.planner:
         text += f"\n  앞 세션은 꺼져 있음. 그 대화가 필요하면 사용자가 claude --resume {result.planner['claude_session_id']}"
     return text
+
+
+def _show_merged(result):
+    return f"같은 일이라 {_name(result.todo)} 에 덧붙임{_because(result)}"
+
+
+def _show_asked(result):
+    return f"질문을 남김 — {_name(result.todo)}"
 
 
 def _show_own(result):
@@ -158,11 +196,16 @@ REPORTS = {
     Outcome.OWN: (_show_own, None),
     Outcome.ELSEWHERE: (_show_elsewhere, EXIT_ELSEWHERE),
     Outcome.FORWARDED: (_show_forwarded, EXIT_FORWARDED),
+    Outcome.MERGED: (_show_merged, None),
+    Outcome.ASKED: (_show_asked, None),
 }
+REGISTERED = (Outcome.CREATED, Outcome.JOINED, Outcome.MERGED, Outcome.ASKED)
 
 
 def _list(con, args):
     """트리(맨 위 할일)별로 할일을 묶어 보인다 — 순서는 트리 화면과 같다(lineage.grouped_todos)"""
+    if args.active:
+        return manage_cli.show_active(con, args.as_json)
     todos = [dict(row) for row in con.execute("SELECT * FROM todos ORDER BY sort_order, id")]
     groups = [
         {
@@ -189,11 +232,12 @@ def _show(con, args):
         return _show_held(con, args)
     todo = todo_repo.get(con, args.todo_id)
     if args.as_json:
-        return _emit({"todo": todo})
+        return _emit({"todo": todo, "task": manage.get(con, args.todo_id)})
     print(f"[{todo['status']}] {todo['id']}. {todo['title']}")
     if todo["precondition"]:
         print(_indented("착수 조건: ", todo["precondition"]))
     print(f"컨텍스트: {todo['note'] or '(없음)'}")
+    manage_cli.show_task(manage.get(con, args.todo_id))
 
 
 def _show_held(con, args):
@@ -218,17 +262,26 @@ def held_todos(con, claude_session_id):
 
 
 def _update(con, args):
-    fields = {key: getattr(args, key) for key in UPDATE_FIELDS if getattr(args, key) is not None}
-    if not fields:
-        raise Validation(" / ".join(f"--{key}" for key in UPDATE_FIELDS) + " 중 하나는 있어야 함")
-    if "parent" in fields:
-        parent = fields.pop("parent")
-        fields["parent_id"] = None if parent == NONE_LITERAL else parent
-    updated = todo_repo.update(con, args.todo_id, **fields)
-    if "title" in fields:
+    plain = {key: getattr(args, key) for key in TODO_FIELDS if getattr(args, key) is not None}
+    values = {**manage_cli.values_of(args), **{key: getattr(args, key) for key in ("title", "detail", "session_id")
+                                              if getattr(args, key) is not None}}
+    if args.parent is not None:
+        values["parent_id"] = args.parent
+    refs = manage.input_refs(args.inputs)
+    if not (plain or values or refs or args.prereqs):
+        raise Validation("--title·--note·--detail·--due 등 고칠 칸이 하나는 있어야 함")
+    if plain:
+        todo_repo.update(con, args.todo_id, **plain)
+    if values and manage.update(con, args.todo_id, values, touch=not args.quiet) and "priority" not in values:
+        background.start(con, args.todo_id)
+    manage.add_inputs(con, args.todo_id, refs)
+    for condition in args.prereqs or ():
+        manage.block_external(con, args.todo_id, condition)
+    updated = todo_repo.get(con, args.todo_id)
+    if "title" in values:
         session_name.sync_todo(con, updated)
     scope = ""
-    if "parent_id" in fields:
+    if "parent_id" in values:
         scope = " → " + (f"#{updated['parent_id']}" if updated["parent_id"] else "트리 맨 위")
     print(f"{updated['id']}. {updated['title']}{scope}")
 

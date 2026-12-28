@@ -158,7 +158,7 @@ def _route_get(con, head, item_id, query):
     if head == "decisions":
         # 결정 답하기. 한 건(답 보낸 뒤 폴링)이거나 할일 상세에 붙은 결정들
         if item_id:
-            return decision_answer.show(item_id, con=con)
+            return decision_answer.show(con, item_id)
         todo_id = _single(query, "todo_id", None)
         if not todo_id:
             raise Validation("todo_id 가 필요함")
@@ -168,7 +168,7 @@ def _route_get(con, head, item_id, query):
         # 할일 상세에 붙은 것은 decisions?todo_id= 의 reports 로 함께 온다
         if not item_id:
             raise Validation("id 가 필요함")
-        return task_report.show(item_id, con=con)
+        return task_report.show(con, item_id)
     if head == "permissions":
         # 할일 상세의 권한 요청 칸 — 그 할일을 잡은 세션이 기다리는 권한(명령 전문은 transcript 에서)
         todo_id = _single(query, "todo_id", None)
@@ -250,17 +250,17 @@ def _route_post(con, head, body):
         # 할일 상세·매니저 탭 결정 팝업의 선택지·의견. 원 세션 전달은 뒤에서 돌고 화면은 decisions/<id> 를 폴링한다
         if not body.get("id"):
             raise Validation("id 가 필요함")
-        return decision_answer.start(int(body["id"]), body.get("choice"), body.get("feedback"))
+        return decision_answer.start(con, int(body["id"]), body.get("choice"), body.get("feedback"))
     if head == "task-report":
         # 직접 할 일의 완료·진행 상황, 확인 대기의 확인·고칠 것. 매니저 task-ui 가 뒤에서 돌고 화면은 task-reports/<id> 를 폴링한다
         if not body.get("id"):
             raise Validation("id 가 필요함")
-        return task_report.start(int(body["id"]), bool(body.get("done")), body.get("feedback"))
+        return task_report.start(con, int(body["id"]), bool(body.get("done")), body.get("feedback"))
     if head == "manager-task-action":
         # 매니저 탭 케밥·하단 바의 완료·삭제·우선순위 — 매니저 안 깨우고 DB 만 변경
         if not body.get("id"):
             raise Validation("id 가 필요함")
-        return manager_task_action.apply(int(body["id"]), body.get("action"), body, con=con)
+        return manager_task_action.apply(con, int(body["id"]), body.get("action"), body)
     if head == "cleanup-answer":
         # 청소 항목의 유지·개선·제거·이동·보류 — 매니저 CLAUDE.md 개선·제거는 모았다가 보조가 반영
         return cleanup.answer(body.get("key"), body.get("verdict"), body.get("text"))

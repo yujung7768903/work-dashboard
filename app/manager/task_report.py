@@ -1,10 +1,8 @@
 """직접 할 일·확인 대기에 화면에서 응답하기 — 할일 상세 창과 매니저 탭 확인 대기 팝업의 완료·확인 버튼과
 진행 상황·고칠 것 입력칸.
 
-결정 답하기(decision_answer)와 같은 방식이다. 매니저 CLI 만 부른다(task list --json · task show · task-ui · task confirm·done).
-완료·확인은 매니저를 깨우지 않게 DB 만 바꾸는 명령으로 바로 닫는다(manager_task_action). 고칠 것·진행 상황은 원 세션에 닿아야 해
-task-ui 로 넘긴다. 상태 변경(고칠 것 = task reopen)과 원 세션 전달은 매니저 몫이고,
-여기서는 매니저 DB 를 읽거나 쓰지 않는다. task-ui 는 살아 있는 원 세션에 넘기느라 수 초에서 수십 초 걸려
+완료·확인은 매니저를 깨우지 않게 바로 닫는다(manager_task_action). 고칠 것·진행 상황은 원 세션에 닿아야 해
+매니저 task-ui 로 넘긴다. task-ui 는 살아 있는 원 세션에 넘기느라 수 초에서 수십 초 걸려
 뒤에서 돌리고(decision_answer.launch) 화면은 show() 를 폴링한다. 글은 --feedback=<글> 한 덩어리 리스트 인자로만
 넘긴다 — 셸·argparse 가 글을 명령·옵션으로 읽지 않게.
 
@@ -56,22 +54,21 @@ def ordered(rows):
     return [view(row) for row in waiting + closed]
 
 
-def show(task_id, home=None, con=None):
-    """한 건 + 뒤에서 도는 응답 보내기(job). 매니저 탭 팝업이 열 때, 화면이 보낸 뒤 폴링할 때 읽는다.
-    con(대시보드 DB)을 주면 봉투는 할일 경로 제목"""
+def show(con, task_id, home=None):
+    """한 건 + 뒤에서 도는 응답 보내기(job). 매니저 탭 팝업이 열 때, 화면이 보낸 뒤 폴링할 때 읽는다"""
     from app.manager import ask_titles
 
-    return ask_titles.with_task(con, view(decision_answer._task(task_id, home)))
+    return ask_titles.with_task(con, view(decision_answer._task(con, task_id, home)))
 
 
-def start(task_id, done=False, feedback=None, home=None, popen=subprocess.Popen, run=subprocess.run):
+def start(con, task_id, done=False, feedback=None, home=None, popen=subprocess.Popen):
     """완료·확인은 바로 DB 반영, 진행 상황·고칠 것은 task-ui 를 뒤에서 실행 — 고칠 수 있는 입력 오류는 먼저 차단"""
     done = bool(done)
     feedback = (feedback or "").strip() or None
     if not done and not feedback:
         raise Validation("완료·확인을 누르거나 진행 상황·고칠 것을 적어 주세요")
     home = home or decision_answer.manager_home()
-    row = decision_answer._task(task_id, home)
+    row = decision_answer._task(con, task_id, home)
     status = row.get("status")
     if status == DECISION_STATUS:
         raise Validation(f"결정은 답하기 칸에서 답합니다: #{task_id}")
@@ -81,8 +78,8 @@ def start(task_id, done=False, feedback=None, home=None, popen=subprocess.Popen,
         # 완료·확인은 DB 만 변경 → 매니저 안 깨움, 함께 쓴 글은 완료 근거로만 남김
         from app.manager import manager_task_action
 
-        manager_task_action.close_done(task_id, feedback, home=home, run=run)
-        return view(decision_answer._task(task_id, home))
+        manager_task_action.close_done(con, task_id, feedback)
+        return view(decision_answer._task(con, task_id, home))
     args = [sys.executable, decision_answer._script(home), "task-ui", str(task_id), f"--feedback={feedback}"]
     busy = f"이 할일에 보낸 응답을 아직 전하는 중입니다: #{task_id}"
     return {**view(row), "job": decision_answer.launch(task_id, args, home, popen, busy)}

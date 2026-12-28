@@ -239,6 +239,11 @@ python3 dash.py task list [--json]                   # every tree, by top todo
 python3 dash.py task show [<todo-id>]                # one todo in full; without an id, what this session holds
 python3 dash.py task update <todo-id> [--title] [--note] [--precondition] [--priority] [--parent <id|none>]
 python3 dash.py task link <todo-id> [--takeover] [--status done] [--past]
+python3 dash.py task add --title "..." [--source teams --ref URL] [--due YYYY-MM-DD] [--unattended] [--ask decision|action]   # register from a source; --ask leaves a question instead of a todo
+python3 dash.py task done <todo-id> "..." [--open URL] [--by-user "..."]   # report done, waits for your confirmation (--by-user: you said it is done)
+python3 dash.py task <answer|confirm|reopen|invalid> <todo-id> "..."   # your answer to an open question or a finished report
+python3 dash.py task unblock <todo-id> "..."   # waiting on something outside: --prereq '<condition>' sets it
+python3 dash.py task <propose|approve|reject> <todo-id> ["..."]   # how the work will be done, approved or rejected before it starts
 python3 dash.py link <parent|precedes|evidence|related> <from> <to> [--basis trigger|purpose|background] [--evidence ...] [--proposed]
 python3 dash.py edges <node>                         # 12 · ctx:3 · session:<id> · jira:PFD-1
 python3 dash.py edge <confirm|reject|rm> <edge-id>

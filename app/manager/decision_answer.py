@@ -1,9 +1,8 @@
 """결정에 화면에서 답하기 — 할일 상세 창과 매니저 탭 결정 팝업의 선택지 버튼·의견 입력칸.
 
-매니저 CLI 만 부른다(manager.py task list --json · task show · answer-ui). 선택지(options)·추천(recommend)·
-답 상태(answer_state)·연결 세션(session)은 매니저가 계산해 내려 주는 칸이고, 답을 원 세션에 넘기는 일
-(죽은 세션 되살리기·도착 확인·메인 매니저에 넘기기)도 매니저 몫이다. 여기서는 매니저 DB 를 읽거나 쓰지 않는다 —
-정본이 둘이면 화면과 매니저가 다른 상태를 말하게 된다.
+할일·질문·선택지는 대시보드 DB(app.tasks.manage)에서 읽는다. 답을 원 세션에 넘기는 일(죽은 세션 되살리기·도착 확인·
+메인 매니저에 넘기기)은 매니저 몫이라 answer-ui 로 맡기고, 그 결과(answer_state)와 연결 세션(session)은
+manager.py relay-state 로 받는다.
 
 answer-ui 는 원 세션을 되살려 도착을 확인하느라 최대 90초 걸린다. 요청을 붙잡지 않게 뒤에서 돌리고 화면은
 show() 를 폴링한다. 뒤의 프로세스는 새 세션 그룹으로 띄워 대시보드 서버가 다시 떠도 답 전달이 끊기지 않는다.
@@ -20,11 +19,12 @@ from datetime import datetime
 from app.constants import MANAGER_ANSWER_TIMEOUT_SEC, MANAGER_TASK_TIMEOUT_SEC
 from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
+from app.tasks import manage
 
 DECISION_KIND = "decision"
 OPEN_STATUS = "pending_decision"
 SCRIPT = "manager.py"
-# 화면이 쓰는 칸만 옮긴다. task list --json 은 매니저 내부 칸(보류·재알림·검증 시각)까지 준다
+# 화면이 쓰는 칸만 옮긴다 — 매니저 알림 칸(보류·재알림·검증 시각)은 뺀다
 FIELDS = (
     "id", "title", "status", "detail", "open_target", "options", "recommend",
     "answer_state", "answer", "answer_choice", "answered_at", "created_at", "session",
@@ -55,16 +55,17 @@ def for_todo(con, todo_id, home=None):
     """그 할일에 붙은 결정. 결정을 올린 세션이 지금 붙잡은 할일(가장 최근 연결)이 이 할일인 것 —
     매니저 탭 줄이 카드를 고르는 규칙(manager_links.cards)과 같아, 줄의 카드를 눌러 열면 같은 결정이 보인다.
     열린 결정(답 대기)이 먼저, 이미 답한 결정(다시 답할 수 있다)은 최근 답 순으로 뒤에.
-    같은 규칙으로 고른 직접 할 일·확인 대기(task_report)도 reports 로 함께 준다 — 매니저 목록을 한 번만 읽는다.
+    같은 규칙으로 고른 직접 할 일·확인 대기(task_report)도 reports 로 함께 준다.
     → {"available": 매니저가 있나, "items": [...], "reports": [...]}"""
     from app.manager import ask_titles, task_report
 
     try:
-        rows = _call(["task", "list", "--json", "--all"], home)
+        _script(home or manager_home())
     except ManagerMissing:
         return {"available": False, "items": [], "reports": []}
-    decisions = [row for row in rows or [] if _answerable(row)]
-    reports = [row for row in rows or [] if task_report.listable(row)]
+    rows = manage.asked_rows(con)
+    decisions = [row for row in rows if _answerable(row)]
+    reports = [row for row in rows if task_report.listable(row)]
     session_ids = sorted({row.get("session_id") for row in decisions + reports} - {None, ""})
     cards = session_repo.current_cards(con, session_ids)
 
@@ -72,6 +73,8 @@ def for_todo(con, todo_id, home=None):
         return row.get("id") == todo_id or (cards.get(row.get("session_id")) or {}).get("todo_id") == todo_id
 
     mine = [row for row in decisions if here(row)]
+    reports = [row for row in reports if here(row)]
+    _add_relay(mine + reports, home)
     waiting = sorted(
         (row for row in mine if row.get("status") == OPEN_STATUS),
         key=lambda row: (-(row.get("priority") or 0), row.get("created_at") or "", row["id"]),
@@ -84,19 +87,18 @@ def for_todo(con, todo_id, home=None):
     return {
         "available": True,
         "items": [ask_titles.with_task(con, _view(row)) for row in waiting + answered],
-        "reports": [ask_titles.with_task(con, row) for row in task_report.ordered([row for row in reports if here(row)])],
+        "reports": [ask_titles.with_task(con, row) for row in task_report.ordered(reports)],
     }
 
 
-def show(task_id, home=None, con=None):
-    """결정 한 건 + 뒤에서 도는 답 보내기(job). 화면이 답을 보낸 뒤 이걸 폴링한다.
-    con(대시보드 DB)을 주면 봉투의 결정은 할일 경로 제목 — 다시 그려도 같은 모양이게"""
+def show(con, task_id, home=None):
+    """결정 한 건 + 뒤에서 도는 답 보내기(job). 화면이 답을 보낸 뒤 이걸 폴링한다"""
     from app.manager import ask_titles
 
-    return ask_titles.with_task(con, _view(_task(task_id, home)))
+    return ask_titles.with_task(con, _view(_task(con, task_id, home)))
 
 
-def start(task_id, choice=None, feedback=None, home=None, popen=subprocess.Popen):
+def start(con, task_id, choice=None, feedback=None, home=None, popen=subprocess.Popen):
     """answer-ui 를 뒤에서 띄우고 바로 돌아온다. 매니저도 같은 검사를 하지만, 뒤에서 실패하면 화면이
     폴링이 끝난 뒤에야 알게 되므로 고칠 수 있는 입력 오류는 여기서 먼저 막는다"""
     choice = (choice or "").strip() or None
@@ -104,7 +106,7 @@ def start(task_id, choice=None, feedback=None, home=None, popen=subprocess.Popen
     if not choice and not feedback:
         raise Validation("고를 선택지나 의견 중 하나는 있어야 합니다")
     home = home or manager_home()
-    row = _task(task_id, home)
+    row = _task(con, task_id, home)
     if row.get("ask_kind") != DECISION_KIND:
         raise Validation(f"결정이 아니라 답할 수 없습니다: #{task_id}")
     if row.get("status") != OPEN_STATUS and not row.get("answer"):
@@ -204,11 +206,19 @@ def job_of(task_id):
         return dict(job) if job else None
 
 
-def _task(task_id, home):
-    row = _call(["task", "show", str(task_id)], home)
-    if not row:
-        raise NotFound(f"매니저 할일이 없습니다: #{task_id}")
+def _task(con, task_id, home):
+    row = manage.get(con, task_id)
+    _add_relay([row], home)
     return row
+
+
+def _add_relay(rows, home):
+    """답 전달 상태(answer_state)·연결 세션(session)을 채움 — 매니저만 아는 칸"""
+    if not rows:
+        return
+    states = _call(["relay-state", *(str(row["id"]) for row in rows)], home) or {}
+    for row in rows:
+        row.update(states.get(str(row["id"])) or {})
 
 
 def _call(args, home=None):

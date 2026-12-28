@@ -222,6 +222,11 @@ python3 dash.py task list                            # 전체 트리
 python3 dash.py task show [<할일id>]                    # 할일 전문. id 생략하면 이 세션이 잡은 할일
 python3 dash.py task update <할일id> [--title] [--note] [--precondition] [--priority] [--parent <상위할일id|none>]
 python3 dash.py task link <할일id> [--takeover] [--status done] [--past]
+python3 dash.py task add --title "..." [--source teams --ref URL] [--due YYYY-MM-DD] [--unattended] [--ask decision|action]   # 출처를 남겨 등록, --ask 면 할일 대신 질문으로
+python3 dash.py task done <todo-id> "..." [--open URL] [--by-user "..."]   # 끝냈다고 보고, 사용자 확인 대기 (--by-user 는 사용자 말이 곧 확인)
+python3 dash.py task <answer|confirm|reopen|invalid> <todo-id> "..."   # 열린 질문·완료 보고에 대한 사용자 답
+python3 dash.py task unblock <todo-id> "..."   # 외부 조건 대기를 풂 (거는 것은 --prereq '<조건>')
+python3 dash.py task <propose|approve|reject> <todo-id> ["..."]   # 착수 전 수행 방식과 승인·반려
 python3 dash.py link <상위|선행|근거|관련> <앞> <뒤> [--basis 계기|목적|배경] [--evidence ...] [--proposed]
 python3 dash.py edges <노드>                          # 12 · ctx:3 · session:<id> · jira:PFD-1
 python3 dash.py edge <confirm|reject|rm> <연결id>

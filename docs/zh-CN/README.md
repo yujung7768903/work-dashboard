@@ -157,6 +157,11 @@ python3 dash.py task list                            # 完整树
 python3 dash.py task show [<待办id>]                    # 待办全文；省略 id 则为本会话的待办
 python3 dash.py task update <待办id> [--title] [--note] [--precondition] [--priority] [--parent <上级待办id|none>]
 python3 dash.py task link <待办id> [--takeover] [--status done] [--past]
+python3 dash.py task add --title "..." [--source teams --ref URL] [--due YYYY-MM-DD] [--unattended] [--ask decision|action]   # 带来源登记，--ask 则记为问题
+python3 dash.py task done <todo-id> "..." [--open URL] [--by-user "..."]   # 报告完成，等待用户确认 (--by-user 表示用户已确认)
+python3 dash.py task <answer|confirm|reopen|invalid> <todo-id> "..."   # 用户对问题或完成报告的回答
+python3 dash.py task unblock <todo-id> "..."   # 解除外部条件等待 (用 --prereq '<条件>' 设置)
+python3 dash.py task <propose|approve|reject> <todo-id> ["..."]   # 动手前的执行方式及批准、驳回
 ```
 
 ### 会话

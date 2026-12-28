@@ -101,9 +101,8 @@ class AskTitlesTest(Fixture):
     def test_todo_detail_collects_its_own_ask(self):
         task = self.todo("KT 락", 3)
         ask = self.ask(task, "방식 결정")
-        rows = [{"id": ask, "title": "KT 락", "ask_kind": "decision", "status": "pending_decision", "session_id": "elsewhere",
-                 "options": [], "priority": 2, "created_at": STAMP}]
-        with mock.patch.object(decision_answer, "_call", return_value=rows):
+        with mock.patch.object(decision_answer, "_script"), \
+                mock.patch.object(decision_answer, "_call", return_value={str(ask): {"answer_state": "unanswered"}}):
             payload = decision_answer.for_todo(self.con, task)
         [item] = payload["items"]
         self.assertEqual((item["id"], item["title"]), (ask, "KT 락 › 결정·확인 › 방식 결정"))
