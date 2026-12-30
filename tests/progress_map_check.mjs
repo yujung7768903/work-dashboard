@@ -1,10 +1,10 @@
-// 진행 지도 배치·표시 검사 — 레인·열·충돌 줄·카드 화살표 중복 제거·상태 배지
+// 진행 지도 배치·표시 검사 — 열·위부터 채움·카드 나눔·화살표 방향과 중복 제거·상태 배지
 // 실행: node tests/progress_map_check.mjs (tests/test_progress_map_ui.py 가 부른다)
 import assert from "node:assert/strict";
 import { bootKorean } from "./i18n_boot.mjs";
 
 await bootKorean();
-const { layoutMap, cardHeight, CARD_W, COL_GAP, MARGIN } = await import("../static/js/progress-map-layout.js");
+const { layoutMap, cardHeight, ARROW, CARD_GAP, CARD_W, COL_GAP, MARGIN, startLeft } = await import("../static/js/progress-map-layout.js");
 const { executorLabel, itemView, renderProgressMap, watchProgressMap } = await import("../static/js/progress-map.js");
 
 const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "todo", col, runs: [], asks: [], ...extra });
@@ -33,24 +33,33 @@ const payload = {
   assert.deepEqual(nodes[0].children.map((child) => child.textContent), ["진행 지도", "미수립"]);
 }
 
+const byKey = (layout, key) => layout.cards.find((c) => c.key === key);
+const xs = (d) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+const ys = (d) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]));
+const rising = (list) => list.every((x, i) => !i || x >= list[i - 1]);
+
 {
   const layout = layoutMap(payload);
-  const at = (key) => layout.cards.find((c) => c.key === key);
-  // 열 = 카드 col 순위, 같은 실행 주체는 위 레인
-  assert.equal(at("1:0").x, MARGIN);
-  assert.equal(at("2:0").x, MARGIN + CARD_W + COL_GAP);
-  assert.equal(at("1:0").y, MARGIN);
-  assert.equal(at("2:0").y, MARGIN);
-  assert.equal(at("1:0").h, cardHeight(2));
-  // 같은 레인·같은 열 충돌 → 레인 안 아래 줄
-  assert.ok(at("4:0").y > at("1:0").y);
-  assert.equal(at("4:0").x, at("1:0").x);
-  // 독립 실행 주체 → 세션 레인 아래
-  assert.ok(at("3:1").y > at("4:0").y, "서브에이전트 레인은 세션 레인 전부 아래");
+  assert.equal(byKey(layout, "1:0").x, MARGIN);
+  assert.equal(byKey(layout, "2:0").x, MARGIN + CARD_W + COL_GAP);
+  assert.equal(byKey(layout, "1:0").h, cardHeight(2));
+  // 열마다 맨 위부터 — 실행 주체가 달라도 빈 자리를 두고 내려가지 않음
+  assert.equal(byKey(layout, "2:0").y, MARGIN);
+  assert.equal(byKey(layout, "3:0").y, MARGIN);
+  assert.equal(byKey(layout, "3:1").y, MARGIN + cardHeight(1) + CARD_GAP);
+  assert.equal(byKey(layout, "4:0").y, MARGIN + cardHeight(2) + CARD_GAP);
   // 카드 화살표: 1·2 → 3 은 카드 하나로
   assert.equal(layout.cardEdges.length, 3);
   assert.equal(layout.itemEdges.length, 4);
   assert.equal(layout.width, MARGIN * 2 + 3 * CARD_W + 2 * COL_GAP);
+}
+
+{
+  // 선은 화살촉 밑변에서 수평으로 끝남
+  const layout = layoutMap(payload);
+  const { d } = layout.cardEdges[0];
+  assert.equal(xs(d).at(-1), byKey(layout, "2:0").x - ARROW);
+  assert.equal(ys(d).at(-1), ys(d).at(-2));
 }
 
 {
@@ -62,31 +71,44 @@ const payload = {
 }
 
 {
-  // 거꾸로 가는 선 — X(1@0, 3@2) · Y(2@1), 1→2→3. 카드를 가로지르지 않고 모든 카드 아래로 우회
+  // 카드 안 첫 항목이 이른 열이어도 카드는 모든 선행 카드보다 오른쪽 — X(1) → Y(2) → Z(3@1, 4)
   const layout = layoutMap({ stages: [
-    { id: 1, category: "build", progress: {}, cards: [card("session", 7, [item(1, 0), item(3, 2)])] },
-    { id: 2, category: "qa", progress: {}, cards: [card(null, null, [item(2, 1)])] },
-  ], edges: [[1, 2], [2, 3]] });
-  const bottom = Math.max(...layout.cards.map((c) => c.y + c.h));
-  const low = (d) => Math.max(...d.match(/-?\d+(\.\d+)?/g).filter((_, i) => i % 2 === 1).map(Number));
-  for (const edges of [layout.itemEdges, layout.cardEdges]) {
-    const [forward, back] = edges;
-    assert.equal(forward.back, false);
-    assert.equal(back.back, true);
-    assert.ok(low(back.d) > bottom, `우회선이 카드 아래로: ${back.d}`);
-    assert.ok(Math.min(...back.d.match(/-?\d+(\.\d+)?/g).filter((_, i) => i % 2 === 0).map(Number)) >= 0, "왼쪽 밖으로 안 나감");
-  }
-  assert.ok(layout.height >= low(layout.itemEdges[1].d), "우회선이 캔버스 안");
+    { id: 3, category: "design", progress: {}, cards: [card("session", 7, [item(3, 1), item(4, 3)])] },
+    { id: 1, category: "plan", progress: {}, cards: [card("session", 7, [item(1, 0)])] },
+    { id: 2, category: "build", progress: {}, cards: [card("session", 7, [item(2, 1), item(5, 2)])] },
+  ], edges: [[1, 2], [1, 3], [2, 5], [5, 4], [3, 4]] });
+  assert.deepEqual(["1:0", "2:0", "3:0"].map((key) => byKey(layout, key).slot), [0, 1, 2]);
+  // 1→2→3 으로 이미 이어진 1→3 은 카드 화살표로 안 그림
+  assert.deepEqual(layout.cardEdges.map((edge) => edge.key), ["1:0>2:0", "2:0>3:0"]);
+  // 항목 화살표 1→3 은 사이 카드 아래로 지나감
+  const skip = layout.itemEdges.find((edge) => edge.key === "1-3");
+  assert.ok(skip.track > byKey(layout, "2:0").y + byKey(layout, "2:0").h);
+  assert.ok(rising(xs(skip.d)), skip.d);
+  assert.ok(layout.height > skip.track);
+}
+
+for (const edges of [[[1, 2], [2, 3]], [[1, 2], [4, 3]]]) {
+  // 카드끼리 서로 기다림(X→Y→X) — 카드를 시간 순으로 나눠 왼쪽으로 가는 화살표가 없음
+  const layout = layoutMap({ stages: [
+    { id: 1, category: "build", progress: {}, cards: [card("session", 7, [item(1, 0), item(3, edges[1][0])])] },
+    { id: 2, category: "qa", progress: {}, cards: [card(null, null, [item(4, 0), item(2, 1)])] },
+  ], edges });
+  assert.deepEqual(layout.cards.flatMap((c) => c.items.map((i) => i.id)).sort(), [1, 2, 3, 4], "항목은 한 번씩만");
+  assert.equal(new Set(layout.cards.map((c) => c.key)).size, layout.cards.length);
+  assert.equal(layout.cards.length, 3);
+  [...layout.cardEdges, ...layout.itemEdges].forEach((edge) => assert.ok(rising(xs(edge.d)), edge.d));
 }
 
 {
-  // 외부 도구는 provider 가 다르면 레인도 따로
-  const layout = layoutMap({ stages: [{ id: 1, category: "qa", progress: {}, cards: [
-    card("external", null, [item(1, 0)], { provider: "codex" }),
-    card("external", null, [item(2, 0)], { provider: "gemini" }),
-  ] }], edges: [] });
-  assert.notEqual(layout.cards[0].lane, layout.cards[1].lane);
-  assert.ok(layout.cards[1].y > layout.cards[0].y);
+  // 처음 위치 — 진행 중 카드 왼쪽에 앞 카드가 반쯤. 진행 중이 없으면 안 끝난 첫 카드, 다 끝났으면 맨 앞
+  const at = (...statuses) => startLeft(statuses.map((status, slot) => ({
+    x: MARGIN + slot * (CARD_W + COL_GAP), items: [item(slot, slot, { status })],
+  })));
+  const before = (slot) => MARGIN + slot * (CARD_W + COL_GAP) - COL_GAP - CARD_W / 2;
+  assert.equal(at("done", "todo", "doing", "doing"), before(2));
+  assert.equal(at("done", "skipped", "pending_decision", "todo"), before(2));
+  assert.equal(at("doing", "todo"), 0);
+  assert.equal(at("done", "done", "done"), 0);
 }
 
 {
@@ -119,16 +141,6 @@ const payload = {
   ] }));
   assert.deepEqual(cross.runs.map((run) => run.label), ["수행", "교차 검증 · gpt-5"]);
   assert.deepEqual(itemView(item(5, 0, { runs: [{ purpose: "primary", status: "planned" }] })).runs, []);
-}
-
-// 아직 안 뜬 별도 세션 카드 둘은 같은 열이어도 각자 레인 — 제작에서 화살표가 둘로 갈라져 들어감
-{
-  const payload = { stages: [{ id: 1, category: "qa", cards: [
-    card(null, null, [item(10, 1)], { worker: "session" }),
-    card(null, null, [item(11, 1)], { worker: "session" }),
-  ] }], edges: [] };
-  const { cards } = layoutMap(payload);
-  assert.notEqual(cards[0].lane, cards[1].lane);
 }
 
 {
