@@ -42,13 +42,13 @@ class AttachTest(unittest.TestCase):
         self.assertEqual(self.todo_count(), before, "질문은 할일 행을 만들지 않는다")
 
     def test_same_question_returns_open_ask(self):
-        first = attach_ask(self.con, "s1", "decision", "고를 것")
-        self.assertEqual(attach_ask(self.con, "s1", "decision", "고를 것"), first)
+        first = attach_ask(self.con, "s1", "decision", "고를 것", OPTIONS)
+        self.assertEqual(attach_ask(self.con, "s1", "decision", "고를 것", OPTIONS), first)
 
     def test_second_question_opens_on_same_todo(self):
         before = self.todo_count()
         _, first = attach_ask(self.con, "s1", "confirm", "첫 질문")
-        todo_id, second = attach_ask(self.con, "s1", "decision", "둘째")
+        todo_id, second = attach_ask(self.con, "s1", "decision", "둘째", OPTIONS)
         self.assertEqual((todo_id, self.todo_count()), (self.todo, before), "하위 할일을 만들지 않는다")
         self.assertEqual((self.ask(second)["item_id"], self.ask(second)["run_id"]), (self.run["item_id"], self.run["id"]))
         self.assertEqual(self.ask(second)["prev_status"], self.ask(first)["prev_status"])
@@ -58,7 +58,7 @@ class AttachTest(unittest.TestCase):
 
     def test_session_without_todo_is_left_alone(self):
         session_repo.register(self.con, "lonely")
-        self.assertIsNone(attach_ask(self.con, "lonely", "decision", "q"))
+        self.assertIsNone(attach_ask(self.con, "lonely", "decision", "q", OPTIONS))
 
     def test_planned_session_run_is_used(self):
         session_repo.register(self.con, "s2")
@@ -66,13 +66,13 @@ class AttachTest(unittest.TestCase):
         out = register_plan(self.con, other, [{"category": "build", "title": "제작", "items": [
             {"key": "i", "title": "구현", "runs": [{"executor": "session"}]}]}],
             session_id=session_repo.find(self.con, "s2")["id"])
-        todo_id, ask = attach_ask(self.con, "s2", "decision", "q")
+        todo_id, ask = attach_ask(self.con, "s2", "decision", "q", OPTIONS)
         self.assertEqual((todo_id, self.ask(ask)["item_id"]), (other, out["item_ids"]["i"]))
 
     def test_ended_session_does_not_claim_new_run(self):
         self.con.execute("UPDATE stage_item_runs SET status='done', completed_at=? WHERE id=?", (T, self.run["id"]))
         self.con.execute("UPDATE sessions SET ended_at=? WHERE claude_session_id='s1'", (T,))
-        self.assertIsNone(attach_ask(self.con, "s1", "decision", "q"))
+        self.assertIsNone(attach_ask(self.con, "s1", "decision", "q", OPTIONS))
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM stage_item_runs WHERE status='running'").fetchone()[0], 0)
 
 
@@ -107,13 +107,13 @@ class ViewTest(unittest.TestCase):
         self.assertIsNone(row["delivered_at"])
 
     def test_one_row_shows_decision_first(self):
-        _, decision = attach_ask(self.con, "s1", "decision", "고를 것")
+        _, decision = attach_ask(self.con, "s1", "decision", "고를 것", OPTIONS)
         attach_ask(self.con, "s1", "confirm", "확인할 것")
         rows = self.con.execute("SELECT ask_id FROM manager_tasks WHERE id=?", (self.todo,)).fetchall()
         self.assertEqual([r[0] for r in rows], [decision])
 
     def test_new_open_ask_moves_updated_at(self):
-        _, decision = attach_ask(self.con, "s1", "decision", "고를 것")
+        _, decision = attach_ask(self.con, "s1", "decision", "고를 것", OPTIONS)
         _, confirm = attach_ask(self.con, "s1", "confirm", "확인할 것")
         self.con.execute("UPDATE todos SET mgr_updated_at='2000-01-01T00:00:00' WHERE id=?", (self.todo,))
         self.con.execute("UPDATE todo_asks SET created_at='2001-01-01T00:00:00+00:00' WHERE id=?", (decision,))

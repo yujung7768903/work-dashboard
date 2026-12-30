@@ -1,4 +1,4 @@
-"""직접 할 일·확인 대기 응답 — 매니저 CLI(task list --json·task show·task-ui)만 부르는지, 할일에 붙은 것을 고르는 규칙,
+"""직접 할 일·확인 대기 응답 — 매니저에는 전달(relay-state·task-ui)만 맡기는지, 할일에 붙은 것을 고르는 규칙,
 task-ui 를 셸 없이 리스트 인자로 뒤에서 돌리는지, 고칠 수 있는 입력 오류를 먼저 막는지, POST 를 이 PC 에서만 받는지.
 가짜 manager.py 는 결정 답하기 테스트의 것을 쓴다 — 받은 argv 를 그대로 적어 둔다"""
 import os
@@ -8,6 +8,7 @@ import tempfile
 import server
 from app.errors import Conflict, Validation
 from app.manager import decision_answer, task_report
+from app.tasks import manage
 from tests.test_decision_answer import Fixture, task
 
 
@@ -18,7 +19,7 @@ def action(task_id, **fields):
 
 
 class ForTodoTest(Fixture):
-    def test_reports_ride_with_decisions_in_one_manager_call(self):
+    def test_reports_ride_with_decisions_in_one_relay_call(self):
         self.tasks([
             task(1, session_id="mine"),
             action(2, session_id="mine", priority=1),
@@ -44,7 +45,8 @@ class ForTodoTest(Fixture):
         kinds = {item["id"]: item["report_kind"] for item in found["reports"]}
         self.assertEqual(kinds, {3: "confirm", 2: "confirm", 4: "confirm", 6: "confirm", 5: "action"})
         self.assertNotIn("hold_until", found["reports"][0])
-        self.assertEqual(self.calls(), [["task", "list", "--json", "--all"]])
+        [call] = self.calls()
+        self.assertEqual((call[0], sorted(call[1:])), ("relay-state", ["1", "2", "3", "4", "5", "6"]))
 
     def test_reopened_by_fix_leaves_reports(self):
         self.tasks([action(11, session_id="mine", status="doing", answer="표 하나 더", answer_via="ui:fix")])
@@ -55,33 +57,47 @@ class ForTodoTest(Fixture):
         self.assertEqual(found["reports"], [])
 
 
+class ManagerDownTest(Fixture):
+    def test_done_needs_no_manager(self):
+        self.tasks([action(1)])
+        self.assertEqual(task_report.start(self.con, 1, done=True, home=tempfile.mkdtemp())["status"], "done")
+        self.assertEqual(self.calls(), [])
+
+    def test_questions_stay_visible_when_relay_state_fails(self):
+        self.tasks([task(1, session_id="mine")])
+        with open(os.path.join(self.home, "manager.py"), "w", encoding="utf-8") as handle:
+            handle.write("raise SystemExit(2)")
+        [item] = decision_answer.for_todo(self.con, self.todo["id"], home=self.home)["items"]
+        self.assertEqual((item["id"], item["answer_state"]), (1, "unanswered"))
+
+
 class StartTest(Fixture):
     def test_args_go_as_a_list_and_feedback_arrives_untouched(self):
         self.tasks([action(21), action(22)])
         feedback = "--done; $(touch /tmp/pwned-report) `id` && echo '끝'\n둘째 줄"
-        started = task_report.start(21, False, feedback, home=self.home)
+        started = task_report.start(self.con, 21, False, feedback, home=self.home)
         self.assertTrue(started["job"]["running"])
         self.assertEqual(started["report_kind"], "confirm")
         self.wait_job(21)
         self.assertEqual(self.calls()[-1], ["task-ui", "21", f"--feedback={feedback.strip()}"])
         self.assertFalse(os.path.exists("/tmp/pwned-report"))
         # 확인은 task-ui 없이 DB 만 → 매니저 안 깨움, 뒤에서 도는 job 없음
-        closed = task_report.start(22, True, "  ", home=self.home)
+        closed = task_report.start(self.con, 22, True, "  ", home=self.home)
         self.assertIsNone(closed["job"])
-        self.assertEqual(self.calls()[-2], ["task", "confirm", "22", "사용자: 작업 대시보드에서 완료 처리를 눌렀다"])
-        task_report.start(21, True, "다 했어", home=self.home)
-        self.assertIn(["task", "confirm", "21", "사용자: 다 했어"], self.calls())
-        self.assertNotIn("--done", [arg for call in self.calls() for arg in call])
+        self.assertEqual(self.status(22), "done")
+        task_report.start(self.con, 21, True, "다 했어", home=self.home)
+        self.assertEqual(manage.get(self.con, 21)["reason"], "사용자 확인: 다 했어")
+        self.assertEqual(len(self.relays()), 1)
 
     def test_parked_exit_is_not_an_error(self):
         self.tasks([action(23)])
         self.answer({"id": 23, "exit": 5, "answer_state": "parked"})
-        task_report.start(23, False, "진행 중", home=self.home)
+        task_report.start(self.con, 23, False, "진행 중", home=self.home)
         self.assertEqual((self.wait_job(23)["exit"], self.wait_job(23)["error"]), (5, None))
         self.answer({"id": 23, "exit": 2, "error": "할일 23 은 이미 닫혔다(done)"})
-        task_report.start(23, False, "진행 중", home=self.home)
+        task_report.start(self.con, 23, False, "진행 중", home=self.home)
         self.assertEqual(self.wait_job(23)["error"], "할일 23 은 이미 닫혔다(done)")
-        self.assertEqual(task_report.show(23, home=self.home)["job"]["exit"], 2)
+        self.assertEqual(task_report.show(self.con, 23, home=self.home)["job"]["exit"], 2)
 
     def test_input_errors_are_caught_before_running(self):
         self.tasks([action(31), task(32), action(33, status="done"), action(34, status="invalid"),
@@ -89,7 +105,7 @@ class StartTest(Fixture):
         for task_id, done, feedback in ((31, False, "  "), (32, True, None), (33, True, None), (34, False, "글"), (35, False, "글")):
             with self.subTest(task_id=task_id):
                 with self.assertRaises(Validation):
-                    task_report.start(task_id, done, feedback, home=self.home)
+                    task_report.start(self.con, task_id, done, feedback, home=self.home)
         self.assertEqual([call for call in self.calls() if call[0] == "task-ui"], [])
 
     def test_second_report_while_delivering_conflicts(self):
@@ -103,9 +119,9 @@ class StartTest(Fixture):
                 time.sleep(0.3)
                 return "{}", ""
 
-        task_report.start(41, False, "먼저", home=self.home, popen=lambda *args, **kwargs: Slow())
+        task_report.start(self.con, 41, False, "먼저", home=self.home, popen=lambda *args, **kwargs: Slow())
         with self.assertRaises(Conflict):
-            task_report.start(41, False, "또", home=self.home)
+            task_report.start(self.con, 41, False, "또", home=self.home)
         self.wait_job(41)
 
 

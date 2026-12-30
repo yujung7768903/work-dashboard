@@ -8,6 +8,9 @@
 | 그 할일의 일부(step)            | planner 에 전달             | planner 를 이어받음       |
 | 완료 조건이 따로 있는 일(task)  | planner 에 전달             | 하위 할일                 |
 | 애매함                          | 사용자에게 물음             | 사용자에게 물음           |
+
+물을 사용자가 없는 등록(unattended, 새 요청 훑기 등)은 확신 높은 same 만 기존 할일에 덧붙이고 그 밖은 새 할일 —
+요청을 잃는 것보다 합치기 제안이 남는 쪽
 """
 from dataclasses import dataclass, field
 from enum import Enum
@@ -17,6 +20,7 @@ from app.constants import CLOSED_STATUSES, LINK_JUDGE_MIN_CONFIDENCE
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.linking import link_judge
+from app.tasks import manage
 
 SAME, STEP = "same", "step"
 
@@ -29,6 +33,8 @@ class Outcome(Enum):
     OWN = "이 세션이 이미 총괄하는 할일"
     ELSEWHERE = "다른 세션이 하고 있음"
     FORWARDED = "planner 에 전달"
+    MERGED = "기존 할일에 덧붙임"
+    ASKED = "질문으로 남김"
 
 
 @dataclass
@@ -41,13 +47,17 @@ class Intake:
     applied: list = field(default_factory=list)
 
 
-def add(con, title, detail=None, session=None, parent_id=None, force=False, ask=None, agents_fn=None, push=None):
-    """session 이 없으면 등록만 한다. force: 사용자가 할일이라고 확인한 것이라 판정하지 않음"""
+def add(con, title, detail=None, session=None, parent_id=None, force=False, ask=None, agents_fn=None, push=None,
+        values=None, unattended=False):
+    """session 이 없으면 등록만 한다. force: 사용자가 할일이라고 확인한 것이라 판정하지 않음
+    values: 출처·마감 등 할일 칸(app.tasks.manage). unattended: 되물을 사용자가 없는 등록"""
     if force:
-        return _create(con, title, detail, session, parent_id)
+        return _create(con, title, detail, session, parent_id, values=values)
     cwd = (session_repo.find(con, session) or {}).get("cwd") if session else None
     verdict, code = link_judge.check(con, title, detail, ask=ask, cwd=cwd)
     reason = verdict.get("reason") or ""
+    if unattended:
+        return _add_unattended(con, title, detail, parent_id, verdict, values)
     if code == link_judge.CHECK_CHAT:
         return Intake(Outcome.CHAT, reason=reason)
     # 판정 실패(action 없음)를 할일로 치면 질문이 등록된다
@@ -62,7 +72,16 @@ def add(con, title, detail=None, session=None, parent_id=None, force=False, ask=
         if found:
             found.reason = reason
             return found
-    return _create(con, title, detail, session, parent_id, verdict)
+    return _create(con, title, detail, session, parent_id, verdict, values)
+
+
+def _add_unattended(con, title, detail, parent_id, verdict, values):
+    target = _open_target(con, verdict)
+    if target and verdict.get("action") == SAME and (verdict.get("confidence") or 0.0) >= LINK_JUDGE_MIN_CONFIDENCE:
+        manage.append_request(con, target["id"], detail or title, values or {})
+        return Intake(Outcome.MERGED, todo=todo_repo.get(con, target["id"]), reason=verdict.get("reason") or "")
+    # 판정 실패(action 없음)는 판정 기록을 남기지 않음 → 뒤의 link-judge 가 다시 판정
+    return _create(con, title, detail, None, parent_id, verdict if verdict.get("action") else None, values)
 
 
 def _route(con, action, target, body, session, agents_fn, push):
@@ -107,8 +126,10 @@ def _open_target(con, verdict):
     return todo if todo["status"] not in CLOSED_STATUSES else None
 
 
-def _create(con, title, detail, session, parent_id, verdict=None):
+def _create(con, title, detail, session, parent_id, verdict=None, values=None):
     todo = todo_repo.create(con, title, note=detail, parent_id=parent_id)
+    if values:
+        manage.record_source(con, todo["id"], {**values, "detail": detail})
     applied = link_judge.run(con, todo["id"], verdict=verdict)["applied"] if verdict else []
     if session:
         session_repo.link_todo(con, session, todo["id"])

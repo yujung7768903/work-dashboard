@@ -160,7 +160,8 @@ class TrackerTest(unittest.TestCase):
 
     def test_close_answers_every_confirm_and_keeps_open_decision(self):
         tid = self._todo()
-        asks = [progress.open_ask(self.con, tid, kind, q) for kind, q in
+        asks = [progress.open_ask(self.con, tid, kind, q, options=[{"label": "A"}, {"label": "B"}] if kind == "decision" else None)
+                for kind, q in
                 (("confirm", "하나"), ("decision", "고를 것"), ("action", "둘"))]
         self.assertIsNone(tracking.close(self.con, tid, "report", "근거"))
         rows = [tuple(self.con.execute("SELECT status, answer FROM todo_asks WHERE id=?", (a,)).fetchone()) for a in asks]
@@ -170,7 +171,8 @@ class TrackerTest(unittest.TestCase):
 
     def test_close_answers_every_confirm(self):
         tid = self._todo()
-        asks = [progress.open_ask(self.con, tid, kind, q) for kind, q in (("confirm", "하나"), ("action", "둘"))]
+        asks = [progress.open_ask(self.con, tid, kind, q, options=[{"label": "A"}, {"label": "B"}] if kind == "decision" else None)
+                for kind, q in (("confirm", "하나"), ("action", "둘"))]
         self.assertIsNotNone(tracking.close(self.con, tid, "report", "근거"))
         self.assertEqual([self.con.execute("SELECT status FROM todo_asks WHERE id=?", (a,)).fetchone()[0] for a in asks],
                          ["answered", "answered"])
@@ -195,7 +197,7 @@ class TrackerTest(unittest.TestCase):
         self.con.commit()
         self.assertEqual(tracking.close_jira(self.con, ["pfd-1"])[0]["evidence"], "Jira PFD-1 완료")
         other = self._todo()
-        progress.open_ask(self.con, other, "decision", "어느 쪽")
+        progress.open_ask(self.con, other, "decision", "어느 쪽", options=[{"label": "A"}, {"label": "B"}])
         tracking.close(self.con, other, "report", "완료 조건 충족")
         self.assertEqual(self.con.execute("SELECT status FROM todo_asks WHERE todo_id=?", (other,)).fetchone()[0],
                          "cancelled")

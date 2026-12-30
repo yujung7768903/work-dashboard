@@ -176,6 +176,11 @@ python3 dash.py task list                            # ツリー全体
 python3 dash.py task show [<タスクid>]                    # タスク全文。id 省略でこのセッションのタスク
 python3 dash.py task update <タスクid> [--title] [--note] [--precondition] [--priority] [--parent <上位タスクid|none>]
 python3 dash.py task link <タスクid> [--takeover] [--status done] [--past]
+python3 dash.py task add --title "..." [--source teams --ref URL] [--due YYYY-MM-DD] [--unattended] [--ask decision|action]   # 出所を付けて登録、--ask なら質問として残す
+python3 dash.py task done <todo-id> "..." [--open URL] [--by-user "..."]   # 完了報告、ユーザー確認待ち (--by-user はユーザーの言葉が確認)
+python3 dash.py task <answer|confirm|reopen|invalid> <todo-id> "..."   # 開いた質問・完了報告へのユーザーの答え
+python3 dash.py task unblock <todo-id> "..."   # 外部条件待ちを解除 (設定は --prereq '<条件>')
+python3 dash.py task <propose|approve|reject> <todo-id> ["..."]   # 着手前の進め方と承認・却下
 ```
 
 ### セッション

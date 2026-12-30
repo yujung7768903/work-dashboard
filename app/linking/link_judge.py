@@ -3,7 +3,7 @@
 흐름:
 - 만들기 전: check 로 판정만. chat(할일 아님)이면 만들지 않고, 확신이 낮으면 사용자에게 묻는다
 - 만든 뒤: run 에 그 판정을 넘겨 반영. 판정이 없으면 linker 를 다시 부른다
-- 매니저는 dash.py link-judge, 직접 시작한 세션은 dash.py task add(app/tasks)로 부른다
+- 등록하는 쪽은 모두 dash.py task add(app/tasks)로 부른다. dash.py link-judge 는 판정만 다시 돌릴 때
 
 반영 규칙:
 - 상위 목표의 하위(step·task + target): 확신이 LINK_JUDGE_MIN_CONFIDENCE 이상이면 상위로 확정(parent_id 까지),

@@ -1,4 +1,4 @@
-"""결정 답하기 — 매니저 CLI(task list --json·task show·answer-ui)만 부르는지, 할일에 붙은 결정을 고르는 규칙,
+"""결정 답하기 — 할일은 대시보드 DB 에서 읽고 매니저에는 전달(relay-state·answer-ui)만 맡기는지, 할일에 붙은 결정을 고르는 규칙,
 answer-ui 를 셸 없이 리스트 인자로 뒤에서 돌리는지, 고칠 수 있는 입력 오류를 먼저 막는지.
 
 매니저는 가짜 manager.py 로 갈음한다 — 받은 argv 를 그대로 적어 두므로, 의견 글이 셸·argparse 를 거치며
@@ -17,8 +17,13 @@ from app.errors import Conflict, NotFound, Validation
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
 from app.repositories import workspaces as workspace_repo
+from app.db import UNIFIED_FLAG, meta_set
 from app.manager import decision_answer
+from app.tasks import manage
 from tests.support import temp_db
+
+STAMP = "2026-11-16T01:00:00+00:00"
+CARD_ID_FROM = 900
 
 FAKE_MANAGER = r'''
 import json, os, sys
@@ -28,11 +33,10 @@ with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as handle:
 with open(os.path.join(here, "tasks.json"), encoding="utf-8") as handle:
     tasks = json.load(handle)
 args = sys.argv[1:]
-if args[:2] == ["task", "list"]:
-    rows = tasks if "--all" in args else [row for row in tasks if row["status"] not in ("done", "invalid")]
-    print(json.dumps(rows, ensure_ascii=False))
-elif args[:2] == ["task", "show"]:
-    print(json.dumps(next((row for row in tasks if row["id"] == int(args[2])), None), ensure_ascii=False))
+if args[0] == "relay-state":
+    keys = ("answer_state", "session")
+    print(json.dumps({str(row["id"]): {key: row[key] for key in keys} for row in tasks if str(row["id"]) in args[1:]},
+                     ensure_ascii=False))
 elif args[0] in ("answer-ui", "task-ui"):
     with open(os.path.join(here, "answer.json"), encoding="utf-8") as handle:
         out = json.load(handle)
@@ -59,6 +63,27 @@ OPTIONS = [
 ]
 
 
+def store(con, row):
+    """가짜 할일 한 줄 → 대시보드 DB"""
+    con.execute("DELETE FROM todo_asks WHERE todo_id=?", (row["id"],))
+    con.execute(
+        "INSERT OR REPLACE INTO todos(id, title, status, priority, sort_order, created_at, updated_at, mgr_session_id,"
+        " mgr_created_at, mgr_updated_at, mgr_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (row["id"], row["title"], row["status"], row["priority"], row["id"], STAMP, STAMP, row["session_id"],
+         row["created_at"], row["created_at"], row.get("reason")))
+    if not row["ask_kind"]:
+        return
+    state = "open" if row["status"].startswith("pending") else "answered" if row["answer"] else "cancelled"
+    ask_id = con.execute(
+        "INSERT INTO todo_asks(todo_id, session_id, kind, question, status, prev_status, answer, answered_via, answered_at,"
+        " created_at) VALUES(?,?,?,?,?,'done',?,?,?,?)",
+        (row["id"], row["session_id"], row["ask_kind"], f"{row['title']}\n\n{row['detail']}", state, row["answer"],
+         row.get("answer_via"), row["answered_at"] or (STAMP if row["answer"] else None), STAMP)).lastrowid
+    con.executemany("INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)", [
+        (ask_id, seq, option["label"], option["desc"], int(option["key"] == row["recommend"]))
+        for seq, option in enumerate(row["options"], start=1)])
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         decision_answer._jobs.clear()
@@ -67,6 +92,9 @@ class Fixture(unittest.TestCase):
             handle.write(FAKE_MANAGER)
         self.answer({"id": 0, "exit": 0, "answer_state": "delivered"})
         self.con = temp_db()
+        meta_set(self.con, UNIFIED_FLAG)
+        # 테스트 할일(tasks)이 1번부터 쓰므로 카드 할일은 뒤 번호로
+        self.con.execute("INSERT INTO sqlite_sequence(name, seq) VALUES('todos', ?)", (CARD_ID_FROM,))
         space = workspace_repo.create(self.con, "작업 대시보드")
         self.todo = todo_repo.create(self.con, "결정 버튼", workspace_id=space["id"])
         self.other = todo_repo.create(self.con, "다른 할일", workspace_id=space["id"])
@@ -80,6 +108,16 @@ class Fixture(unittest.TestCase):
     def tasks(self, rows):
         with open(os.path.join(self.home, "tasks.json"), "w", encoding="utf-8") as handle:
             json.dump(rows, handle, ensure_ascii=False)
+        for row in rows:
+            store(self.con, row)
+        self.con.commit()
+
+    def status(self, task_id):
+        return manage.get(self.con, task_id)["status"]
+
+    def relays(self):
+        """전달 상태 조회를 뺀 매니저 호출"""
+        return [call for call in self.calls() if call[0] != "relay-state"]
 
     def answer(self, out):
         with open(os.path.join(self.home, "answer.json"), "w", encoding="utf-8") as handle:
@@ -129,7 +167,7 @@ class ForTodoTest(Fixture):
         self.assertIsNone(first["job"])
         # 화면이 쓰는 칸만 — 매니저 내부 칸(보류 시각 등)은 옮기지 않는다
         self.assertNotIn("hold_until", first)
-        self.assertEqual(self.calls(), [["task", "list", "--json", "--all"]])
+        self.assertEqual(self.calls(), [["relay-state", "1", "2", "3", "4"]])
 
     def test_moved_session_decision_follows_its_current_todo(self):
         self.tasks([task(7, session_id="moved")])
@@ -145,14 +183,14 @@ class ForTodoTest(Fixture):
 class ShowTest(Fixture):
     def test_one_decision_with_its_job(self):
         self.tasks([task(9, options=OPTIONS, answer_state="sending")])
-        found = decision_answer.show(9, home=self.home)
+        found = decision_answer.show(self.con, 9, home=self.home)
         self.assertEqual((found["id"], found["answer_state"], found["job"]), (9, "sending", None))
-        self.assertEqual(self.calls(), [["task", "show", "9"]])
+        self.assertEqual(self.calls(), [["relay-state", "9"]])
 
     def test_missing_task_is_not_found(self):
         self.tasks([])
         with self.assertRaises(NotFound):
-            decision_answer.show(404, home=self.home)
+            decision_answer.show(self.con, 404, home=self.home)
 
 
 class StartTest(Fixture):
@@ -161,7 +199,7 @@ class StartTest(Fixture):
         self.answer({"id": 11, "exit": 0, "answer_state": "delivered"})
         # 셸이라면 명령 치환·연결로, argparse 라면 옵션으로 읽힐 글
         feedback = "--choice=B; $(touch /tmp/pwned) `id` && echo '끝'\n둘째 줄"
-        started = decision_answer.start(11, "a", feedback, home=self.home)
+        started = decision_answer.start(self.con, 11, "a", feedback, home=self.home)
         self.assertTrue(started["job"]["running"])
         job = self.wait_job(11)
         self.assertEqual((job["exit"], job["error"]), (0, None))
@@ -172,9 +210,9 @@ class StartTest(Fixture):
 
     def test_feedback_only_and_choice_only(self):
         self.tasks([task(12), task(13, options=OPTIONS)])
-        decision_answer.start(12, None, "  의견만  ", home=self.home)
+        decision_answer.start(self.con, 12, None, "  의견만  ", home=self.home)
         self.wait_job(12)
-        decision_answer.start(13, "B", "   ", home=self.home)
+        decision_answer.start(self.con, 13, "B", "   ", home=self.home)
         self.wait_job(13)
         answers = [call for call in self.calls() if call[0] == "answer-ui"]
         self.assertEqual(answers, [["answer-ui", "12", "--feedback=의견만"], ["answer-ui", "13", "--choice=B"]])
@@ -183,13 +221,13 @@ class StartTest(Fixture):
         self.tasks([task(14, options=OPTIONS)])
         for code in (1, 3, 4):
             self.answer({"id": 14, "exit": code, "answer_state": "failed"})
-            decision_answer.start(14, "A", None, home=self.home)
+            decision_answer.start(self.con, 14, "A", None, home=self.home)
             self.assertEqual((self.wait_job(14)["exit"], self.wait_job(14)["error"]), (code, None))
         self.answer({"id": 14, "exit": 2, "error": "할일 14 은 답 없이 닫혔다(done)"})
-        decision_answer.start(14, "A", None, home=self.home)
+        decision_answer.start(self.con, 14, "A", None, home=self.home)
         self.assertEqual(self.wait_job(14)["error"], "할일 14 은 답 없이 닫혔다(done)")
         # 다시 읽으면 job 이 실려 화면이 사유를 보인다
-        self.assertEqual(decision_answer.show(14, home=self.home)["job"]["exit"], 2)
+        self.assertEqual(decision_answer.show(self.con, 14, home=self.home)["job"]["exit"], 2)
 
     def test_input_errors_are_caught_before_running(self):
         self.tasks([
@@ -207,10 +245,10 @@ class StartTest(Fixture):
         for task_id, choice, feedback in cases:
             with self.subTest(task_id=task_id, choice=choice):
                 with self.assertRaises(Validation):
-                    decision_answer.start(task_id, choice, feedback, home=self.home)
+                    decision_answer.start(self.con, task_id, choice, feedback, home=self.home)
         self.assertEqual([call for call in self.calls() if call[0] == "answer-ui"], [])
         # 이미 답한 결정은 다시 답할 수 있다
-        decision_answer.start(24, "B", None, home=self.home)
+        decision_answer.start(self.con, 24, "B", None, home=self.home)
         self.wait_job(24)
 
     def test_second_answer_while_delivering_conflicts(self):
@@ -224,9 +262,9 @@ class StartTest(Fixture):
                 release.wait(5)
                 return '{"exit": 0}', ""
 
-        decision_answer.start(31, "A", None, home=self.home, popen=lambda *args, **kwargs: SlowProc())
+        decision_answer.start(self.con, 31, "A", None, home=self.home, popen=lambda *args, **kwargs: SlowProc())
         with self.assertRaises(Conflict):
-            decision_answer.start(31, "B", None, home=self.home)
+            decision_answer.start(self.con, 31, "B", None, home=self.home)
         release.set()
         self.wait_job(31)
 
@@ -244,7 +282,7 @@ class StartTest(Fixture):
             seen.update(args=args, **kwargs)
             return Done()
 
-        decision_answer.start(41, "A", "글", home=self.home, popen=popen)
+        decision_answer.start(self.con, 41, "A", "글", home=self.home, popen=popen)
         self.wait_job(41)
         self.assertIsInstance(seen["args"], list)
         self.assertEqual(seen["args"][0], sys.executable)

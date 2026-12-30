@@ -2,13 +2,14 @@
 from contextlib import contextmanager
 
 from app.db import now
-from app.progress.errors import PlanError, StaleError
+from app.progress.errors import NoChoices, PlanError, StaleError
 from app.progress.tx import write
 
 ASK_KINDS = ("decision", "confirm", "action")  # action: 사용자가 직접 할 일(완료·진행 상황으로 답함)
 PENDING = {"decision": "pending_decision", "confirm": "pending_confirm", "action": "pending_confirm"}
 SETTABLE = ("todo", "doing", "done", "invalid")  # 질문 없이 정하는 status
 CLOSED = ("done", "invalid")
+MIN_CHOICES = 2
 
 
 def open_ask(con, todo_id, kind, question, *, item_id=None, run_id=None, session_id=None, options=None, after=None):
@@ -40,21 +41,36 @@ def open_ask(con, todo_id, kind, question, *, item_id=None, run_id=None, session
         oldest = con.execute(
             "SELECT prev_status FROM todo_asks WHERE todo_id=? AND status='open' ORDER BY id LIMIT 1", (todo_id,)
         ).fetchone()
-        ask_id = _change(
-            con, todo_id, None,
+        ask_id = con.execute(
             "INSERT INTO todo_asks(todo_id, item_id, run_id, session_id, kind, question, prev_status, created_at)"
             " VALUES(?,?,?,?,?,?,?,?)",
             (todo_id, item_id, run_id, session_id, kind, question,
              oldest["prev_status"] if oldest else after or todo["status"], now()),
-        )
-        con.executemany(
-            "INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)",
-            [
-                (ask_id, seq, option["label"], option.get("detail"), int(bool(option.get("recommended"))))
-                for seq, option in enumerate(options or [], start=1)
-            ],
-        )
+        ).lastrowid
+        _save_options(con, ask_id, options or [])
+        _require_choices(con, ask_id)
+        _change(con, todo_id, None)
     return ask_id
+
+
+def _save_options(con, ask_id, options):
+    con.executemany(
+        "INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)",
+        [(ask_id, seq, option["label"], option.get("detail"), int(bool(option.get("recommended"))))
+         for seq, option in enumerate(options, start=1)],
+    )
+
+
+def _require_choices(con, ask_id):
+    """저장된 선택지가 모자란 결정 거절 → 질문·상태 변경까지 함께 되돌아감"""
+    row = con.execute("SELECT kind, (SELECT COUNT(*) FROM ask_options WHERE ask_id=todo_asks.id) AS choices"
+                      " FROM todo_asks WHERE id=?", (ask_id,)).fetchone()
+    require_choices(row["kind"], row["choices"])
+
+
+def require_choices(kind, count):
+    if kind == "decision" and count < MIN_CHOICES:
+        raise NoChoices(f"결정에는 선택지(--option)가 {MIN_CHOICES}개 이상 필요함. 고를 것이 없으면 결정이 아니라 직접 할 일(action)")
 
 
 def answer_ask(con, ask_id, version, *, option_id=None, text=None, via, status=None):
@@ -139,11 +155,8 @@ def edit_ask(con, ask_id, *, question=None, options=None):
             if any(not (option.get("label") or "").strip() for option in options):
                 raise PlanError("선택지 라벨이 비었음")
             con.execute("DELETE FROM ask_options WHERE ask_id=?", (ask_id,))
-            con.executemany(
-                "INSERT INTO ask_options(ask_id, seq, label, detail, recommended) VALUES(?,?,?,?,?)",
-                [(ask_id, seq, o["label"], o.get("detail"), int(bool(o.get("recommended"))))
-                 for seq, o in enumerate(options, start=1)],
-            )
+            _save_options(con, ask_id, options)
+            _require_choices(con, ask_id)
 
 
 def mark_delivered(con, ask_id):
