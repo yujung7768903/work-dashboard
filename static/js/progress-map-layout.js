@@ -12,6 +12,7 @@ const STUB = 3; // 화살촉 앞 곧은 구간
 const BEND = 20; // 같은 카드 안 곡선이 왼쪽으로 휘는 폭
 const TRACK_GAP = 8; // 카드 아래로 지나는 선끼리 간격
 export const MARGIN = BEND; // 맨 왼쪽 열 안쪽 곡선 자리
+const FINISHED = ["done", "failed", "skipped"];
 
 /**
  * payload: map_payload. 반환 { cards, cardEdges, itemEdges, width, height }
@@ -41,6 +42,18 @@ export function layoutMap(payload) {
     width: MARGIN * 2 + columns.length * (CARD_W + COL_GAP) - COL_GAP,
     height: Math.max(...cards.map(bottomOf), ...[...cardEdges, ...itemEdges].map((edge) => edge.track ?? 0)) + MARGIN,
   };
+}
+
+/**
+ * 처음 보일 가로 위치 — 진행 중 카드(없으면 안 끝난 첫 카드) 왼쪽에 앞 카드가 반쯤 보이게
+ * 다 끝났으면 맨 앞. 맨 끝 카드에서 넘치는 값은 브라우저가 스크롤 끝으로 맞춤
+ */
+export function startLeft(cards) {
+  const leftmost = (test) => cards
+    .filter((c) => c.items.some((item) => test(item.status)))
+    .sort((a, b) => a.x - b.x)[0];
+  const focus = leftmost((status) => status === "doing") ?? leftmost((status) => !FINISHED.includes(status));
+  return focus ? Math.max(0, focus.x - COL_GAP - CARD_W / 2) : 0;
 }
 
 export function cardHeight(count) {

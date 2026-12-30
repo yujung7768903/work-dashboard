@@ -1,7 +1,7 @@
 // 진행 지도 그리기 — 할일 상세 개요 탭 맨 위. 배치는 progress-map-layout.js
 import * as api from "./api.js";
 import { t } from "./i18n.js";
-import { ARROW, HEAD_H, ROW_GAP, ROW_H, layoutMap } from "./progress-map-layout.js";
+import { ARROW, HEAD_H, ROW_GAP, ROW_H, layoutMap, startLeft } from "./progress-map-layout.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SESSION_KEY_CHARS = 8;
@@ -40,7 +40,7 @@ const REFRESH_MS = 5000;
  * 내용이 그대로면 다시 그리지 않음 — 가로 스크롤·선택이 튀지 않게
  */
 export function watchProgressMap(todoId, place, live) {
-  const view = { itemLinks: false };
+  const view = { itemLinks: false, left: null };
   let section = null;
   let shown = null;
   const tick = async () => {
@@ -50,7 +50,7 @@ export function watchProgressMap(todoId, place, live) {
       if (latest !== shown) {
         shown = latest;
         const nodes = renderProgressMap(payload, todoId, view);
-        if (section) redraw(section, nodes);
+        if (section) section.replaceChildren(...nodes);
         else {
           section = element("div", "pm-section");
           section.append(...nodes);
@@ -66,16 +66,9 @@ export function watchProgressMap(todoId, place, live) {
   tick();
 }
 
-function redraw(section, nodes) {
-  const left = section.querySelector(".pm-scroll")?.scrollLeft ?? 0;
-  section.replaceChildren(...nodes);
-  const scroller = section.querySelector(".pm-scroll");
-  if (scroller) scroller.scrollLeft = left;
-}
-
 // 머리(진행률·전환 버튼) + 지도. 단계가 없으면 제목과 미수립 표시만
-// view: 다시 그려도 이어 갈 화면 선택 { itemLinks }
-export function renderProgressMap(payload, todoId, view = { itemLinks: false }) {
+// view: 다시 그려도 이어 갈 화면 선택 { itemLinks, left: 가로 스크롤(null 이면 아직 안 정함) }
+export function renderProgressMap(payload, todoId, view = { itemLinks: false, left: null }) {
   if (!payload?.stages?.length) return [emptyHead()];
   const layout = layoutMap(payload);
   const canvas = element("div", "pm-canvas");
@@ -88,8 +81,19 @@ export function renderProgressMap(payload, todoId, view = { itemLinks: false }) 
   // 오른쪽에 더 있으면 흐림
   const more = () =>
     scroller.classList.toggle("pm-more", scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1);
-  scroller.addEventListener("scroll", more);
-  if (globalThis.ResizeObserver) new ResizeObserver(more).observe(scroller);
+  scroller.addEventListener("scroll", () => {
+    view.left = scroller.scrollLeft;
+    more();
+  });
+  // 폭이 생기는 때(처음 붙음·다시 그림·숨었다 나옴)마다 위치를 맞춤 — 폭이 없으면 scrollLeft 가 안 먹음
+  let shown = false;
+  const fit = () => {
+    const visible = scroller.clientWidth > 0;
+    if (visible && !shown) scroller.scrollLeft = view.left ?? startLeft(layout.cards);
+    shown = visible;
+    more();
+  };
+  if (globalThis.ResizeObserver) new ResizeObserver(fit).observe(scroller);
   return [head(payload, svg, view), scroller];
 }
 

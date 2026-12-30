@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { bootKorean } from "./i18n_boot.mjs";
 
 await bootKorean();
-const { layoutMap, cardHeight, ARROW, CARD_GAP, CARD_W, COL_GAP, MARGIN } = await import("../static/js/progress-map-layout.js");
+const { layoutMap, cardHeight, ARROW, CARD_GAP, CARD_W, COL_GAP, MARGIN, startLeft } = await import("../static/js/progress-map-layout.js");
 const { executorLabel, itemView, renderProgressMap, watchProgressMap } = await import("../static/js/progress-map.js");
 
 const item = (id, col, extra = {}) => ({ id, title: `항목 ${id}`, status: "todo", col, runs: [], asks: [], ...extra });
@@ -97,6 +97,18 @@ for (const edges of [[[1, 2], [2, 3]], [[1, 2], [4, 3]]]) {
   assert.equal(new Set(layout.cards.map((c) => c.key)).size, layout.cards.length);
   assert.equal(layout.cards.length, 3);
   [...layout.cardEdges, ...layout.itemEdges].forEach((edge) => assert.ok(rising(xs(edge.d)), edge.d));
+}
+
+{
+  // 처음 위치 — 진행 중 카드 왼쪽에 앞 카드가 반쯤. 진행 중이 없으면 안 끝난 첫 카드, 다 끝났으면 맨 앞
+  const at = (...statuses) => startLeft(statuses.map((status, slot) => ({
+    x: MARGIN + slot * (CARD_W + COL_GAP), items: [item(slot, slot, { status })],
+  })));
+  const before = (slot) => MARGIN + slot * (CARD_W + COL_GAP) - COL_GAP - CARD_W / 2;
+  assert.equal(at("done", "todo", "doing", "doing"), before(2));
+  assert.equal(at("done", "skipped", "pending_decision", "todo"), before(2));
+  assert.equal(at("doing", "todo"), 0);
+  assert.equal(at("done", "done", "done"), 0);
 }
 
 {
