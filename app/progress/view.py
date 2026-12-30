@@ -1,6 +1,5 @@
 """진행 지도 파생 값. 저장하지 않고 계산만"""
 from collections import defaultdict
-from itertools import combinations
 
 from app.progress.asks import PENDING
 from app.progress.plan import INTERRUPTED, PLANNER_ITEM, PLANNER_STAGE
@@ -8,7 +7,6 @@ from app.progress.plan import INTERRUPTED, PLANNER_ITEM, PLANNER_STAGE
 FINISHED_ITEM_STATUSES = ("done", "failed", "skipped")
 WAITING = "waiting"  # 조건 대기 — planner 가 확인해 done
 ATTEMPT_PURPOSES = ("primary", "retry")
-NOT_READY = object()  # 선행 항목이 아직 안 끝남
 RUN_KEYS = ("id", "purpose", "status", "executor", "provider", "model", "session_id", "agent_ref",
             "result", "fail_reason", "done_count", "started_at", "completed_at")
 
@@ -59,7 +57,7 @@ def stage_times(con, stage_id):
 
 
 def map_payload(con, todo_id):
-    """진행 지도 화면 데이터 — 단계 × 실행 주체 카드, 선행 화살표, 놓친 병렬"""
+    """진행 지도 화면 데이터 — 단계 × 실행 주체 카드, 선행 화살표"""
     snap = _load(con, todo_id)
     cols = _columns(snap)
     overall = _progress([snap.status[i] for i in snap.items])
@@ -70,7 +68,6 @@ def map_payload(con, todo_id):
         "progress": overall,
         "stages": stages,
         "edges": [[before, after] for after, befores in sorted(snap.after.items()) for before in sorted(befores)],
-        "missed_parallel": _missed_parallel(snap),
         "needs_close": bool(overall["total"]) and overall["done"] == overall["total"]
         and (todo is None or todo["status"] != "done"),
     }
@@ -263,47 +260,3 @@ def _ask_payload(con, row):
     ask["options"] = [dict(r) for r in con.execute(
         "SELECT id, seq, label, detail, recommended FROM ask_options WHERE ask_id=? ORDER BY seq", (row["id"],))]
     return ask
-
-
-def _missed_parallel(snap):
-    """같은 때 시작 가능했는데 수행 시간이 겹치지 않은 항목 쌍. 선행 미완료 항목 제외"""
-    spans = {i: _span(snap.runs[i]) for i in snap.items}
-    candidates = [i for i in sorted(snap.items) if spans[i]]
-    ready = {i: _ready_at(snap, i) for i in candidates}
-    ancestors = {i: _ancestors(snap, i) for i in candidates}
-    pairs = []
-    for a, b in combinations(candidates, 2):
-        if ready[a] is NOT_READY or ready[a] != ready[b]:
-            continue
-        if a in ancestors[b] or b in ancestors[a]:
-            continue
-        if spans[a][1] <= spans[b][0] or spans[b][1] <= spans[a][0]:
-            pairs.append([a, b])
-    return pairs
-
-
-def _span(runs):
-    """primary/retry 수행 (최초 시작, 마지막 끝). 끝나지 않았으면 None"""
-    attempts = [run for run in runs if run["purpose"] in ATTEMPT_PURPOSES and run["started_at"]]
-    if not attempts or any(run["completed_at"] is None for run in attempts):
-        return None
-    return (min(run["started_at"] for run in attempts), max(run["completed_at"] for run in attempts))
-
-
-def _ready_at(snap, item_id):
-    """시작 가능 시각 — 선행 항목의 마지막 끝 시각, 선행 없으면 None, 선행이 안 끝났으면 NOT_READY"""
-    befores = snap.after[item_id]
-    if any(snap.status[before] not in FINISHED_ITEM_STATUSES for before in befores):
-        return NOT_READY
-    spans = [_span(snap.runs[before]) for before in befores]
-    return max((span[1] for span in spans if span), default=None)
-
-
-def _ancestors(snap, item_id):
-    seen, stack = set(), list(snap.after[item_id])
-    while stack:
-        node = stack.pop()
-        if node not in seen:
-            seen.add(node)
-            stack.extend(snap.after[node])
-    return seen

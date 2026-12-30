@@ -1,4 +1,4 @@
-// 진행 지도 배치·표시 검사 — 레인·열·충돌 줄·카드 화살표 중복 제거·상태 배지·병렬 가능 표시
+// 진행 지도 배치·표시 검사 — 레인·열·충돌 줄·카드 화살표 중복 제거·상태 배지
 // 실행: node tests/progress_map_check.mjs (tests/test_progress_map_ui.py 가 부른다)
 import assert from "node:assert/strict";
 import { bootKorean } from "./i18n_boot.mjs";
@@ -21,7 +21,6 @@ const payload = {
     { id: 4, category: "docs", title: "문서", progress: {}, cards: [card("session", 7, [item(6, 0)])] },
   ],
   edges: [[1, 3], [2, 3], [3, 4], [3, 5]],
-  missed_parallel: [[1, 2]],
   needs_close: false,
 };
 
@@ -105,10 +104,10 @@ const payload = {
 }
 
 {
-  const failed = itemView(item(1, 0, { status: "failed", reason: "403 차단", target_count: 3, done_count: 1 }), new Set([1]));
+  const failed = itemView(item(1, 0, { status: "failed", reason: "403 차단", target_count: 3, done_count: 1 }));
   assert.equal(failed.badge, "실패");
   assert.equal(failed.sub, "1/3건 · 403 차단");
-  assert.deepEqual(failed.marks, ["병렬 가능했음"]);
+  assert.deepEqual(failed.marks, []);
   const waiting = itemView(item(2, 0, { status: "pending_decision", asks: [{ status: "open", question: "어느 쪽?" }] }));
   assert.equal(waiting.badge, "결정 대기");
   assert.equal(waiting.sub, "어느 쪽?");
