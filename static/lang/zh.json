@@ -685,7 +685,6 @@
   "progressMap.empty": "未制定",
   "progressMap.progress": "{done}/{total} 已结束 · {percent}%",
   "progressMap.needsClose": "需要标记完成",
-  "progressMap.missedParallel": "本可并行",
   "progressMap.interrupted": "已中断（会话关闭）",
   "progressMap.itemLinks": "按条目连接",
   "progressMap.cardLinks": "按卡片连接",

@@ -26,10 +26,6 @@ class ViewTest(unittest.TestCase):
         start_run(self.con, run_id, executor="session", session_id=session or self.session)
         finish_run(self.con, run_id, status, fail_reason="x" if status == "failed" else None)
 
-    def set_span(self, run_id, start, end):
-        self.con.execute("UPDATE stage_item_runs SET started_at=?, completed_at=? WHERE id=?", (start, end, run_id))
-        self.con.commit()
-
     def test_progress_drops_when_item_added(self):
         out = register_plan(self.con, self.todo, build({"key": "a", "title": "A"}, {"key": "b", "title": "B"}))
         self.run_item(out["run_ids"][0])
@@ -104,47 +100,8 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(sorted((c["worker"] or "", len(c["items"])) for c in cards),
                          [("", 1), ("session", 1), ("session", 1)])
 
-    def test_missed_parallel_detected(self):
-        out = register_plan(self.con, self.todo, [{"category": "research", "title": "조사", "items": [
-            {"key": "g", "title": "구글"}, {"key": "t", "title": "스레드"}]}])
-        g, t = out["run_ids"]
-        self.run_item(g)
-        self.run_item(t)
-        self.set_span(g, "2026-12-20T00:00:00+00:00", "2026-12-20T01:00:00+00:00")
-        self.set_span(t, "2026-12-20T01:00:00+00:00", "2026-12-20T02:00:00+00:00")
-        ids = out["item_ids"]
-        self.assertEqual(map_payload(self.con, self.todo)["missed_parallel"], [[ids["g"], ids["t"]]])
-
-    def test_items_after_unfinished_item_are_not_missed_parallel(self):
-        out = register_plan(self.con, self.todo, build(
-            {"key": "p", "title": "P"}, {"key": "b", "title": "B", "after": ["p"]}, {"key": "c", "title": "C", "after": ["p"]}))
-        _, b, c = out["run_ids"]
-        self.run_item(b)
-        self.run_item(c)
-        self.set_span(b, "2026-12-20T00:00:00+00:00", "2026-12-20T01:00:00+00:00")
-        self.set_span(c, "2026-12-20T01:00:00+00:00", "2026-12-20T02:00:00+00:00")
-        self.assertEqual(map_payload(self.con, self.todo)["missed_parallel"], [])
-
-    def test_planning_item_is_not_missed_parallel(self):
-        planning = claim(self.con, self.session, self.todo)
-        finish_run(self.con, planning, "done")
-        out = register_plan(self.con, self.todo, build({"title": "A"}))
-        self.run_item(out["run_ids"][0])
-        self.set_span(planning, "2026-12-20T00:00:00+00:00", "2026-12-20T01:00:00+00:00")
-        self.set_span(out["run_ids"][0], "2026-12-20T01:00:00+00:00", "2026-12-20T02:00:00+00:00")
-        self.assertEqual(map_payload(self.con, self.todo)["missed_parallel"], [])
-
     def test_stage_times_of_missing_stage_is_none(self):
         self.assertIsNone(stage_times(self.con, 9999))
-
-    def test_dependent_items_are_not_missed_parallel(self):
-        out = register_plan(self.con, self.todo, build({"key": "a", "title": "A"}, {"key": "b", "title": "B", "after": ["a"]}))
-        a, b = out["run_ids"]
-        self.run_item(a)
-        self.run_item(b)
-        self.set_span(a, "2026-12-20T00:00:00+00:00", "2026-12-20T01:00:00+00:00")
-        self.set_span(b, "2026-12-20T01:00:00+00:00", "2026-12-20T02:00:00+00:00")
-        self.assertEqual(map_payload(self.con, self.todo)["missed_parallel"], [])
 
     def test_pending_ask_overrides_doing(self):
         run = claim(self.con, self.session, self.todo)

@@ -133,7 +133,6 @@ CREATE TABLE ask_options(
 | 단계 시작·종료 | 세부 할일 수행의 최소 `started_at` · 모두 끝났을 때 최대 `completed_at` |
 | 진행률 | 끝난(완료·실패·건너뜀) 세부 할일 / 전체 세부 할일. 할일 단위와 단계 단위 둘 다 |
 | 지도의 열(시간) | 선행 관계의 가장 긴 경로 길이 |
-| "병렬로 할 수 있었는데 순서대로 함" | 동시에 시작 가능했던 두 항목의 수행 시간이 겹치지 않음 |
 | 교차 검증 | 한 항목에 `cross_check` 수행이 있음. 결과가 다르면 `item_asks`(decision)를 만든다 |
 | 조사 누락 | `done_count < target_count` 인데 done |
 

@@ -78,12 +78,11 @@ function redraw(section, nodes) {
 export function renderProgressMap(payload, todoId, view = { itemLinks: false }) {
   if (!payload?.stages?.length) return [emptyHead()];
   const layout = layoutMap(payload);
-  const missed = new Set((payload.missed_parallel ?? []).flat());
   const canvas = element("div", "pm-canvas");
   canvas.style.width = `${layout.width}px`;
   canvas.style.height = `${layout.height}px`;
   const svg = edgeLayer(layout, `pm-arrow-${todoId}`);
-  canvas.append(svg, ...layout.cards.map((c) => cardNode(c, missed)));
+  canvas.append(svg, ...layout.cards.map(cardNode));
   const scroller = element("div", "pm-scroll");
   scroller.append(canvas);
   // 오른쪽에 더 있으면 흐림
@@ -157,7 +156,7 @@ function edgeLayer(layout, markerId) {
   return svg;
 }
 
-function cardNode(c, missed) {
+function cardNode(c) {
   const node = element("div", "pm-card");
   Object.assign(node.style, { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w}px`, height: `${c.h}px` });
   const top = element("div", "pm-card-head");
@@ -168,7 +167,7 @@ function cardNode(c, missed) {
   top.append(stageIcon(c.stage.progress), name, element("span", `pm-who ${c.card.executor ?? "none"}`, executorLabel(c.card)));
   node.append(top);
   c.items.forEach((item, index) => {
-    const row = itemNode(itemView(item, missed));
+    const row = itemNode(itemView(item));
     row.style.height = `${ROW_H}px`;
     if (index) row.style.marginTop = `${ROW_GAP}px`;
     node.append(row);
@@ -218,7 +217,7 @@ export function executorLabel(card) {
 }
 
 // 항목 줄 내용 — 배지·보조 줄·표시·수행 칩
-export function itemView(item, missed = new Set()) {
+export function itemView(item) {
   const count = item.target_count != null
     ? t("progressMap.count", { done: item.done_count ?? 0, target: item.target_count })
     : null;
@@ -231,10 +230,7 @@ export function itemView(item, missed = new Set()) {
     status: item.status,
     badge: STATUSES[item.status] ?? item.status,
     sub,
-    marks: [
-      item.interrupted && t("progressMap.interrupted"),
-      missed.has(item.id) && t("progressMap.missedParallel"),
-    ].filter(Boolean),
+    marks: item.interrupted ? [t("progressMap.interrupted")] : [],
     runs: multi ? runs.map((run) => ({ status: run.status, label: runLabel(run) })) : [],
   };
 }

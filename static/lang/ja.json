@@ -685,7 +685,6 @@
   "progressMap.empty": "未策定",
   "progressMap.progress": "{done}/{total} 完了 · {percent}%",
   "progressMap.needsClose": "完了処理が必要",
-  "progressMap.missedParallel": "並列で実行できた",
   "progressMap.interrupted": "中断 (セッション終了)",
   "progressMap.itemLinks": "項目単位の接続",
   "progressMap.cardLinks": "カード単位の接続",
