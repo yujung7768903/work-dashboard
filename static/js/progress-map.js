@@ -1,7 +1,7 @@
 // 진행 지도 그리기 — 할일 상세 개요 탭 맨 위. 배치는 progress-map-layout.js
 import * as api from "./api.js";
 import { t } from "./i18n.js";
-import { HEAD_H, ROW_GAP, ROW_H, layoutMap } from "./progress-map-layout.js";
+import { ARROW, HEAD_H, ROW_GAP, ROW_H, layoutMap } from "./progress-map-layout.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SESSION_KEY_CHARS = 8;
@@ -135,7 +135,11 @@ function edgeLayer(layout, markerId) {
   svg.setAttribute("height", layout.height);
   const defs = document.createElementNS(SVG_NS, "defs");
   const marker = document.createElementNS(SVG_NS, "marker");
-  Object.entries({ id: markerId, viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto" })
+  // 선이 끝나는 곳이 화살촉 밑변(refX 0). 크기는 선 굵기와 무관하게 ARROW
+  Object.entries({
+    id: markerId, viewBox: "0 0 8 8", refX: "0", refY: "4",
+    markerWidth: ARROW, markerHeight: ARROW, markerUnits: "userSpaceOnUse", orient: "auto",
+  })
     .forEach(([key, value]) => marker.setAttribute(key, value));
   const tip = document.createElementNS(SVG_NS, "path");
   tip.setAttribute("d", "M0 0 8 4 0 8z");
