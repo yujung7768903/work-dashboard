@@ -9,9 +9,10 @@ from unittest import mock
 import dash
 from app import progress, tracking
 from app.repositories import todos as todo_repo
+from app.tasks import manage
 from app.ranking import contexts as ranking_contexts
 from app.tracking import tracker
-from tests.support import temp_db, temp_db_path
+from tests.support import manager_home, temp_db, temp_db_path
 
 T = "2026-12-20T01:00:00+00:00"
 REPO = "/tmp/no-such-repo"
@@ -44,6 +45,7 @@ def merged(number, head="worktree-x", at="2026-12-20T02:00:00Z", sha="abc1234"):
 
 class TrackerTest(unittest.TestCase):
     def setUp(self):
+        manager_home(self)
         self.con = temp_db()
         self.sid = self.con.execute(
             "INSERT INTO sessions(claude_session_id, cwd, git_branch, started_at, last_seen_at) VALUES(?,?,?,?,?)",
@@ -204,6 +206,92 @@ class TrackerTest(unittest.TestCase):
         rows = tracking.take_unreported(self.con)
         self.assertEqual([(r["todo_id"], r["kind"]) for r in rows], [(tid, "jira"), (other, "report")])
         self.assertEqual(tracking.take_unreported(self.con), [])
+
+
+class ItemsEvidenceTest(unittest.TestCase):
+    """세부 할일 모두 완료 근거 — 그 할일의 일이 끝난 것만"""
+
+    def setUp(self):
+        self.con = temp_db()
+        self.tid = todo_repo.create(self.con, "작업 대시보드")["id"]
+        self.sids = {sid: self.con.execute(
+            "INSERT INTO sessions(claude_session_id, started_at, last_seen_at) VALUES(?,?,?)", (sid, T, T)).lastrowid
+            for sid in ("own", "lookup")}
+        self.con.commit()
+        manager_home(self, ("own", self.tid, 0), ("lookup", self.tid, 1))
+
+    def _finish_item(self, sid, at=T, tid=None):
+        plan = progress.register_plan(self.con, tid or self.tid,
+                                      [{"category": "build", "title": "구현", "items": [{"title": "a"}]}])
+        run = plan["run_ids"][0]
+        progress.start_run(self.con, run, session_id=self.sids[sid], executor="session")
+        progress.finish_run(self.con, run, "done")
+        self.con.execute("UPDATE stage_item_runs SET completed_at=? WHERE id=?", (at, run))
+        self.con.commit()
+
+    def _closed(self):
+        return [(c["todo_id"], c["evidence"]) for c in tracking.track(self.con, FakeGh())]
+
+    def test_open_descendant_keeps_group_open(self):
+        child = todo_repo.create(self.con, "하위", parent_id=self.tid)["id"]
+        grandchild = todo_repo.create(self.con, "하위의 하위", parent_id=child)["id"]
+        self._finish_item("own")
+        self.assertEqual(self._closed(), [])
+        progress.set_status(self.con, child, "done")
+        self.assertEqual(self._closed(), [])
+        progress.set_status(self.con, grandchild, "invalid")
+        self.assertEqual(self._closed(), [(self.tid, "세부 할일 1개 모두 완료")])
+
+    def test_lookup_helper_items_are_not_evidence(self):
+        self._finish_item("lookup")
+        self.assertEqual(self._closed(), [])
+        self._finish_item("own")
+        self.assertEqual(self._closed(), [(self.tid, "세부 할일 2개 모두 완료")])
+
+    def test_lookup_helper_closes_the_todo_made_for_it(self):
+        manager_home(self, ("lookup", None, 1))
+        self._finish_item("lookup")
+        self.assertEqual(self._closed(), [(self.tid, "세부 할일 1개 모두 완료")])
+
+    def test_unreadable_manager_db_skips_items_only(self):
+        home = manager_home(self)
+        with open(os.path.join(home, "state", "manager.db"), "w") as handle:
+            handle.write("깨진 파일" * 200)
+        self._finish_item("own")
+        self.con.execute("UPDATE todos SET mgr_open_target=? WHERE id=?",
+                         (f"https://github.com/{SLUG}/pull/7", todo_repo.create(self.con, "PR 일")["id"]))
+        self.con.commit()
+        with self.assertLogs(tracker.log, "ERROR"):
+            closed = tracking.track(self.con, FakeGh([merged(7)]))
+        self.assertEqual([c["kind"] for c in closed], ["merged"])
+
+    def test_reopened_todo_needs_newly_finished_item(self):
+        self._finish_item("own")
+        self.assertEqual(len(self._closed()), 1)
+        manage.reopen(self.con, self.tid, "아직 안 끝남")
+        self.assertEqual(self._closed(), [])
+        self._finish_item("own", at="2099-01-01T00:00:00+00:00")
+        self.assertEqual(self._closed(), [(self.tid, "세부 할일 2개 모두 완료")])
+
+    def test_reopen_after_user_done_or_status_edit_counts(self):
+        self._finish_item("own")
+        progress.set_status(self.con, self.tid, "done")
+        todo_repo.update(self.con, self.tid, status="doing")
+        self.assertEqual(self._closed(), [])
+
+    def test_fix_request_on_waiting_confirm_counts(self):
+        self._finish_item("own")
+        progress.open_ask(self.con, self.tid, "confirm", "끝났나요")
+        manage.reopen(self.con, self.tid, "색을 고칠 것")
+        self.assertEqual(self._closed(), [])
+
+    def test_reopen_before_the_stamp_existed_uses_last_closure(self):
+        self._finish_item("own")
+        self._closed()
+        progress.set_status(self.con, self.tid, "doing")
+        self.con.execute("UPDATE todos SET reopened_at=NULL")
+        self.con.commit()
+        self.assertEqual(self._closed(), [])
 
 
 class PrereqTest(unittest.TestCase):

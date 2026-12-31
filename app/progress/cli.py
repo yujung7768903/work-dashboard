@@ -1,11 +1,13 @@
 """dash.py plan 하위 명령. 파싱·위임·출력만"""
 import json
 import os
+import sqlite3
 import sys
 
 from app import progress
 from app.constants import SESSION_ID_ENV
 from app.errors import Validation
+from app.manager import lookups
 from app.progress import PlanError
 from app.progress.asks import ASK_KINDS
 from app.repositories import sessions as session_repo
@@ -96,6 +98,9 @@ def _show(con, args):
 
 def _add(con, args):
     todo_repo.get(con, args.todo_id)
+    if _is_task_lookup():
+        raise Validation(f"조회 보조(spawn --lookup)는 할일 {args.todo_id} 에 단계를 등록하지 않음"
+                         " — 계획 없이 조회하고 결과만 보고")
     stages = _read_plan(args.source)
     result = progress.register_plan(con, args.todo_id, stages, session_id=_session_row(con))
     print(f"계획 등록: 단계 {len(result['stage_ids'])} · 항목 {len(result['item_ids'])}")
@@ -165,6 +170,14 @@ def _read_plan(source):
     except (OSError, json.JSONDecodeError) as error:
         raise Validation(f"계획 JSON 을 읽지 못함: {error}") from error
     return data.get("stages") if isinstance(data, dict) else data
+
+
+def _is_task_lookup():
+    """부른 세션이 상위 할일에 붙은 조회 보조인가. 매니저 DB 를 못 읽으면 막지 않음 — 닫기는 tracker 가 거름"""
+    try:
+        return os.environ.get(SESSION_ID_ENV) in lookups.task_lookup_sessions()
+    except sqlite3.Error:
+        return False
 
 
 def _session_row(con):

@@ -2,11 +2,13 @@
 import os
 import random
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
-from app.constants import TEST_SERVER_PORTS
+from app.constants import MANAGER_HOME_ENV, TEST_SERVER_PORTS
 from app.db import connect
 
 LISTENING_SERVER = (
@@ -39,6 +41,21 @@ def temp_db_path():
 def temp_db(path=None):
     """임시 파일 DB 연결. 같은 경로를 다시 주면 재연결"""
     return connect(path or temp_db_path())
+
+
+def manager_home(case, *helpers):
+    """보조 기록(세션 id, 맡긴 할일 id, 조회 여부)만 있는 임시 매니저 폴더를 이 테스트의 매니저로"""
+    home = tempfile.mkdtemp()
+    os.makedirs(os.path.join(home, "state"))
+    con = sqlite3.connect(os.path.join(home, "state", "manager.db"))
+    con.execute("CREATE TABLE helper_sessions(session_id TEXT PRIMARY KEY, task_id INTEGER, lookup INTEGER NOT NULL)")
+    con.executemany("INSERT INTO helper_sessions VALUES (?,?,?)", helpers)
+    con.commit()
+    con.close()
+    env = mock.patch.dict(os.environ, {MANAGER_HOME_ENV: home})
+    env.start()
+    case.addCleanup(env.stop)
+    return home
 
 
 def serve(root, case, *flags, port=0):

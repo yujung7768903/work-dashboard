@@ -3,6 +3,7 @@
 - 근거: 병합(merged) · 운영 배포(deployed) · 보조 완료 보고(report) · Jira 완료(jira) · 세부 할일 모두 완료(items)
 - 운영 배포 워크플로가 있는 저장소는 배포까지 끝나야 끝남, 그 밖은 병합이면 끝남
 - 걸린 PR 이 하나라도 열려 있거나 머지 없이 닫혔거나, 병합이 그 할일의 마지막 수행 시작보다 앞이면 닫지 않음
+- 세부 할일 근거는 하위 할일이 모두 끝났고, 조회 보조가 아닌 세션이 끝낸 것이 있고, 다시 연 할일이면 그 뒤에 끝낸 것이 있을 때만
 - 열린 할일을 둘 이상 맡은 세션의 PR·브랜치는 근거로 쓰지 않음 — 할일에 직접 걸린 PR 만
 - planner 의 답을 기다리는 요청이 있으면 닫지 않음
 - 열린 확인 질문이 있으면 근거로 질문이 해소되는지 모델에 한 번 물음. 아니면 맥락에 한 줄, 호출 실패면 그대로
@@ -12,12 +13,14 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import subprocess
 from datetime import datetime, timezone
 
 from app import evidence as refs
 from app import progress
 from app.db import meta_get, meta_set, now
+from app.manager import lookups
 from app.planner import requests
 from app.progress.plan import PLANNER_ITEM, PLANNER_STAGE
 from app.ranking import contexts
@@ -112,13 +115,13 @@ def close_jira(con, done_keys):
 
 def track(con, gh=github, ask_fn=None):
     """열린 할일마다 끝남 근거를 찾아 닫음 → 닫은 [{todo_id, kind, evidence}]"""
-    out, shared = [], shared_sessions(con)
+    out, shared, lookup_sessions = [], shared_sessions(con), _lookup_sessions()
     for row in con.execute(
             f"SELECT id, mgr_open_target FROM todos WHERE {OPEN} AND COALESCE(role, '') = '' ORDER BY id").fetchall():
         if requests.has_open(con, row["id"]):
             continue
         try:
-            found = items_done(con, row["id"]) or merge_evidence(con, row, gh, shared)
+            found = items_done(con, row["id"], lookup_sessions) or merge_evidence(con, row, gh, shared)
             if found and _resolves(con, row["id"], found[1], ask_fn):
                 closed = _closed(con, row["id"], *found)
                 if closed:
@@ -221,15 +224,52 @@ def _resolves(con, todo_id, evidence, ask_fn):
     return True
 
 
-def items_done(con, todo_id):
-    """계획 항목을 뺀 세부 할일이 모두 done·skipped 이고 done 이 하나 이상 → ('items', 근거)"""
+def items_done(con, todo_id, lookup_sessions=frozenset()):
+    """계획 항목을 뺀 세부 할일이 모두 done·skipped 이고 이 할일의 진행으로 볼 done 이 하나 이상 → ('items', 근거)
+    lookup_sessions: 조회 보조 세션, None(모름)이면 판정 안 함"""
+    if lookup_sessions is None or _has_open_descendant(con, todo_id):
+        return None
     ids = [r[0] for r in con.execute(
         "SELECT i.id FROM stage_items i JOIN todo_stages s ON s.id = i.stage_id WHERE s.todo_id=? AND s.is_record=0"
         " AND NOT (s.category_code=? AND s.title=? AND i.title=?)", (todo_id, *PLANNER_STAGE, PLANNER_ITEM))]
     statuses = [progress.item_status(con, i) for i in ids]
-    if statuses and "done" in statuses and set(statuses) <= {"done", "skipped"}:
-        return "items", f"세부 할일 {len(statuses)}개 모두 완료"
-    return None
+    if "done" not in statuses or not set(statuses) <= {"done", "skipped"}:
+        return None
+    if not _has_own_progress(con, todo_id, ids, lookup_sessions):
+        return None
+    return "items", f"세부 할일 {len(statuses)}개 모두 완료"
+
+
+def _has_open_descendant(con, todo_id):
+    return con.execute(
+        "WITH RECURSIVE below(id) AS (SELECT id FROM todos WHERE parent_id=?"
+        " UNION SELECT t.id FROM todos t JOIN below b ON t.parent_id = b.id)"
+        f" SELECT 1 FROM todos WHERE id IN below AND {OPEN} LIMIT 1", (todo_id,)).fetchone() is not None
+
+
+def _has_own_progress(con, todo_id, item_ids, lookup_sessions):
+    """조회 보조가 아닌 쪽이 끝낸 수행이 있나. 다시 연 할일이면 그 시각 뒤의 것만"""
+    reopened = _reopened_at(con, todo_id)
+    runs = con.execute(
+        "SELECT r.completed_at, x.claude_session_id FROM stage_item_runs r LEFT JOIN sessions x ON x.id = r.session_id"
+        f" WHERE r.status='done' AND r.item_id IN ({','.join('?' * len(item_ids))})", item_ids)
+    return any(sid not in lookup_sessions and (reopened is None or at > reopened) for at, sid in runs)
+
+
+def _reopened_at(con, todo_id):
+    """다시 연 시각, 없으면 None. 시각 칸이 생기기 전에 다시 연 할일은 마지막 닫힘 시각으로 대신함"""
+    return con.execute(
+        "SELECT MAX(at) FROM (SELECT reopened_at AS at FROM todos WHERE id=?"
+        " UNION ALL SELECT created_at FROM todo_closures WHERE todo_id=?)", (todo_id, todo_id)).fetchone()[0]
+
+
+def _lookup_sessions():
+    """조회 보조 세션 집합, 매니저 DB 를 못 읽으면 None"""
+    try:
+        return lookups.task_lookup_sessions()
+    except sqlite3.Error:
+        log.exception("매니저 보조 기록을 못 읽음 → 이번에는 세부 할일 근거로 닫지 않음")
+        return None
 
 
 def shared_sessions(con):

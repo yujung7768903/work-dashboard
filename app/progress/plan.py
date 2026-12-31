@@ -49,9 +49,9 @@ def register_plan(con, todo_id, stages, session_id=None):
     return {"stage_ids": stage_ids, "item_ids": item_ids, "run_ids": run_ids}
 
 
-def claim(con, session_id, todo_id, cwd=None):
+def claim(con, session_id, todo_id, cwd=None, as_planner=True):
     """세션이 할일을 맡음 → 그 세션의 수행 id. 이미 맡았으면 기존 행.
-    살아 있는 planner 가 없으면 planner 로, 있으면 참여 기록으로 맡음"""
+    살아 있는 planner 가 없으면 planner 로, 있거나 as_planner=False(조회 보조)면 참여 기록으로 맡음"""
     with write(con):
         existing = con.execute(
             "SELECT r.id FROM stage_item_runs r JOIN stage_items i ON i.id = r.item_id"
@@ -62,11 +62,11 @@ def claim(con, session_id, todo_id, cwd=None):
         ).fetchone()
         if existing:
             return existing[0]
-        if live_planner(con, todo_id) is None:
+        if as_planner and live_planner(con, todo_id) is None:
             _retire_planners(con, todo_id)
             item_id = _planner_item(con, todo_id)
         else:
-            # 다른 세션이 planner — 세부 할일을 함부로 잡지 않고 지도에 안 보이는 참여 기록으로만 잇는다
+            # planner 가 아님 — 세부 할일을 함부로 잡지 않고 지도에 안 보이는 참여 기록으로만 잇는다
             item_id = _find_or_create_item(con, todo_id, RECORD_STAGE, JOIN_ITEM, is_record=1)
         stamp = now()
         return con.execute(

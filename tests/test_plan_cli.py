@@ -13,7 +13,7 @@ from app.constants import DB_PATH_ENV, SESSION_ID_ENV
 from app.db import connect
 from app.repositories import sessions as session_repo
 from app.repositories import todos as todo_repo
-from tests.support import temp_db_path
+from tests.support import manager_home, temp_db_path
 
 PLAN = [
     {"category": "research", "title": "출처 조사", "items": [
@@ -32,6 +32,7 @@ class PlanCliTest(unittest.TestCase):
         os.environ[SESSION_ID_ENV] = "plan-sess"
         self.addCleanup(os.environ.pop, DB_PATH_ENV, None)
         self.addCleanup(os.environ.pop, SESSION_ID_ENV, None)
+        manager_home(self)
         self.con = connect()
         self.todo = todo_repo.create(self.con, "시장 조사")["id"]
         self.session = session_repo.register(self.con, "plan-sess")["id"]
@@ -60,6 +61,13 @@ class PlanCliTest(unittest.TestCase):
         owner = self.con.execute(
             "SELECT session_id FROM stage_item_runs WHERE id=?", (runs[items["네이버 뉴스"]],)).fetchone()[0]
         self.assertEqual(owner, self.session)
+
+    def test_add_refused_for_lookup_helper_of_a_task(self):
+        manager_home(self, ("plan-sess", self.todo, 1))
+        code, _, err = self.run_cli("add", self.todo, "--json", "-", stdin=json.dumps(PLAN))
+        self.assertNotEqual(code, 0)
+        self.assertIn("조회 보조", err)
+        self.assertEqual(self.ids(), ({}, {}))
 
     def test_add_from_file_accepts_stages_object(self):
         path = os.path.join(tempfile.mkdtemp(), "plan.json")

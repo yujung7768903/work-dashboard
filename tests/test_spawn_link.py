@@ -89,6 +89,14 @@ class UnifiedSpawnTest(unittest.TestCase):
         self.assertEqual(todo["status"], STATUS_DOING)
         self.assertEqual([(r["status"], r["todo_id"]) for r in self._runs("helper-1")], [("running", self.task["id"])])
 
+    def test_lookup_helper_joins_without_becoming_planner(self):
+        from app import planner, progress
+
+        spawn_link.on_spawn(self.con, "helper-1", "보조2 | 지도 캡처", None, self.task["id"], lookup=True)
+        self.assertEqual([(r["status"], r["todo_id"]) for r in self._runs("helper-1")], [("running", self.task["id"])])
+        self.assertIsNone(progress.live_planner(self.con, self.task["id"]))
+        self.assertEqual(planner.pending_guide(self.con, "helper-1"), "")
+
     def test_spawn_with_item_starts_its_planned_run(self):
         from app.progress import register_plan
 

@@ -302,6 +302,7 @@ def reopen(con, todo_id, fix, via=VIA_MANAGER):
     if not _answer_open(con, todo_id, text, via, status="doing", kinds=USER_ASK_KINDS):
         _record(con, todo_id, text, via, "수정 요청")
         progress.set_status(con, todo_id, "doing")
+    progress.mark_reopened(con, todo_id)
 
 
 def answer(con, todo_id, text, choice=None, via=VIA_MANAGER):
