@@ -1344,10 +1344,10 @@ def manager_tasks_view_sql():
 
 
 def _add_manager_task_columns(con):
-    """매니저 할일 칸(mgr_*)·출처(origin)·옛 매니저 id(legacy_task_id)·행 종류(role)와 뷰 manager_tasks.
+    """매니저 할일 칸(mgr_*)·출처(origin)·옛 매니저 id(legacy_task_id)·행 종류(role)·다시 연 시각(reopened_at)과 뷰 manager_tasks.
     mgr_title 은 대시보드 일감과 합쳐진 행에서 매니저가 물은 제목이다(일감 제목 title 은 그대로 둔다)"""
     columns = {row["name"] for row in con.execute("PRAGMA table_info(todos)")}
-    wanted = [*manager_task_columns().values(), "mgr_title", "origin", "legacy_task_id", "role"]
+    wanted = [*manager_task_columns().values(), "mgr_title", "origin", "legacy_task_id", "role", "reopened_at"]
     for name in wanted:
         if name not in columns:
             kind = "INTEGER" if name == "legacy_task_id" else "TEXT"

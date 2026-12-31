@@ -107,6 +107,12 @@ def set_status(con, todo_id, status):
             _change(con, todo_id, status)
 
 
+def mark_reopened(con, todo_id):
+    """끝났다는 보고를 사용자가 되돌림 → 다시 연 시각. 닫힌 할일을 여는 것은 _change 가 남김"""
+    with write(con):
+        con.execute("UPDATE todos SET reopened_at=? WHERE id=?", (now(), todo_id))
+
+
 def record_answer(con, todo_id, kind, question, answer, *, via, session_id=None):
     """열지 않고 바로 답한 질문 한 건 → ask id. 할일 status 는 그대로"""
     if kind not in ASK_KINDS:
@@ -207,8 +213,9 @@ def _change(con, todo_id, status, ask_sql=None, params=()):
     stamp = now()
     con.execute(
         "UPDATE todos SET status=?, updated_at=?,"
-        " completed_at=CASE WHEN ? THEN COALESCE(completed_at, ?) END WHERE id=?",
-        (status, stamp, status in CLOSED, stamp, todo_id),
+        " completed_at=CASE WHEN ? THEN COALESCE(completed_at, ?) END,"
+        " reopened_at=CASE WHEN status IN ('done','invalid') AND NOT ? THEN ? ELSE reopened_at END WHERE id=?",
+        (status, stamp, status in CLOSED, stamp, status in CLOSED, stamp, todo_id),
     )
     return ask_id
 

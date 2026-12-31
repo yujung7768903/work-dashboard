@@ -24,8 +24,10 @@ from app import planner
 HELPER_PREFIX = re.compile(r"^보조\d+\s*\|\s*")
 
 
-def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task_id=None, detail=None, item_id=None):
-    """출처를 남기고 수행 행으로 잇는다 → 그 세션의 할일. 이미 할일을 잡은 세션이면 새로 만들지 않는다"""
+def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task_id=None, detail=None, item_id=None,
+             lookup=False):
+    """출처를 남기고 수행 행으로 잇는다 → 그 세션의 할일. 이미 할일을 잡은 세션이면 새로 만들지 않는다.
+    lookup(조회 보조)은 매니저 할일의 planner 가 되지 않고 참여로만 잇는다"""
     if not session_repo.find(con, claude_session_id):
         session_repo.register(con, claude_session_id)
     # 출처를 먼저 적어야 아래 연결(link_todo)이 원래 세션의 할일을 상위 제안으로 잇는다
@@ -37,9 +39,10 @@ def on_spawn(con, claude_session_id, title, origin_session_id=None, manager_task
         return todo_repo.get(con, linked[-1])
     task = _manager_task(con, manager_task_id)
     if task:
-        session_repo.link_todo(con, claude_session_id, task["id"])
-        # 매니저가 기동 프롬프트에 planner.guide 를 넣어 띄운다 — 첫 입력 훅이 또 넣지 않게
-        planner.mark_guided(con, claude_session_id, task["id"])
+        session_repo.link_todo(con, claude_session_id, task["id"], as_planner=not lookup)
+        if not lookup:
+            # 매니저가 기동 프롬프트에 planner.guide 를 넣어 띄운다 — 첫 입력 훅이 또 넣지 않게
+            planner.mark_guided(con, claude_session_id, task["id"])
         return todo_repo.get(con, task["id"])
     _, origins = graph_repo.origin_todos(con, claude_session_id)
     origin = todo_repo.get(con, origins[0]) if origins else None

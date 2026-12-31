@@ -139,7 +139,7 @@ def list_waiting(con):
     return [_named(con, r) for r in rows]
 
 
-def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
+def link_todo(con, claude_session_id, todo_id, claim=True, status=None, as_planner=True):
     """세션이 할일을 맡음 → 수행 행. 중복 연결은 기존 행 그대로.
 
     연결하며 할일의 상태도 정한다. 기본은 doing(착수 선언)이고, 이미 끝난 작업을
@@ -151,6 +151,7 @@ def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
     claim=False 는 끝난 히스토리 세션을 소급 연결할 때 쓴다 — 그건 착수 선언이 아니라
     기록이므로 상태를 건드리면 안 된다 (온보딩이 추정해 넣은 상태가 뒤집힌다).
     소급 연결·done 연결은 이전 기록 항목의 done 수행, 착수는 running 수행
+    as_planner=False 는 planner 없이 참여로만 착수(progress.claim)
     """
     session = get(con, claude_session_id)
     _require_todo(con, todo_id)
@@ -161,7 +162,7 @@ def link_todo(con, claude_session_id, todo_id, claim=True, status=None):
             "SELECT 1 FROM session_todos WHERE session_id=? AND todo_id=?", (session["id"], todo_id)
         ).fetchone()
         if claim and target != STATUS_DONE:
-            progress.claim(con, session["id"], todo_id, cwd=session["cwd"])
+            progress.claim(con, session["id"], todo_id, cwd=session["cwd"], as_planner=as_planner)
         else:
             progress.record_past_run(con, session["id"], todo_id)
         if claim:
